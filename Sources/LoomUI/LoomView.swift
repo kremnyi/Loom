@@ -2358,6 +2358,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         layoutEngine.holdHiddenPages(runtime.root)
         collect(runtime.root)
         guard jobs.count >= minimum else {
+            if !isLiveResizing { prepareChangedTexts(jobs.map(\.key), of: owners) }
             layoutEngine.layout(runtime.root, in: size)
             return
         }
@@ -2376,6 +2377,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             m.element.invalidateLayout()
         }
         layoutEngine.layout(runtime.root, in: size)
+    }
+
+    private func prepareChangedTexts(_ keys: [TextKey], of owners: [Element]) {
+        var changed: [(key: TextKey, widths: [CGFloat])] = []
+        var exact: Set<Int> = []
+        for (key, e) in zip(keys, owners) {
+            guard let width = (e.textLayout as? TextBox)?.width, width < .greatestFiniteMagnitude else { continue }
+            if !layoutEngine.asksNaturalWidth(e) { exact.insert(changed.count) }
+            changed.append((key, [width]))
+        }
+        if changed.count > 1 { textSystem.prepare(changed, exact: exact) }
     }
 
     func syncNativesAfterPluginMove() {
