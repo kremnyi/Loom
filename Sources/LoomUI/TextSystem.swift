@@ -2066,6 +2066,7 @@ public final class TextSystem: TextMeasurer {
         struct Entry {
             let label: LoomCoreTextBackend.Label
             let typesetter: CTTypesetter
+            var whole: CTLine?
         }
 
         private var recent: [TextKey: Entry] = [:]
@@ -2205,17 +2206,17 @@ public final class TextSystem: TextMeasurer {
         let limit = k.lineLimit > 0 ? k.lineLimit : (k.truncates ? 1 : Int.max)
         var borrowed: TypesetterCache.Entry?
         let cacheable = !k.secret && string.length <= 1_024
-        func sharedTypesetter() -> CTTypesetter {
-            if let borrowed { return borrowed.typesetter }
-            if cacheable {
+        func keptEntry() -> TypesetterCache.Entry? {
+            if borrowed == nil, cacheable {
                 lock.lock()
                 let entry = typesetters.take(k)
                 lock.unlock()
-                if let entry, entry.label == string {
-                    borrowed = entry
-                    return entry.typesetter
-                }
+                if let entry, entry.label == string { borrowed = entry }
             }
+            return borrowed
+        }
+        func sharedTypesetter() -> CTTypesetter {
+            if let entry = keptEntry() { return entry.typesetter }
             let entry = TypesetterCache.Entry(label: string, typesetter: string.typesetter)
             borrowed = entry
             return entry.typesetter
@@ -2227,11 +2228,14 @@ public final class TextSystem: TextMeasurer {
                 lock.unlock()
             }
         }
-        var measuredLine: CTLine?
-        if !exceedsWidth, quoteRanges.isEmpty, CGFloat(string.length) * base.0.pointSize * 0.12 <= width - firstLineIndent, !string.string.contains(where: \.isNewline) {
+        let whole = keptEntry()?.whole
+        let overflows = whole.map { LoomTypesetter.lineWidth($0) + firstLineIndent > width } ?? false
+        var measuredLine = limit == 1 ? whole : nil
+        if !exceedsWidth, !overflows, quoteRanges.isEmpty, CGFloat(string.length) * base.0.pointSize * 0.12 <= width - firstLineIndent, !string.string.contains(where: \.isNewline) {
             let line: CTLine
             if CGFloat(string.length) * base.0.pointSize * 0.5 > width - firstLineIndent || (cacheable && width == .greatestFiniteMagnitude && !k.spans.isNull) {
-                line = LoomTypesetter.Breaker(sharedTypesetter(), length: string.length).rest(at: 0)
+                line = whole ?? LoomTypesetter.Breaker(sharedTypesetter(), length: string.length).rest(at: 0)
+                borrowed?.whole = line
                 if limit == 1 { measuredLine = line }
             } else {
                 line = string.line
@@ -2321,6 +2325,7 @@ public final class TextSystem: TextMeasurer {
                         rest = line
                     } else {
                         rest = breaker.rest(at: start)
+                        if start == 0 { borrowed?.whole = rest }
                     }
                     truncationSource = rest
                     let mode: CTLineTruncationType = k.truncation == 1 ? .middle : (k.truncation == 2 ? .start : .end)
