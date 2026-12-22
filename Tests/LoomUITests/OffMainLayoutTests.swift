@@ -206,6 +206,41 @@ final class OffMainLayoutTests: XCTestCase {
         }
         XCTAssertGreaterThan(flat, 5)
     }
+    func testAFewChangedPreviewsAreShapedBeforeLayout() throws {
+        let source = """
+        state previews = ["", "", "", "", "", ""]
+        VStack(spacing: 0) {
+            for preview in previews {
+                HStack(spacing: 6, alignment: .top) { Text(preview).font(size: 13).lineLimit(2); Spacer() }.frame(height: 34)
+            }
+        }
+        """
+        let doc = try Document(data: LoomCompiler.compile(source).encoded())
+        func previews(_ round: Int, changed: Int) -> Value {
+            .list((0..<6).map { .string("Preview \($0) of round \($0 < changed ? round : 0): " + OffMainLayoutTests.messages[3]) })
+        }
+        func frames(_ view: LoomView) -> [CGRect] {
+            var out: [CGRect] = []
+            view.runtime.root.forEachDescendant { out.append($0.frame) }
+            return out
+        }
+        func view(_ value: Value) -> LoomView {
+            let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 320, height: 300))
+            view.runtime.set("previews", value)
+            view.updateNow()
+            return view
+        }
+        let updated = view(previews(0, changed: 0))
+        updated.waitForTextWarming()
+        let main = updated.textSystem.mainLayouts
+        let shaped = updated.textSystem.layouts
+        updated.runtime.set("previews", previews(1, changed: 3))
+        updated.updateNow()
+        XCTAssertEqual(updated.textSystem.mainLayouts - main, 0, "changed previews are shaped together before layout")
+        XCTAssertLessThanOrEqual(updated.textSystem.layouts - shaped, 6, "no preview is shaped more often than one by one")
+        XCTAssertEqual(frames(updated), frames(view(previews(1, changed: 3))))
+    }
+
     func testParallelShapingLaysOutExactlyLikeSerialShaping() throws {
         var rows: [String] = []
         for i in 0..<60 {
