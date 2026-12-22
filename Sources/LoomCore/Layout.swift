@@ -1760,7 +1760,7 @@ public final class LayoutEngine {
                     if let row = rows[i] {
                         let stored = heights[i]
                         let span = LayoutEngine.measured(stored) ? stored : (estimated > 0 ? estimated : 44)
-                        if let band = rowBand, row !== st.pinnedRow, LayoutEngine.measured(stored), y + span < band.lo || y > band.hi {
+                        if let band = rowBand, row !== st.pinnedRow, LayoutEngine.measured(stored) && y + span < band.lo || y > band.hi && (LayoutEngine.measured(stored) || measuresVisibleLazyRowsOnly) {
                             y += span
                             row.needsLayout = true
                             row.subtreeNeedsLayout = true
@@ -1928,7 +1928,7 @@ public final class LayoutEngine {
         for row in c.children {
             if !full && !row.subtreeNeedsLayout { continue }
             guard let i = row.locals.last?.asInt, i >= 0, i < count else { return false }
-            if let b = activeBand, isOutside(row, at: i, of: c, b), !(measuresVisibleLazyRowsOnly && !visibleReflowOnly && !LayoutEngine.measured(s.rowHeights[i])) {
+            if let b = activeBand, isOutside(row, at: i, of: c, b), !(measuresVisibleLazyRowsOnly && !visibleReflowOnly && !LayoutEngine.measured(s.rowHeights[i]) && s.rowOffsets[i] <= b.hi) {
                 if place {
                     row.needsLayout = true
                     row.subtreeNeedsLayout = true
