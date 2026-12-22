@@ -1,3 +1,5 @@
+import Foundation
+
 package enum LoomSHA256 {
     package static let digestLength = 32
     package static let blockLength = 64
@@ -15,6 +17,10 @@ package enum LoomSHA256 {
 
     private static func rotateRight(_ value: UInt32, _ count: UInt32) -> UInt32 {
         (value >> count) | (value << (32 - count))
+    }
+
+    package static func hex(_ bytes: [UInt8]) -> String {
+        bytes.map { String(format: "%02x", $0) }.joined()
     }
 
     package static func hmac(key: [UInt8], message: [UInt8]) -> [UInt8] {
