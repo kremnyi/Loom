@@ -53,4 +53,26 @@ public struct LoomLoadMoreGate {
         inFlight = pager.token
         return true
     }
+
+    public static func fire(_ element: Element, in scroll: Element, gates: inout [String: LoomLoadMoreGate]) -> String? {
+        guard var pager = LoomLoadMore(element.style.loadMore, fallbackId: "list") else { return nil }
+        var current: Element? = element
+        while pager.hasMore, let ancestor = current {
+            if ancestor.style.hidden { pager.hasMore = false }
+            current = ancestor.parent
+        }
+        let remaining = scroll.contentSize.height - scroll.contentInsetBottom - scroll.scrollOffset.y - scroll.frame.height
+        return gates[pager.id, default: LoomLoadMoreGate()].fire(pager, remaining: remaining) ? pager.id : nil
+    }
+
+    public static func fire(below root: Element, gates: inout [String: LoomLoadMoreGate]) -> [String] {
+        var fired: [String] = []
+        func visit(_ element: Element, in enclosingScroll: Element?) {
+            let scroll = element.kind == .scroll ? element : enclosingScroll
+            if let scroll, let id = fire(element, in: scroll, gates: &gates) { fired.append(id) }
+            for child in element.children { visit(child, in: scroll) }
+        }
+        visit(root, in: nil)
+        return fired
+    }
 }

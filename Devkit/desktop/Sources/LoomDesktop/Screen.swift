@@ -28,7 +28,7 @@ final class Screen: LoomRuntimeDelegate {
     private var longPress: (() -> Void)?
     private var sessions: UInt32 = 0
     private var scrollRouter = ScrollRouter()
-    private var requestedMore = Set<ObjectIdentifier>()
+    private var loadMoreGates: [String: LoomLoadMoreGate] = [:]
     var emitted: ((String, [Value]) -> Bool)?
     var onFieldSync: ((Field?, Bool) -> Void)?
     let title: String
@@ -143,6 +143,9 @@ final class Screen: LoomRuntimeDelegate {
         let wake = painter.paint(root, size: size, background: background)
         cursor()
         publish()
+        if runtime.hasLoadMore {
+            for id in LoomLoadMoreGate.fire(below: root, gates: &loadMoreGates) { _ = runtime.handle("loadMore", [.string(id)]) }
+        }
         let due = clock.next.map { max(0, $0 - time) }
         if let next = [wake, due].compactMap({ $0 }).min() { loom_host_wake(next) }
     }
@@ -466,35 +469,11 @@ final class Screen: LoomRuntimeDelegate {
                 e.scrollOffset.y = CGFloat(step.newOffset)
                 e.sticksToBottom = e.scrollOffset.y >= e.maxScrollOffset - 0.5
                 painter.scrolled = (e, painter.time)
-                more(e)
             } else {
                 e.scrollOffset.x = CGFloat(step.newOffset)
             }
         }
         hover(p)
-    }
-
-    private func more(_ scroll: Element) {
-        let withinThreshold = scroll.maxScrollOffset - scroll.scrollOffset.y < 400
-        scroll.forEachDescendant { e in
-            guard let fields = e.style.loadMore.fields else { return }
-            let id = ObjectIdentifier(e)
-            let loading = fields["loading"]?.isTruthy == true
-            let enabled = fields["enabled"]?.isTruthy != false
-            if !withinThreshold || !enabled {
-                self.requestedMore.remove(id)
-                return
-            }
-            guard ScrollRouter.loadMoreNeeded(
-                offset: Double(scroll.scrollOffset.y),
-                maxOffset: Double(scroll.maxScrollOffset),
-                threshold: 400,
-                alreadyRequested: self.requestedMore.contains(id),
-                loading: loading
-            ) else { return }
-            self.requestedMore.insert(id)
-            _ = self.runtime.handle("loadMore", [fields["id"] ?? .string("list")])
-        }
     }
 
     private func window(_ e: Element) -> Affine {
