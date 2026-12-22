@@ -1313,6 +1313,7 @@ public final class TextSystem: TextMeasurer {
     private var evictionCount = 0
     private var generation = 0
     private var typesetters = TypesetterCache()
+    private var styledBuilds = 0
     private var liveResizing = false
     private var learned: [Int32: [CGFloat]] = [:]
     private(set) var learnedVersion = 0
@@ -2063,9 +2064,25 @@ public final class TextSystem: TextMeasurer {
     }
 
     private struct TypesetterCache {
+        struct Content {
+            var palette = 0
+            var scale: CGFloat = 0
+            var links: [(range: NSRange, target: String)] = []
+            var spoilers: [NSRange] = []
+            var emojis: [(range: NSRange, id: String)] = []
+            var backgrounds: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat, badge: Bool, block: Bool, pad: CGFloat, pill: Bool)] = []
+            var inks: [TextInk] = []
+            var backgroundInks: [ColorRef] = []
+            var hiddenBackground = false
+            var quotes: [(range: NSRange, quote: LoomQuote)] = []
+            var strikes = false
+            var legacyStrikes: [LoomLegacyStrike] = []
+        }
+
         struct Entry {
             let label: LoomCoreTextBackend.Label
             let typesetter: CTTypesetter
+            let content: Content?
         }
 
         private var recent: [TextKey: Entry] = [:]
@@ -2146,47 +2163,61 @@ public final class TextSystem: TextMeasurer {
             box.truncationSource = truncationSource
             return box
         }
-        var parsedLinks: [(range: NSRange, target: String)] = []
-        var parsedSpoilers: [NSRange] = []
-        var parsedEmojis: [(range: NSRange, id: String)] = []
-        var parsedImages: [(range: NSRange, image: CGImage)] = []
-        var backgrounds: [(range: NSRange, color: CGColor, ascent: CGFloat, descent: CGFloat, badge: Bool, block: Bool, pad: CGFloat, pill: Bool)] = []
-        var inks: [TextInk] = []
-        var backgroundInks: [ColorRef] = []
-        var imageNames: [String] = []
-        var hiddenBackground = false
-        var quoteRanges: [(range: NSRange, quote: LoomQuote)] = []
-        var string: LoomCoreTextBackend.Label
-        if case let .spans(parsed) = k.spans, parsed.isPlain, k.markdown.isEmpty {
-            string = attrs.label(parsed.string)
-        } else if !k.spans.isNull || k.markdown == LoomRichMarkdown.mode {
-            let rich = !k.spans.isNull ? TextSystem.spanText(k.spans, markdown: k.markdown, boldInk: k.boldInk, linkWeight: k.linkWeight) : LoomRichMarkdown.parse(k.text)
-            let built = LoomCoreTextBackend.richLabel(rich, k, attrs, base.0, theme: theme, scale: scale)
-            string = built.label
-            parsedLinks = rich.links
-            parsedSpoilers = rich.spoilers
-            parsedEmojis = rich.emojis
-            for item in rich.images {
-                if let image = theme.images?(item.name) {
-                    parsedImages.append((item.range, image))
-                    imageNames.append(item.name)
-                }
-            }
-            backgrounds = built.backgrounds
-            backgroundInks = built.backgroundInks
-            inks = built.inks
-            hiddenBackground = built.hiddenBackground
-            quoteRanges = rich.quotes
-        } else if !k.markdown.isEmpty, LoomMarkdown.needsParsing(k.text, bold: k.markdown != LoomMarkdown.linksOnly) {
-            let md = LoomMarkdown.parse(k.text, bold: k.markdown != LoomMarkdown.linksOnly)
-            string = LoomCoreTextBackend.markdown(md, key: k, style: attrs, theme: theme, inks: &inks)
-            parsedLinks = md.links
-        } else {
-            string = attrs.label(k.text)
+        let scale = scale
+        let styled = !k.secret && (!k.spans.isNull || !k.markdown.isEmpty)
+        var kept: TypesetterCache.Entry?
+        if styled {
+            lock.lock()
+            kept = typesetters.take(k)
+            lock.unlock()
         }
-        let strikes = !inks.isEmpty && (k.strike || string.length > 0 && string.hasStrike)
-        var legacyStrikes: [LoomLegacyStrike] = []
-        if k.legacyStrike, string.length > 0 { (string, legacyStrikes) = string.extractingStrikes(base: base.0) }
+        let reused = kept.flatMap { $0.content?.palette == theme.identity && $0.content?.scale == scale ? $0 : nil }
+        var content = reused?.content ?? TypesetterCache.Content(palette: theme.identity, scale: scale)
+        var keepsContent = styled
+        var parsedImages: [(range: NSRange, image: CGImage)] = []
+        var imageNames: [String] = []
+        var string: LoomCoreTextBackend.Label
+        if let reused {
+            string = reused.label
+        } else {
+            if styled {
+                lock.lock()
+                styledBuilds += 1
+                lock.unlock()
+            }
+            if case let .spans(parsed) = k.spans, parsed.isPlain, k.markdown.isEmpty {
+                string = attrs.label(parsed.string)
+            } else if !k.spans.isNull || k.markdown == LoomRichMarkdown.mode {
+                let rich = !k.spans.isNull ? TextSystem.spanText(k.spans, markdown: k.markdown, boldInk: k.boldInk, linkWeight: k.linkWeight) : LoomRichMarkdown.parse(k.text)
+                let built = LoomCoreTextBackend.richLabel(rich, k, attrs, base.0, theme: theme, scale: scale)
+                string = built.label
+                content.links = rich.links
+                content.spoilers = rich.spoilers
+                content.emojis = rich.emojis
+                for item in rich.images {
+                    if let image = theme.images?(item.name) {
+                        parsedImages.append((item.range, image))
+                        imageNames.append(item.name)
+                    }
+                }
+                content.backgrounds = built.backgrounds
+                content.backgroundInks = built.backgroundInks
+                content.inks = built.inks
+                content.hiddenBackground = built.hiddenBackground
+                content.quotes = rich.quotes
+                keepsContent = keepsContent && !rich.runs.contains { $0.image != nil || $0.fontName != nil }
+            } else if !k.markdown.isEmpty, LoomMarkdown.needsParsing(k.text, bold: k.markdown != LoomMarkdown.linksOnly) {
+                let md = LoomMarkdown.parse(k.text, bold: k.markdown != LoomMarkdown.linksOnly)
+                string = LoomCoreTextBackend.markdown(md, key: k, style: attrs, theme: theme, inks: &content.inks)
+                content.links = md.links
+            } else {
+                string = attrs.label(k.text)
+            }
+            content.strikes = !content.inks.isEmpty && (k.strike || string.length > 0 && string.hasStrike)
+            if k.legacyStrike, string.length > 0 { (string, content.legacyStrikes) = string.extractingStrikes(base: base.0) }
+        }
+        var inks = content.inks
+        let keptContent = keepsContent ? content : nil
         let css = k.font.lineHeightBits != 0 ? k.font.lineHeight(pointSize: base.0.pointSize) : nil
         let lineHeight = css ?? base.2
         let spacing = css == nil ? base.3 : 0
@@ -2203,20 +2234,23 @@ public final class TextSystem: TextMeasurer {
         let firstLineIndent = min(k.firstLineIndent, max(0, width - 1))
         let exceedsWidth = natural.map { !$0.wrapped && k.firstLineIndent == 0 && k.spans.isNull && k.markdown.isEmpty && $0.size.width > ceil(width) } ?? false
         let limit = k.lineLimit > 0 ? k.lineLimit : (k.truncates ? 1 : Int.max)
-        var borrowed: TypesetterCache.Entry?
         let cacheable = !k.secret && string.length <= 1_024
+        var borrowed = reused
         func sharedTypesetter() -> CTTypesetter {
             if let borrowed { return borrowed.typesetter }
             if cacheable {
-                lock.lock()
-                let entry = typesetters.take(k)
-                lock.unlock()
-                if let entry, entry.label == string {
+                if !styled {
+                    lock.lock()
+                    kept = typesetters.take(k)
+                    lock.unlock()
+                }
+                if let kept, kept.label == string {
+                    let entry = TypesetterCache.Entry(label: kept.label, typesetter: kept.typesetter, content: keptContent)
                     borrowed = entry
                     return entry.typesetter
                 }
             }
-            let entry = TypesetterCache.Entry(label: string, typesetter: string.typesetter)
+            let entry = TypesetterCache.Entry(label: string, typesetter: string.typesetter, content: keptContent)
             borrowed = entry
             return entry.typesetter
         }
@@ -2228,7 +2262,7 @@ public final class TextSystem: TextMeasurer {
             }
         }
         var measuredLine: CTLine?
-        if !exceedsWidth, quoteRanges.isEmpty, CGFloat(string.length) * base.0.pointSize * 0.12 <= width - firstLineIndent, !string.string.contains(where: \.isNewline) {
+        if !exceedsWidth, content.quotes.isEmpty, CGFloat(string.length) * base.0.pointSize * 0.12 <= width - firstLineIndent, !string.string.contains(where: \.isNewline) {
             let line: CTLine
             if CGFloat(string.length) * base.0.pointSize * 0.5 > width - firstLineIndent || (cacheable && width == .greatestFiniteMagnitude && !k.spans.isNull) {
                 line = LoomTypesetter.Breaker(sharedTypesetter(), length: string.length).rest(at: 0)
@@ -2244,18 +2278,18 @@ public final class TextSystem: TextMeasurer {
                 let x = firstLineIndent + (k.align == .center ? free / 2 : (trailing ? free : 0))
                 let cacheWidth = firstLineIndent == k.firstLineIndent ? CGFloat.greatestFiniteMagnitude : width
                 let box = TextBox(key: k, width: cacheWidth, lines: [line], origins: [CGPoint(x: x, y: baseline(0))], size: CGSize(width: ceil(occupied), height: lineHeight + spacing), usesNativeFont: usesNativeFont)
-                box.links = parsedLinks
-                box.spoilers = parsedSpoilers
-                box.emojis = parsedEmojis
+                box.links = content.links
+                box.spoilers = content.spoilers
+                box.emojis = content.emojis
                 box.images = parsedImages
                 box.imageScale = theme.resolvedImageScale(fallback: scale)
-                box.backgrounds = backgrounds
+                box.backgrounds = content.backgrounds
                 box.inks = inks
-                box.backgroundInks = backgroundInks
+                box.backgroundInks = content.backgroundInks
                 box.imageNames = imageNames
-                box.hasStrike = strikes
-                box.legacyStrikes = legacyStrikes
-                box.hiddenBackground = hiddenBackground
+                box.hasStrike = content.strikes
+                box.legacyStrikes = content.legacyStrikes
+                box.hiddenBackground = content.hiddenBackground
                 box.paletteIdentity = theme.identity
                 box.string = string.string as NSString
                 box.lineHeight = lineHeight
@@ -2273,7 +2307,7 @@ public final class TextSystem: TextMeasurer {
         var y: CGFloat = 0
         let reusable = length > 1_024 && length <= 32_768 && !k.spans.isNull && !k.secret && k.host == nil
             && limit == Int.max && k.truncation != TextKey.balance && firstLineIndent == 0
-            && quoteRanges.isEmpty && parsedImages.isEmpty && parsedEmojis.isEmpty
+            && content.quotes.isEmpty && parsedImages.isEmpty && content.emojis.isEmpty
             && string.string.first?.isLetter == true
             && string.isSingleParagraph
         if reusable, let previous, previous.width == width, previous.palette == theme.identity,
@@ -2294,8 +2328,8 @@ public final class TextSystem: TextMeasurer {
         let breaker = LoomTypesetter.Breaker(tail ?? sharedTypesetter(), length: length)
         let breakWidth = k.truncation == TextKey.balance && limit == Int.max ? TextSystem.balancedWidth(breaker, width: width) : width
         var quoteBoxes: [TextQuote] = []
-        if !quoteRanges.isEmpty {
-            let q = TextSystem.quotedLines(breaker, text: string.bridged, width: width, limit: limit, quotes: quoteRanges, lineHeight: lineHeight, spacing: spacing, truncation: Int(k.truncation), attrs: attrs, font: k.font, theme: theme)
+        if !content.quotes.isEmpty {
+            let q = TextSystem.quotedLines(breaker, text: string.bridged, width: width, limit: limit, quotes: content.quotes, lineHeight: lineHeight, spacing: spacing, truncation: Int(k.truncation), attrs: attrs, font: k.font, theme: theme)
             lines = q.lines
             origins = q.origins
             maxW = q.width
@@ -2364,18 +2398,18 @@ public final class TextSystem: TextMeasurer {
             }
         }
         let box = TextBox(key: k, width: width, lines: lines, origins: origins, size: size, usesNativeFont: usesNativeFont)
-        box.links = parsedLinks
-        box.spoilers = parsedSpoilers
-        box.emojis = parsedEmojis
+        box.links = content.links
+        box.spoilers = content.spoilers
+        box.emojis = content.emojis
         box.images = parsedImages
         box.imageScale = theme.resolvedImageScale(fallback: scale)
-        box.backgrounds = backgrounds
+        box.backgrounds = content.backgrounds
         box.inks = inks
-        box.backgroundInks = backgroundInks
+        box.backgroundInks = content.backgroundInks
         box.imageNames = imageNames
-        box.hasStrike = strikes
-        box.legacyStrikes = legacyStrikes
-        box.hiddenBackground = hiddenBackground
+        box.hasStrike = content.strikes
+        box.legacyStrikes = content.legacyStrikes
+        box.hiddenBackground = content.hiddenBackground
         box.paletteIdentity = theme.identity
         box.string = string.string as NSString
         box.lineHeight = lineHeight
