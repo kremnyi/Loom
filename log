@@ -1,0 +1,148 @@
+[652/700] Compiling LoomTests SourceCancellationTests.swift
+[653/700] Compiling LoomTests SpringRestDecayTests.swift
+[654/700] Compiling LoomTests SpritePauseTests.swift
+[655/700] Compiling LoomTests SpriteSeekBoundaryTests.swift
+[656/700] Compiling LoomTests StackFramesTests.swift
+[657/700] Compiling LoomTests StackShrinkOrderTests.swift
+[658/700] Compiling LoomTests StandardLibraryTests.swift
+[659/700] Compiling LoomTests StateRenameTests.swift
+[660/700] Compiling LoomTests StaticStyleTests.swift
+[661/700] Compiling LoomTests StickyNeighbourTests.swift
+[662/700] Compiling LoomTests StringBuiltinTests.swift
+[663/700] Compiling LoomTests StringIndexTests.swift
+[664/700] Compiling LoomTests StringOutputLimitTests.swift
+[665/700] Compiling LoomTests StrokeKeyframeRangeTests.swift
+[666/700] Compiling LoomTests StructuralRenameTests.swift
+[667/700] Compiling LoomTests StyleAndSpansCOWTests.swift
+[668/700] Compiling LoomTests SwiftDoubleTextTests.swift
+[669/700] Compiling LoomTests SyntaxAPITests.swift
+[670/700] Compiling LoomTests TextDeletionUnionTests.swift
+[671/700] Compiling LoomTests TextGeometryTests.swift
+[672/700] Compiling LoomTests TextLimitGraphemePrefixTests.swift
+[673/700] Compiling LoomTests TextMeasureDocumentTests.swift
+[674/700] Compiling LoomTests TextReplacingTests.swift
+[675/700] Compiling LoomTests TextRunsTests.swift
+[676/700] Compiling LoomTests TiledCompressionTests.swift
+[677/700] Compiling LoomTests TiledEllipseCollisionTests.swift
+[678/700] Compiling LoomTests TimeSourceTests.swift
+[679/700] Compiling LoomTests TransformInverseTests.swift
+[680/700] Compiling LoomTests TransparentModifierLintTests.swift
+[681/700] Compiling LoomTests TrimCharactersTests.swift
+[682/700] Compiling LoomTests UnicodeBuiltinsTests.swift
+[683/700] Compiling LoomTests UniformScaleTests.swift
+[684/700] Compiling LoomTests UniqueNumericValuesTests.swift
+[685/700] Compiling LoomTests UnsafeInventoryTests.swift
+[686/700] Compiling LoomTests VMSafetyTests.swift
+[687/700] Compiling LoomTests ValueAndGameValuesTests.swift
+[688/700] Compiling LoomTests ValueChangeTests.swift
+[689/700] Compiling LoomTests ValuePlanTests.swift
+[690/700] Compiling LoomTests VectorTableTests.swift
+[691/700] Compiling LoomTests WindowsEnvironment.swift
+[0/1] Planning build
+error: /home/runner/work/Loom/Loom/.build/x86_64-unknown-linux-gnu/debug/LoomPackageTests.xctest doesn't exist in file system
+RED build 1 test 1
+RESULT the new tests did not fail as tests without the fix
+Build complete! (103.62s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:58:58.883
+Test Suite 'ClockAndMotionSourceTests' started at 2026-12-22 23:58:58.885
+Test Case 'ClockAndMotionSourceTests.testReducedMotionSourceEmitsUpdatesAndCancels' started at 2026-12-22 23:58:58.885
+Test Case 'ClockAndMotionSourceTests.testReducedMotionSourceEmitsUpdatesAndCancels' passed (0.005 seconds)
+Test Case 'ClockAndMotionSourceTests.testSecondsAreMonotonicAndAreTheMediaClock' started at 2026-12-22 23:58:58.889
+/home/runner/work/Loom/Loom/Tests/LoomTests/ClockAndMotionSourceTests.swift:19: error: ClockAndMotionSourceTests.testSecondsAreMonotonicAndAreTheMediaClock : XCTAssertGreaterThanOrEqual failed: ("380.654876464") is less than ("380.654962344") - 
+Test Case 'ClockAndMotionSourceTests.testSecondsAreMonotonicAndAreTheMediaClock' failed (0.001 seconds)
+Test Suite 'ClockAndMotionSourceTests' failed at 2026-12-22 23:58:58.890
+	 Executed 2 tests, with 1 failure (0 unexpected) in 0.005 (0.005) seconds
+Test Suite 'Selected tests' failed at 2026-12-22 23:58:58.890
+	 Executed 2 tests, with 1 failure (0 unexpected) in 0.005 (0.005) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:59:00.103
+Test Suite 'LanguageFeaturesTests' started at 2026-12-22 23:59:00.104
+Test Case 'LanguageFeaturesTests.testStandardLibraryValuesAndRegexBounds' started at 2026-12-22 23:59:00.104
+Test Case 'LanguageFeaturesTests.testStandardLibraryValuesAndRegexBounds' passed (0.006 seconds)
+Test Suite 'LanguageFeaturesTests' passed at 2026-12-22 23:59:00.110
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.006 (0.006) seconds
+Test Suite 'LibraryStandardHelpersTests' started at 2026-12-22 23:59:00.110
+Test Case 'LibraryStandardHelpersTests.testFormatBytesDurationPercentAndNumber' started at 2026-12-22 23:59:00.110
+Test Case 'LibraryStandardHelpersTests.testFormatBytesDurationPercentAndNumber' passed (0.001 seconds)
+Test Case 'LibraryStandardHelpersTests.testFormatCurrencyCoversAllCurrenciesAndEdgeCases' started at 2026-12-22 23:59:00.111
+Test Case 'LibraryStandardHelpersTests.testFormatCurrencyCoversAllCurrenciesAndEdgeCases' passed (0.0 seconds)
+Test Case 'LibraryStandardHelpersTests.testFormatCurrencyTrimsZeroDecimals' started at 2026-12-22 23:59:00.111
+Test Case 'LibraryStandardHelpersTests.testFormatCurrencyTrimsZeroDecimals' passed (0.0 seconds)
+Test Case 'LibraryStandardHelpersTests.testFormatLanguageRegionAndScriptNamesFollowTheSystem' started at 2026-12-22 23:59:00.112
+Test Case 'LibraryStandardHelpersTests.testFormatLanguageRegionAndScriptNamesFollowTheSystem' passed (0.001 seconds)
+Test Case 'LibraryStandardHelpersTests.testRepeatedLibraryMergesKeepIndependentImplementations' started at 2026-12-22 23:59:00.112
+Test Case 'LibraryStandardHelpersTests.testRepeatedLibraryMergesKeepIndependentImplementations' passed (0.0 seconds)
+Test Case 'LibraryStandardHelpersTests.testSameLibraryNamesCheckTheCompleteDeclarationBeforeReusingTables' started at 2026-12-22 23:59:00.112
+Test Case 'LibraryStandardHelpersTests.testSameLibraryNamesCheckTheCompleteDeclarationBeforeReusingTables' passed (0.0 seconds)
+Test Case 'LibraryStandardHelpersTests.testStandardLibraryDeclarationsMatchTheirLookups' started at 2026-12-22 23:59:00.113
+Test Case 'LibraryStandardHelpersTests.testStandardLibraryDeclarationsMatchTheirLookups' passed (0.001 seconds)
+Test Case 'LibraryStandardHelpersTests.testTextHelpersDigitsNumberAndWithoutEmoji' started at 2026-12-22 23:59:00.113
+Test Case 'LibraryStandardHelpersTests.testTextHelpersDigitsNumberAndWithoutEmoji' passed (0.0 seconds)
+Test Case 'LibraryStandardHelpersTests.testTimeAndDateFormattingHelpersAndThreadSafety' started at 2026-12-22 23:59:00.113
+Test Case 'LibraryStandardHelpersTests.testTimeAndDateFormattingHelpersAndThreadSafety' passed (0.03 seconds)
+Test Suite 'LibraryStandardHelpersTests' passed at 2026-12-22 23:59:00.144
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.034 (0.034) seconds
+Test Suite 'SourceCancellationTests' started at 2026-12-22 23:59:00.144
+Test Case 'SourceCancellationTests.testRetiredSourceCannotPublishOrSendToTheDocument' started at 2026-12-22 23:59:00.144
+Test Case 'SourceCancellationTests.testRetiredSourceCannotPublishOrSendToTheDocument' passed (0.001 seconds)
+Test Suite 'SourceCancellationTests' passed at 2026-12-22 23:59:00.145
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'StandardLibraryTests' started at 2026-12-22 23:59:00.145
+Test Case 'StandardLibraryTests.testCallLabelsPreserveOrdinaryArgumentsAndOrderColorChannels' started at 2026-12-22 23:59:00.145
+Test Case 'StandardLibraryTests.testCallLabelsPreserveOrdinaryArgumentsAndOrderColorChannels' passed (0.002 seconds)
+Test Case 'StandardLibraryTests.testCompactMovesToTheNextUnitWhenRoundingReachesIt' started at 2026-12-22 23:59:00.147
+Test Case 'StandardLibraryTests.testCompactMovesToTheNextUnitWhenRoundingReachesIt' passed (0.002 seconds)
+Test Case 'StandardLibraryTests.testDarkerLighterAndMixDeriveColourValues' started at 2026-12-22 23:59:00.149
+Test Case 'StandardLibraryTests.testDarkerLighterAndMixDeriveColourValues' passed (0.009 seconds)
+Test Case 'StandardLibraryTests.testDateParseFormatAndDayRange' started at 2026-12-22 23:59:00.159
+Test Case 'StandardLibraryTests.testDateParseFormatAndDayRange' passed (0.011 seconds)
+Test Case 'StandardLibraryTests.testFileSizesFollowTheLocale' started at 2026-12-22 23:59:00.169
+Test Case 'StandardLibraryTests.testFileSizesFollowTheLocale' passed (0.205 seconds)
+Test Case 'StandardLibraryTests.testFileSizesThatRoundUpToAThousandUseTheNextUnit' started at 2026-12-22 23:59:00.374
+Test Case 'StandardLibraryTests.testFileSizesThatRoundUpToAThousandUseTheNextUnit' passed (0.004 seconds)
+Test Case 'StandardLibraryTests.testFormatDateAndRelativeDate' started at 2026-12-22 23:59:00.378
+Test Case 'StandardLibraryTests.testFormatDateAndRelativeDate' passed (0.11 seconds)
+Test Case 'StandardLibraryTests.testFormatFileSizeAndFormatDuration' started at 2026-12-22 23:59:00.488
+Test Case 'StandardLibraryTests.testFormatFileSizeAndFormatDuration' passed (0.003 seconds)
+Test Case 'StandardLibraryTests.testFormatNumberAndFormatCurrency' started at 2026-12-22 23:59:00.491
+Test Case 'StandardLibraryTests.testFormatNumberAndFormatCurrency' passed (0.006 seconds)
+Test Case 'StandardLibraryTests.testLocalizedFormattingIsThreadSafeUnderConcurrentCalls' started at 2026-12-22 23:59:00.497
+Test Case 'StandardLibraryTests.testLocalizedFormattingIsThreadSafeUnderConcurrentCalls' passed (0.042 seconds)
+Test Case 'StandardLibraryTests.testLogInBaseTenAndTwoIsExactForWholePowers' started at 2026-12-22 23:59:00.539
+Test Case 'StandardLibraryTests.testLogInBaseTenAndTwoIsExactForWholePowers' passed (0.001 seconds)
+Test Case 'StandardLibraryTests.testLogIsNaturalOrInABaseAndNilOutsideItsDomain' started at 2026-12-22 23:59:00.540
+Test Case 'StandardLibraryTests.testLogIsNaturalOrInABaseAndNilOutsideItsDomain' passed (0.005 seconds)
+Test Case 'StandardLibraryTests.testNestedColorBlendsRemainUsableAsColors' started at 2026-12-22 23:59:00.545
+Test Case 'StandardLibraryTests.testNestedColorBlendsRemainUsableAsColors' passed (0.002 seconds)
+Test Case 'StandardLibraryTests.testNestedColorBlendsRespectBoundsAndDelimiters' started at 2026-12-22 23:59:00.546
+Test Case 'StandardLibraryTests.testNestedColorBlendsRespectBoundsAndDelimiters' passed (0.0 seconds)
+Test Case 'StandardLibraryTests.testOklchConvertsSRGBBothWaysAndFitsChromaIntoTheGamut' started at 2026-12-22 23:59:00.547
+Test Case 'StandardLibraryTests.testOklchConvertsSRGBBothWaysAndFitsChromaIntoTheGamut' passed (0.004 seconds)
+Test Case 'StandardLibraryTests.testRelativeDatesSayWhetherTheyArePastOrFutureInTheLocale' started at 2026-12-22 23:59:00.550
+Test Case 'StandardLibraryTests.testRelativeDatesSayWhetherTheyArePastOrFutureInTheLocale' passed (0.007 seconds)
+Test Case 'StandardLibraryTests.testSHA256AndUUIDExactValues' started at 2026-12-22 23:59:00.558
+Test Case 'StandardLibraryTests.testSHA256AndUUIDExactValues' passed (0.002 seconds)
+Test Case 'StandardLibraryTests.testSizesUnderAKilobyteNameBytesInTheLocale' started at 2026-12-22 23:59:00.560
+Test Case 'StandardLibraryTests.testSizesUnderAKilobyteNameBytesInTheLocale' passed (0.003 seconds)
+Test Suite 'StandardLibraryTests' passed at 2026-12-22 23:59:00.562
+	 Executed 18 tests, with 0 failures (0 unexpected) in 0.417 (0.417) seconds
+Test Suite 'StringBuiltinTests' started at 2026-12-22 23:59:00.562
+Test Case 'StringBuiltinTests.testContainsMatchesTheStandardLibraryAroundGraphemeAndSpellingEdges' started at 2026-12-22 23:59:00.562
+Test Case 'StringBuiltinTests.testContainsMatchesTheStandardLibraryAroundGraphemeAndSpellingEdges' passed (0.444 seconds)
+Test Case 'StringBuiltinTests.testLowerAndUpperMatchTheStandardLibraryByteForByte' started at 2026-12-22 23:59:01.006
+Test Case 'StringBuiltinTests.testLowerAndUpperMatchTheStandardLibraryByteForByte' passed (0.004 seconds)
+Test Case 'StringBuiltinTests.testScriptLoweringMatchesTheStandardLibraryForEveryScalar' started at 2026-12-22 23:59:01.011
+Test Case 'StringBuiltinTests.testScriptLoweringMatchesTheStandardLibraryForEveryScalar' passed (0.31 seconds)
+Test Suite 'StringBuiltinTests' passed at 2026-12-22 23:59:01.321
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.758 (0.758) seconds
+Test Suite 'Selected tests' passed at 2026-12-22 23:59:01.321
+	 Executed 32 tests, with 0 failures (0 unexpected) in 1.216 (1.216) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
