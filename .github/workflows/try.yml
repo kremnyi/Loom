@@ -1,0 +1,61 @@
+name: try
+run-name: ${{ fromJSON(github.event.head_commit.message).tag }}
+on:
+  push: { branches: ['job/**'] }
+permissions: { contents: write }
+env:
+  FILTER: ${{ fromJSON(github.event.head_commit.message).filter }}
+  FULL: ${{ fromJSON(github.event.head_commit.message).package }}
+jobs:
+  try:
+    runs-on: ${{ fromJSON(github.event.head_commit.message).os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ fromJSON(github.event.head_commit.message).sha }}', fetch-depth: 3, persist-credentials: false }
+      - if: runner.os == 'macOS'
+        run: sudo xcode-select --switch /Applications/Xcode_26.2.app
+      - if: runner.os == 'Linux'
+        shell: bash
+        run: curl --fail --silent --show-error --location --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+      - uses: swift-actions/setup-swift@v3
+        if: runner.os == 'Linux'
+        with: { swift-version: '6.2.3' }
+      - name: new tests without the fix
+        id: red
+        if: fromJSON(github.event.head_commit.message).red
+        shell: bash
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/log") 2>&1
+          [ "$RUNNER_OS" = macOS ] && flags=(-Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types) || flags=()
+          fix=$(git rev-parse HEAD); git checkout -q HEAD~1
+          set +e; swift build --build-tests "${flags[@]}" 2>&1 | grep -E "error:|warning: unused|Compiling|Build complete" | tail -40; built=${PIPESTATUS[0]}
+          swift test --skip-build --filter "$FILTER" "${flags[@]}"; code=$?
+          git checkout -q $fix; echo "RED build $built test $code"
+          [ $built = 0 ] && [ $code != 0 ] || { echo "RESULT the new tests did not fail as tests without the fix"; exit 1; }
+      - name: new tests with the fix
+        id: fix
+        if: success() || failure()
+        shell: bash
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/log") 2>&1
+          [ "$RUNNER_OS" = macOS ] && flags=(-Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types) || flags=()
+          swift build --build-tests "${flags[@]}" 2>&1 | grep -E "error:|Build complete" | tail -40
+          swift test --skip-build --filter "$FILTER" "${flags[@]}"
+      - name: wider tests
+        id: full
+        if: (success() || failure()) && env.FULL != '-'
+        shell: bash
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/log") 2>&1
+          [ "$RUNNER_OS" = macOS ] && flags=(-Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types) || flags=()
+          swift test --skip-build --filter "$FULL" "${flags[@]}"
+      - name: publish the result
+        if: always()
+        shell: bash
+        run: |
+          sleep 1; mkdir "$RUNNER_TEMP/res"; cd "$RUNNER_TEMP/res"; git init -q
+          echo "red=${{ steps.red.outcome }} fix=${{ steps.fix.outcome }} full=${{ steps.full.outcome }} lint=skipped job=${{ job.status }}" > result
+          cp ../log log 2>/dev/null || echo "no log: setup failed" > log
+          git add . ; git -c user.name=ci -c user.email=ci@localhost commit -qm "$(cat result)"
+          for i in 1 2 3; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "HEAD:refs/heads/res/${{ fromJSON(github.event.head_commit.message).tag }}" && break; sleep 5; done
