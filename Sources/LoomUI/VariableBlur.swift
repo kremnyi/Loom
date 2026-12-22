@@ -2,6 +2,27 @@ import AppKit
 import LoomCore
 import LoomGeometry
 
+public extension LoomVariableBlurMask {
+    static func makeGradient(colorSpace: CGColorSpace, color: (CGFloat) -> CGColor) -> CGGradient? {
+        guard !stops.isEmpty else { return nil }
+        let colors = stops.map { color($0.alpha) } as CFArray
+        return CGGradient(colorsSpace: colorSpace, colors: colors, locations: stops.map(\.location))
+    }
+
+    static func draw(in context: CGContext, size: CGSize, height: CGFloat, edgeSize: CGFloat, fade: Fade, gradient: CGGradient?, solidColor: CGColor) {
+        context.clear(CGRect(origin: .zero, size: size))
+        let layout = frames(size: size, height: height, edgeSize: edgeSize, fade: fade)
+        context.setFillColor(solidColor)
+        context.fill(layout.solid)
+        if let gradient, layout.gradient.height > 0 {
+            context.saveGState()
+            context.clip(to: layout.gradient)
+            context.drawLinearGradient(gradient, start: layout.start, end: layout.end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            context.restoreGState()
+        }
+    }
+}
+
 public final class LoomVariableBlur {
     typealias Fade = LoomVariableBlurMask.Fade
 

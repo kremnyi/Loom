@@ -2,6 +2,26 @@ import AppKit
 import LoomGeometry
 import LoomCore
 
+public extension SpinnerDrawing {
+    static func draw(in context: CGContext, size: CGSize, color: (Int) -> CGColor) {
+        let shape = fin(for: size)
+        context.translateBy(x: size.width / 2, y: size.height / 2)
+        let path = CGMutablePath()
+        path.move(to: shape.start)
+        path.addLine(to: shape.end)
+        context.setLineWidth(shape.lineWidth)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        for fin in 0..<finCount {
+            context.setStrokeColor(color(fin))
+            context.addPath(path)
+            context.closePath()
+            context.strokePath()
+            context.rotate(by: shape.stepAngle)
+        }
+    }
+}
+
 enum RadialGlyph: Hashable {
     case none, remote, fetching, impossible, play, success, icon(String)
 

@@ -1,11 +1,21 @@
-#if canImport(CoreGraphics)
-import CoreGraphics
 import Foundation
 
 public enum LoomVariableBlurMask {
     public enum Fade: Equatable {
         case bottom
         case top
+    }
+
+    public struct Stop: Equatable {
+        public let alpha: CGFloat
+        public let location: CGFloat
+    }
+
+    public struct Frames: Equatable {
+        public let gradient: CGRect
+        public let solid: CGRect
+        public let start: CGPoint
+        public let end: CGPoint
     }
 
     public static let captureDensity: CGFloat = 1.5
@@ -62,40 +72,28 @@ public enum LoomVariableBlurMask {
         0.7909407665505227, 1.0,
     ]
 
+    public static let stops: [Stop] = {
+        guard alphas.count == locations.count else { return [] }
+        let norm = alphas.max() ?? 1
+        return zip(alphas, locations).map { Stop(alpha: $0 / norm, location: $1) }
+    }()
+
     public static func maskHeight(for height: CGFloat) -> CGFloat {
         max(1, min(2048, height))
     }
 
-    public static func makeGradient(colorSpace: CGColorSpace, color: (CGFloat) -> CGColor) -> CGGradient? {
-        guard alphas.count == locations.count else { return nil }
-        let norm = alphas.max() ?? 1
-        let colors = alphas.map { color($0 / norm) } as CFArray
-        return CGGradient(colorsSpace: colorSpace, colors: colors, locations: locations)
-    }
-
-    public static func draw(in context: CGContext, size: CGSize, height: CGFloat, edgeSize: CGFloat, fade: Fade, gradient: CGGradient?, solidColor: CGColor) {
-        context.clear(CGRect(origin: .zero, size: size))
+    public static func frames(size: CGSize, height: CGFloat, edgeSize: CGFloat, fade: Fade) -> Frames {
         let verticalScale = size.height / max(1, height)
         let gradientHeight = min(size.height, max(0, edgeSize * verticalScale))
-        let gradientFrame: CGRect
-        let solidFrame: CGRect
         switch fade {
         case .bottom:
-            gradientFrame = CGRect(x: 0, y: size.height - gradientHeight, width: size.width, height: gradientHeight)
-            solidFrame = CGRect(x: 0, y: 0, width: size.width, height: size.height - gradientHeight)
+            let gradient = CGRect(x: 0, y: size.height - gradientHeight, width: size.width, height: gradientHeight)
+            let solid = CGRect(x: 0, y: 0, width: size.width, height: size.height - gradientHeight)
+            return Frames(gradient: gradient, solid: solid, start: CGPoint(x: 0, y: gradient.minY), end: CGPoint(x: 0, y: gradient.maxY))
         case .top:
-            gradientFrame = CGRect(x: 0, y: 0, width: size.width, height: gradientHeight)
-            solidFrame = CGRect(x: 0, y: gradientHeight, width: size.width, height: size.height - gradientHeight)
-        }
-        context.setFillColor(solidColor)
-        context.fill(solidFrame)
-        if let gradient, gradientFrame.height > 0 {
-            let inverted = fade == .top
-            context.saveGState()
-            context.clip(to: gradientFrame)
-            context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: inverted ? gradientFrame.maxY : gradientFrame.minY), end: CGPoint(x: 0, y: inverted ? gradientFrame.minY : gradientFrame.maxY), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-            context.restoreGState()
+            let gradient = CGRect(x: 0, y: 0, width: size.width, height: gradientHeight)
+            let solid = CGRect(x: 0, y: gradientHeight, width: size.width, height: size.height - gradientHeight)
+            return Frames(gradient: gradient, solid: solid, start: CGPoint(x: 0, y: gradient.maxY), end: CGPoint(x: 0, y: gradient.minY))
         }
     }
 }
-#endif
