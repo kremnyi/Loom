@@ -1,0 +1,60 @@
+import XCTest
+@testable import LoomCompiler
+@testable import LoomCore
+
+final class ClockAndMotionSourceTests: XCTestCase {
+    func testSecondsAreMonotonicAndAreTheMediaClock() throws {
+        let document = try LoomCompiler.compile("""
+        import time
+        state now = 0.0
+        on read() { now = time.media() }
+        Text(str(now))
+        """)
+        let runtime = LoomRuntime(document: document, libraries: .standard, trust: .app)
+        let origin = LoomTraceClock.origin
+        let before = LoomTraceClock.seconds
+        runtime.handle("read")
+        let now = try XCTUnwrap(runtime.value(of: "now")?.asDouble)
+        XCTAssertGreaterThanOrEqual(now, before)
+        XCTAssertGreaterThanOrEqual(LoomTraceClock.seconds, now)
+        XCTAssertGreaterThanOrEqual(before, origin)
+    }
+
+    func testReducedMotionSourceEmitsUpdatesAndCancels() throws {
+        let previousSource = LoomStandardLibrary.reduceMotionSource
+        let previousOverride = LoomStandardLibrary.reduceMotionOverride
+        defer {
+            LoomStandardLibrary.reduceMotionSource = previousSource
+            LoomStandardLibrary.reduceMotionOverride = previousOverride
+        }
+        var reduced = true
+        var observers: [() -> Void] = []
+        var cancelled = 0
+        LoomStandardLibrary.reduceMotionOverride = nil
+        LoomStandardLibrary.reduceMotionSource = (current: { reduced }, observe: { changed in
+            observers.append(changed)
+            return { cancelled += 1 }
+        })
+        let runtime = LoomRuntime(document: try LoomCompiler.compile("""
+        import motion
+        state reduce = false from motion.reduced()
+        Text(str(reduce))
+        """), libraries: .standard)
+        runtime.activateSources()
+        XCTAssertEqual(runtime.value(of: "reduce"), .bool(true))
+        XCTAssertEqual(observers.count, 1)
+
+        reduced = false
+        observers.first?()
+        _ = runtime.flush()
+        XCTAssertEqual(runtime.value(of: "reduce"), .bool(false))
+
+        LoomStandardLibrary.reduceMotionOverride = true
+        observers.first?()
+        _ = runtime.flush()
+        XCTAssertEqual(runtime.value(of: "reduce"), .bool(true))
+
+        runtime.suspendSources()
+        XCTAssertEqual(cancelled, 1)
+    }
+}
