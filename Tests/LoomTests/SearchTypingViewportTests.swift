@@ -283,6 +283,22 @@ final class SearchTypingViewportTests: XCTestCase {
         }
     }
 
+    func testKeystrokeDoesNotMeasureBuiltRowsBelowTheViewport() throws {
+        let session = try make()
+        _ = session.layout(in: Self.size)
+        let rows = try XCTUnwrap(session.runtime.lazyForEaches.first)
+        let bottom = Self.size.height * 1.25
+        func below() -> [Int] {
+            rows.children.compactMap { $0.locals.last?.asInt }.filter { rows.rowOffsets[$0] > bottom }
+        }
+        XCTAssertFalse(below().isEmpty)
+        session.engine.measuresVisibleLazyRowsOnly = true
+        session.runtime.set("query", .string("ch"))
+        _ = session.layout(in: Self.size)
+        XCTAssertFalse(below().isEmpty)
+        XCTAssertEqual(below().filter { LayoutEngine.measured(rows.rowHeightList[$0]) }, [])
+    }
+
     func testKeystrokeMeasureWorkTracksTheViewport() throws {
         let session = try make()
         let measurer = try XCTUnwrap(session.engine.measurer as? CountingTextMeasurer)
