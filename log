@@ -1,0 +1,230 @@
+[656/696] Compiling LoomTests StaticStyleTests.swift
+[657/696] Compiling LoomTests StickyNeighbourTests.swift
+[658/696] Compiling LoomTests StringBuiltinTests.swift
+[659/696] Compiling LoomTests StringIndexTests.swift
+[660/696] Compiling LoomTests StringOutputLimitTests.swift
+[661/696] Compiling LoomTests StrokeKeyframeRangeTests.swift
+[662/696] Compiling LoomTests StructuralRenameTests.swift
+[663/696] Compiling LoomTests StyleAndSpansCOWTests.swift
+[664/696] Compiling LoomTests SwiftDoubleTextTests.swift
+[665/696] Compiling LoomTests SyntaxAPITests.swift
+[666/696] Compiling LoomTests TextDeletionUnionTests.swift
+[667/696] Compiling LoomTests TextGeometryTests.swift
+[668/696] Compiling LoomTests TextLimitGraphemePrefixTests.swift
+[669/696] Compiling LoomTests TextMeasureDocumentTests.swift
+[670/696] Compiling LoomTests TextReplacingTests.swift
+[671/696] Compiling LoomTests TextRunsTests.swift
+[672/696] Compiling LoomTests TiledCompressionTests.swift
+[673/696] Compiling LoomTests TiledEllipseCollisionTests.swift
+[674/696] Compiling LoomTests TimeSourceTests.swift
+[675/696] Compiling LoomTests TransformInverseTests.swift
+[676/696] Compiling LoomTests TransparentModifierLintTests.swift
+[677/696] Compiling LoomTests TrimCharactersTests.swift
+[678/696] Compiling LoomTests UnicodeBuiltinsTests.swift
+[679/696] Compiling LoomTests UniformScaleTests.swift
+[680/696] Compiling LoomTests UniqueNumericValuesTests.swift
+[681/696] Compiling LoomTests UnsafeInventoryTests.swift
+[682/696] Compiling LoomTests VMSafetyTests.swift
+[683/696] Compiling LoomTests ValueAndGameValuesTests.swift
+[684/696] Compiling LoomTests ValueChangeTests.swift
+[685/696] Compiling LoomTests ValuePlanTests.swift
+[686/696] Compiling LoomTests VectorTableTests.swift
+[687/696] Compiling LoomTests WindowsEnvironment.swift
+[692/703] Compiling LoomPackageDiscoveredTests LoomUIPortableTests.swift
+[693/704] Compiling LoomPackageDiscoveredTests all-discovered-tests.swift
+[695/704] Compiling LoomPackageDiscoveredTests LoomAudioPayloadTests.swift
+[696/704] Compiling LoomPackageDiscoveredTests LoomTests.swift
+[697/704] Compiling LoomPackageDiscoveredTests Loom3DPhysicsTests.swift
+[698/704] Compiling LoomPackageDiscoveredTests LoomAssetTests.swift
+[703/707] Compiling LoomPackageTests runner.swift
+Build complete! (158.27s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:36:39.873
+Test Suite 'ArchiveInflateTests' started at 2026-12-22 23:36:39.874
+Test Case 'ArchiveInflateTests.testBytesAfterTheStreamAreRefused' started at 2026-12-22 23:36:39.874
+Test Case 'ArchiveInflateTests.testBytesAfterTheStreamAreRefused' passed (0.014 seconds)
+Test Case 'ArchiveInflateTests.testDeclaredSizeMustMatchTheStream' started at 2026-12-22 23:36:39.888
+Test Case 'ArchiveInflateTests.testDeclaredSizeMustMatchTheStream' passed (0.107 seconds)
+Test Case 'ArchiveInflateTests.testEmptyOutput' started at 2026-12-22 23:36:39.995
+Test Case 'ArchiveInflateTests.testEmptyOutput' passed (0.001 seconds)
+Test Case 'ArchiveInflateTests.testIncompressibleData' started at 2026-12-22 23:36:39.996
+Test Case 'ArchiveInflateTests.testIncompressibleData' passed (0.494 seconds)
+Test Case 'ArchiveInflateTests.testStoredAndDeflatedEntries' started at 2026-12-22 23:36:40.489
+Test Case 'ArchiveInflateTests.testStoredAndDeflatedEntries' passed (0.009 seconds)
+Test Case 'ArchiveInflateTests.testTruncatedStreamsAreRefused' started at 2026-12-22 23:36:40.498
+Test Case 'ArchiveInflateTests.testTruncatedStreamsAreRefused' passed (0.522 seconds)
+Test Suite 'ArchiveInflateTests' passed at 2026-12-22 23:36:41.021
+	 Executed 6 tests, with 0 failures (0 unexpected) in 1.146 (1.146) seconds
+Test Suite 'Selected tests' passed at 2026-12-22 23:36:41.021
+	 Executed 6 tests, with 0 failures (0 unexpected) in 1.146 (1.146) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+RED build 0 test 0
+RESULT the new tests did not fail as tests without the fix
+Build complete! (5.80s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:36:48.091
+Test Suite 'ArchiveInflateTests' started at 2026-12-22 23:36:48.092
+Test Case 'ArchiveInflateTests.testBytesAfterTheStreamAreRefused' started at 2026-12-22 23:36:48.092
+Test Case 'ArchiveInflateTests.testBytesAfterTheStreamAreRefused' passed (0.014 seconds)
+Test Case 'ArchiveInflateTests.testDeclaredSizeMustMatchTheStream' started at 2026-12-22 23:36:48.106
+Test Case 'ArchiveInflateTests.testDeclaredSizeMustMatchTheStream' passed (0.006 seconds)
+Test Case 'ArchiveInflateTests.testEmptyOutput' started at 2026-12-22 23:36:48.112
+Test Case 'ArchiveInflateTests.testEmptyOutput' passed (0.0 seconds)
+Test Case 'ArchiveInflateTests.testIncompressibleData' started at 2026-12-22 23:36:48.113
+Test Case 'ArchiveInflateTests.testIncompressibleData' passed (0.483 seconds)
+Test Case 'ArchiveInflateTests.testStoredAndDeflatedEntries' started at 2026-12-22 23:36:48.596
+Test Case 'ArchiveInflateTests.testStoredAndDeflatedEntries' passed (0.009 seconds)
+Test Case 'ArchiveInflateTests.testTruncatedStreamsAreRefused' started at 2026-12-22 23:36:48.606
+Test Case 'ArchiveInflateTests.testTruncatedStreamsAreRefused' passed (0.521 seconds)
+Test Suite 'ArchiveInflateTests' passed at 2026-12-22 23:36:49.126
+	 Executed 6 tests, with 0 failures (0 unexpected) in 1.034 (1.034) seconds
+Test Suite 'Selected tests' passed at 2026-12-22 23:36:49.126
+	 Executed 6 tests, with 0 failures (0 unexpected) in 1.034 (1.034) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:36:50.514
+Test Suite 'ArchiveDescriptorTests' started at 2026-12-22 23:36:50.515
+Test Case 'ArchiveDescriptorTests.testDeflateWithoutMarker' started at 2026-12-22 23:36:50.515
+Test Case 'ArchiveDescriptorTests.testDeflateWithoutMarker' passed (0.001 seconds)
+Test Case 'ArchiveDescriptorTests.testDirectoryNeedNotFollowPhysicalOrder' started at 2026-12-22 23:36:50.517
+Test Case 'ArchiveDescriptorTests.testDirectoryNeedNotFollowPhysicalOrder' passed (0.0 seconds)
+Test Case 'ArchiveDescriptorTests.testEveryDescriptorByteMustAgree' started at 2026-12-22 23:36:50.517
+Test Case 'ArchiveDescriptorTests.testEveryDescriptorByteMustAgree' passed (0.002 seconds)
+Test Case 'ArchiveDescriptorTests.testMatchingMetadataDoesNotReplaceContentChecks' started at 2026-12-22 23:36:50.518
+Test Case 'ArchiveDescriptorTests.testMatchingMetadataDoesNotReplaceContentChecks' passed (0.0 seconds)
+Test Case 'ArchiveDescriptorTests.testOptionalMarkersAndMixedLocalHeaders' started at 2026-12-22 23:36:50.518
+Test Case 'ArchiveDescriptorTests.testOptionalMarkersAndMixedLocalHeaders' passed (0.0 seconds)
+Test Case 'ArchiveDescriptorTests.testPythonZipfileOnNonSeekableStream' started at 2026-12-22 23:36:50.519
+Test Case 'ArchiveDescriptorTests.testPythonZipfileOnNonSeekableStream' passed (0.0 seconds)
+Test Case 'ArchiveDescriptorTests.testRejectsAmbiguousHeadersAndInconsistentExtents' started at 2026-12-22 23:36:50.519
+Test Case 'ArchiveDescriptorTests.testRejectsAmbiguousHeadersAndInconsistentExtents' passed (0.001 seconds)
+Test Suite 'ArchiveDescriptorTests' passed at 2026-12-22 23:36:50.520
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+Test Suite 'ArchiveInflateTests' started at 2026-12-22 23:36:50.520
+Test Case 'ArchiveInflateTests.testBytesAfterTheStreamAreRefused' started at 2026-12-22 23:36:50.520
+Test Case 'ArchiveInflateTests.testBytesAfterTheStreamAreRefused' passed (0.013 seconds)
+Test Case 'ArchiveInflateTests.testDeclaredSizeMustMatchTheStream' started at 2026-12-22 23:36:50.532
+Test Case 'ArchiveInflateTests.testDeclaredSizeMustMatchTheStream' passed (0.107 seconds)
+Test Case 'ArchiveInflateTests.testEmptyOutput' started at 2026-12-22 23:36:50.639
+Test Case 'ArchiveInflateTests.testEmptyOutput' passed (0.101 seconds)
+Test Case 'ArchiveInflateTests.testIncompressibleData' started at 2026-12-22 23:36:50.740
+Test Case 'ArchiveInflateTests.testIncompressibleData' passed (0.488 seconds)
+Test Case 'ArchiveInflateTests.testStoredAndDeflatedEntries' started at 2026-12-22 23:36:51.228
+Test Case 'ArchiveInflateTests.testStoredAndDeflatedEntries' passed (0.109 seconds)
+Test Case 'ArchiveInflateTests.testTruncatedStreamsAreRefused' started at 2026-12-22 23:36:51.337
+Test Case 'ArchiveInflateTests.testTruncatedStreamsAreRefused' passed (0.543 seconds)
+Test Suite 'ArchiveInflateTests' passed at 2026-12-22 23:36:51.880
+	 Executed 6 tests, with 0 failures (0 unexpected) in 1.36 (1.36) seconds
+Test Suite 'AssetArchiveTests' started at 2026-12-22 23:36:51.880
+Test Case 'AssetArchiveTests.testDeflateRequiresExactInputAndOutputLengths' started at 2026-12-22 23:36:51.880
+Test Case 'AssetArchiveTests.testDeflateRequiresExactInputAndOutputLengths' passed (0.0 seconds)
+Test Case 'AssetArchiveTests.testDeflatedArchiveAndLegacyInstalledPackage' started at 2026-12-22 23:36:51.880
+Test Case 'AssetArchiveTests.testDeflatedArchiveAndLegacyInstalledPackage' passed (0.001 seconds)
+Test Case 'AssetArchiveTests.testIndependentDecoderRejectsDuplicatePathsAndTrailingBytes' started at 2026-12-22 23:36:51.881
+Test Case 'AssetArchiveTests.testIndependentDecoderRejectsDuplicatePathsAndTrailingBytes' passed (0.0 seconds)
+Test Case 'AssetArchiveTests.testMutationFuzzArchiveReader' started at 2026-12-22 23:36:51.881
+Test Case 'AssetArchiveTests.testMutationFuzzArchiveReader' passed (0.128 seconds)
+Test Case 'AssetArchiveTests.testMutationFuzzIndependentReplyDecoder' started at 2026-12-22 23:36:52.010
+Test Case 'AssetArchiveTests.testMutationFuzzIndependentReplyDecoder' passed (0.089 seconds)
+Test Case 'AssetArchiveTests.testPluginPackageBoundsAreDoubled' started at 2026-12-22 23:36:52.099
+Test Case 'AssetArchiveTests.testPluginPackageBoundsAreDoubled' passed (0.013 seconds)
+Test Suite 'AssetArchiveTests' passed at 2026-12-22 23:36:52.112
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.232 (0.232) seconds
+Test Suite 'AssetMetadataTests' started at 2026-12-22 23:36:52.112
+Test Case 'AssetMetadataTests.testCheckoutLocalizationProducesAFlatStringTable' started at 2026-12-22 23:36:52.112
+2026-12-22 23:36:52.113 LoomPackageTests.xctest[5278:2446e800] CFPropertyListCreateFromXMLData(): Old-style plist parser: missing semicolon in dictionary on line 1. Parsing will be abandoned. Break on _CFPropertyListMissingSemicolon to debug.
+2026-12-22 23:36:52.113 LoomPackageTests.xctest[5278:2446e800] CFPropertyListCreateFromXMLData(): Old-style plist parser: missing semicolon in dictionary on line 1. Parsing will be abandoned. Break on _CFPropertyListMissingSemicolon to debug.
+2026-12-22 23:36:52.113 LoomPackageTests.xctest[5278:2446e800] CFPropertyListCreateFromXMLData(): Old-style plist parser: missing semicolon or value in dictionary on line 2. Parsing will be abandoned. Break on _CFPropertyListMissingSemicolonOrValue to debug.
+2026-12-22 23:36:52.113 LoomPackageTests.xctest[5278:2446e800] CFPropertyListCreateFromXMLData(): Old-style plist parser: missing semicolon or value in dictionary on line 2. Parsing will be abandoned. Break on _CFPropertyListMissingSemicolonOrValue to debug.
+2026-12-22 23:36:52.113 LoomPackageTests.xctest[5278:2446e800] CFPropertyListCreateFromXMLData(): Old-style plist parser: missing semicolon or value in dictionary on line 2. Parsing will be abandoned. Break on _CFPropertyListMissingSemicolonOrValue to debug.
+2026-12-22 23:36:52.113 LoomPackageTests.xctest[5278:2446e800] CFPropertyListCreateFromXMLData(): Old-style plist parser: missing semicolon or value in dictionary on line 2. Parsing will be abandoned. Break on _CFPropertyListMissingSemicolonOrValue to debug.
+2026-12-22 23:36:52.113 LoomPackageTests.xctest[5278:2446e800] CFPropertyListCreateFromXMLData(): Old-style plist parser: missing semicolon in dictionary on line 2. Parsing will be abandoned. Break on _CFPropertyListMissingSemicolon to debug.
+2026-12-22 23:36:52.113 LoomPackageTests.xctest[5278:2446e800] CFPropertyListCreateFromXMLData(): Old-style plist parser: missing semicolon in dictionary on line 2. Parsing will be abandoned. Break on _CFPropertyListMissingSemicolon to debug.
+Test Case 'AssetMetadataTests.testCheckoutLocalizationProducesAFlatStringTable' passed (0.002 seconds)
+Test Case 'AssetMetadataTests.testMetadataMatchesJSONCodableTypes' started at 2026-12-22 23:36:52.114
+Test Case 'AssetMetadataTests.testMetadataMatchesJSONCodableTypes' passed (0.002 seconds)
+Test Case 'AssetMetadataTests.testMutatedInputAndReplyStayWithinMetadataLimits' started at 2026-12-22 23:36:52.116
+Test Case 'AssetMetadataTests.testMutatedInputAndReplyStayWithinMetadataLimits' passed (0.013 seconds)
+Test Case 'AssetMetadataTests.testRejectsInvalidScalarAndBase64Fields' started at 2026-12-22 23:36:52.129
+Test Case 'AssetMetadataTests.testRejectsInvalidScalarAndBase64Fields' passed (0.0 seconds)
+Test Suite 'AssetMetadataTests' passed at 2026-12-22 23:36:52.129
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.016 (0.016) seconds
+Test Suite 'AssetProcessorTests' started at 2026-12-22 23:36:52.129
+Test Case 'AssetProcessorTests.testDuplicateAndEscapingPathsAdmitNoPartialPackage' started at 2026-12-22 23:36:52.129
+Test Case 'AssetProcessorTests.testDuplicateAndEscapingPathsAdmitNoPartialPackage' passed (0.003 seconds)
+Test Case 'AssetProcessorTests.testExcessExpansionAndCorruptEntriesAdmitNoPartialPackage' started at 2026-12-22 23:36:52.132
+Test Case 'AssetProcessorTests.testExcessExpansionAndCorruptEntriesAdmitNoPartialPackage' passed (0.509 seconds)
+Test Case 'AssetProcessorTests.testInputLimitsAreCheckedBeforeWorkIsQueued' started at 2026-12-22 23:36:52.641
+Test Case 'AssetProcessorTests.testInputLimitsAreCheckedBeforeWorkIsQueued' passed (0.001 seconds)
+Test Case 'AssetProcessorTests.testMalformedJSONIsRefusedForEveryJSONOperation' started at 2026-12-22 23:36:52.642
+Test Case 'AssetProcessorTests.testMalformedJSONIsRefusedForEveryJSONOperation' passed (0.122 seconds)
+Test Case 'AssetProcessorTests.testMinimalPluginAndWidgetStateRoundTrip' started at 2026-12-22 23:36:52.764
+Test Case 'AssetProcessorTests.testMinimalPluginAndWidgetStateRoundTrip' passed (0.001 seconds)
+Test Case 'AssetProcessorTests.testPendingReplyBudgetRefusesTheFourthArchive' started at 2026-12-22 23:36:52.764
+Test Case 'AssetProcessorTests.testPendingReplyBudgetRefusesTheFourthArchive' passed (0.0 seconds)
+Test Suite 'AssetProcessorTests' passed at 2026-12-22 23:36:52.765
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.636 (0.636) seconds
+Test Suite 'AssetValueTests' started at 2026-12-22 23:36:52.765
+Test Case 'AssetValueTests.testIndependentJSONAndFlatReplyMutationFuzz' started at 2026-12-22 23:36:52.765
+Test Case 'AssetValueTests.testIndependentJSONAndFlatReplyMutationFuzz' passed (0.191 seconds)
+Test Case 'AssetValueTests.testLegacyStoreReadersNormalizeToFlatValues' started at 2026-12-22 23:36:52.955
+Test Case 'AssetValueTests.testLegacyStoreReadersNormalizeToFlatValues' passed (0.03 seconds)
+Test Case 'AssetValueTests.testMetadataParserRejectsDuplicateKeysLikeTheAppReader' started at 2026-12-22 23:36:52.986
+Test Case 'AssetValueTests.testMetadataParserRejectsDuplicateKeysLikeTheAppReader' passed (0.0 seconds)
+Test Case 'AssetValueTests.testParserEnforcesRoleAndDepthLimits' started at 2026-12-22 23:36:52.986
+Test Case 'AssetValueTests.testParserEnforcesRoleAndDepthLimits' passed (0.0 seconds)
+Test Case 'AssetValueTests.testReaderRejectsAliasExpansionAndTrailingBytes' started at 2026-12-22 23:36:52.986
+Test Case 'AssetValueTests.testReaderRejectsAliasExpansionAndTrailingBytes' passed (0.0 seconds)
+Test Case 'AssetValueTests.testUTF16InputCannotHideDuplicateKeys' started at 2026-12-22 23:36:52.986
+Test Case 'AssetValueTests.testUTF16InputCannotHideDuplicateKeys' passed (0.0 seconds)
+Test Case 'AssetValueTests.testWholeNumbersBecomeIntegersOnEveryPlatform' started at 2026-12-22 23:36:52.987
+Test Case 'AssetValueTests.testWholeNumbersBecomeIntegersOnEveryPlatform' passed (0.0 seconds)
+Test Case 'AssetValueTests.testWidgetJSONGoldenAndNonzeroStartReply' started at 2026-12-22 23:36:52.987
+Test Case 'AssetValueTests.testWidgetJSONGoldenAndNonzeroStartReply' passed (0.0 seconds)
+Test Suite 'AssetValueTests' passed at 2026-12-22 23:36:52.987
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.222 (0.222) seconds
+Test Suite 'AssetWatchdogTests' started at 2026-12-22 23:36:52.987
+Test Case 'AssetWatchdogTests.testFinishedRequestsLeaveNothingScheduled' started at 2026-12-22 23:36:52.987
+Test Case 'AssetWatchdogTests.testFinishedRequestsLeaveNothingScheduled' passed (0.301 seconds)
+Test Case 'AssetWatchdogTests.testOverdueRequestTerminatesAfterEarlierOneFinished' started at 2026-12-22 23:36:53.288
+Test Case 'AssetWatchdogTests.testOverdueRequestTerminatesAfterEarlierOneFinished' passed (0.15 seconds)
+Test Suite 'AssetWatchdogTests' passed at 2026-12-22 23:36:53.438
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.451 (0.451) seconds
+Test Suite 'AssetWireMessageTests' started at 2026-12-22 23:36:53.438
+Test Case 'AssetWireMessageTests.testATransportThatRecoversItselfServesTheNextRequestAtOnce' started at 2026-12-22 23:36:53.438
+Test Case 'AssetWireMessageTests.testATransportThatRecoversItselfServesTheNextRequestAtOnce' passed (0.001 seconds)
+Test Case 'AssetWireMessageTests.testAnInstalledClientBecomesTheSharedOne' started at 2026-12-22 23:36:53.439
+Test Case 'AssetWireMessageTests.testAnInstalledClientBecomesTheSharedOne' passed (0.0 seconds)
+Test Case 'AssetWireMessageTests.testClientAndProcessorRejectMalformedInputsPathsExpansionAndForgedPayloadsWithNoPartialPackage' started at 2026-12-22 23:36:53.439
+Test Case 'AssetWireMessageTests.testClientAndProcessorRejectMalformedInputsPathsExpansionAndForgedPayloadsWithNoPartialPackage' passed (0.461 seconds)
+Test Case 'AssetWireMessageTests.testClientRejectsRepliesTaggedForTheWrongOperationAndFailsClosed' started at 2026-12-22 23:36:53.900
+Test Case 'AssetWireMessageTests.testClientRejectsRepliesTaggedForTheWrongOperationAndFailsClosed' passed (0.001 seconds)
+Test Case 'AssetWireMessageTests.testEnvelopeGoldenHeaderAndAllOperationsRoundTripFromSlices' started at 2026-12-22 23:36:53.901
+Test Case 'AssetWireMessageTests.testEnvelopeGoldenHeaderAndAllOperationsRoundTripFromSlices' passed (0.001 seconds)
+Test Case 'AssetWireMessageTests.testMinimalPluginAndWidgetStateRoundTripThroughClientAndProcessorOverWire' started at 2026-12-22 23:36:53.901
+Test Case 'AssetWireMessageTests.testMinimalPluginAndWidgetStateRoundTripThroughClientAndProcessorOverWire' passed (0.002 seconds)
+Test Case 'AssetWireMessageTests.testRejectsTruncatedFramesUnknownVersionsExcessLengthsAndNonEmptyErrors' started at 2026-12-22 23:36:53.903
+Test Case 'AssetWireMessageTests.testRejectsTruncatedFramesUnknownVersionsExcessLengthsAndNonEmptyErrors' passed (0.0 seconds)
+Test Case 'AssetWireMessageTests.testTheSynchronousAnswerMatchesTheQueuedOne' started at 2026-12-22 23:36:53.904
+Test Case 'AssetWireMessageTests.testTheSynchronousAnswerMatchesTheQueuedOne' passed (0.001 seconds)
+Test Suite 'AssetWireMessageTests' passed at 2026-12-22 23:36:53.905
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.466 (0.466) seconds
+Test Suite 'MetadataUnkeyedRetryTests' started at 2026-12-22 23:36:53.905
+Test Case 'MetadataUnkeyedRetryTests.testFailedNestedContainersDoNotConsumeValues' started at 2026-12-22 23:36:53.905
+Test Case 'MetadataUnkeyedRetryTests.testFailedNestedContainersDoNotConsumeValues' passed (0.0 seconds)
+Test Case 'MetadataUnkeyedRetryTests.testFailedUnkeyedDecodesDoNotConsumeValues' started at 2026-12-22 23:36:53.905
+Test Case 'MetadataUnkeyedRetryTests.testFailedUnkeyedDecodesDoNotConsumeValues' passed (0.0 seconds)
+Test Suite 'MetadataUnkeyedRetryTests' passed at 2026-12-22 23:36:53.905
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+Test Suite 'Selected tests' passed at 2026-12-22 23:36:53.905
+	 Executed 49 tests, with 0 failures (0 unexpected) in 3.389 (3.389) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
