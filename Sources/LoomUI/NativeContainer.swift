@@ -1,7 +1,7 @@
 import AppKit
 import LoomCore
 import LoomNavigation
-@_exported import struct LoomNavigation.LoomSwipeTracker
+@_exported import struct LoomCore.LoomSwipeTracker
 
 final class LoomNativeContainerView: NSView {
     let content: NSView?
