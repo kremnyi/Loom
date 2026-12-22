@@ -1,0 +1,106 @@
+[67/123] Compiling LoomGeometry RadialProgressRingMotion.swift
+[68/123] Compiling LoomGeometry AnchorTransform.swift
+[69/123] Compiling LoomGeometry ContentsOverflow.swift
+[70/123] Compiling LoomGeometry CoreGraphicsBridge.swift
+[71/123] Compiling LoomGeometry LoomGeometry.swift
+[72/138] Compiling LoomGeometry TransformInverse.swift
+[73/138] Compiling LoomGeometry UniformScale.swift
+[74/138] Compiling LoomGeometry VariableBlurMask.swift
+[76/139] Compiling LoomAudioPayload AudioPayload.swift
+[78/139] Compiling LoomAudioPayload Wave.swift
+[81/153] Compiling LoomCoreAnimation Layers.swift
+[82/153] Compiling LoomCoreAnimation ReplicaPhase.swift
+[83/153] Compiling LoomCoreAnimation Sampling.swift
+[84/153] Compiling LoomCoreAnimation SpringRest.swift
+[85/153] Compiling LoomCoreAnimation StrokeKeyframes.swift
+[86/153] Compiling LoomCoreAnimation StrokeSpring.swift
+[89/158] Compiling LoomCoreAnimation FrameCommitScheduler.swift
+[90/158] Compiling LoomCoreAnimation FramePacing.swift
+[91/158] Compiling LoomCoreAnimation Layer.swift
+[93/158] Compiling LoomAudioPayloadTests SamplesTests.swift
+/home/runner/work/Loom/Loom/Tests/LoomAudioPayloadTests/SamplesTests.swift:12:34: error: cannot find 'LoomAudioSamples' in scope
+   |                                  `- error: cannot find 'LoomAudioSamples' in scope
+/home/runner/work/Loom/Loom/Tests/LoomAudioPayloadTests/SamplesTests.swift:18:24: error: cannot find 'LoomAudioSamples' in scope
+   |                        `- error: cannot find 'LoomAudioSamples' in scope
+/home/runner/work/Loom/Loom/Tests/LoomAudioPayloadTests/SamplesTests.swift:24:45: error: cannot find 'LoomAudioSamples' in scope
+   |                                             `- error: cannot find 'LoomAudioSamples' in scope
+/home/runner/work/Loom/Loom/Tests/LoomAudioPayloadTests/SamplesTests.swift:32:28: error: cannot find 'LoomAudioSamples' in scope
+   |                            `- error: cannot find 'LoomAudioSamples' in scope
+/home/runner/work/Loom/Loom/Tests/LoomAudioPayloadTests/SamplesTests.swift:34:28: error: cannot find 'LoomAudioSamples' in scope
+   |                            `- error: cannot find 'LoomAudioSamples' in scope
+/home/runner/work/Loom/Loom/Tests/LoomAudioPayloadTests/SamplesTests.swift:40:26: error: cannot find 'LoomAudioSamples' in scope
+   |                          `- error: cannot find 'LoomAudioSamples' in scope
+/home/runner/work/Loom/Loom/Tests/LoomAudioPayloadTests/SamplesTests.swift:41:19: error: cannot find 'LoomAudioSamples' in scope
+   |                   `- error: cannot find 'LoomAudioSamples' in scope
+/home/runner/work/Loom/Loom/Tests/LoomAudioPayloadTests/SamplesTests.swift:66:28: error: cannot find 'LoomAudioSamples' in scope
+   |                            `- error: cannot find 'LoomAudioSamples' in scope
+/home/runner/work/Loom/Loom/Tests/LoomAudioPayloadTests/SamplesTests.swift:67:24: error: cannot find 'LoomAudioSamples' in scope
+   |                        `- error: cannot find 'LoomAudioSamples' in scope
+[94/158] Compiling LoomAudioPayloadTests WaveTests.swift
+[96/158] Compiling LoomModelPayload ModelPreviewLimits.swift
+[0/1] Planning build
+error: /home/runner/work/Loom/Loom/.build/x86_64-unknown-linux-gnu/debug/LoomPackageTests.xctest doesn't exist in file system
+RED build 1 test 1
+RESULT the new tests did not fail as tests without the fix
+Build complete! (81.04s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:36:39.437
+Test Suite 'LoomAudioSamplesTests' started at 2026-12-22 23:36:39.438
+Test Case 'LoomAudioSamplesTests.testChannelAndFrameLimits' started at 2026-12-22 23:36:39.438
+Test Case 'LoomAudioSamplesTests.testChannelAndFrameLimits' passed (0.001 seconds)
+Test Case 'LoomAudioSamplesTests.testPeakOverAnOddBlock' started at 2026-12-22 23:36:39.439
+Test Case 'LoomAudioSamplesTests.testPeakOverAnOddBlock' passed (0.003 seconds)
+Test Case 'LoomAudioSamplesTests.testReadsAtBothEndsAndOutOfRange' started at 2026-12-22 23:36:39.442
+Test Case 'LoomAudioSamplesTests.testReadsAtBothEndsAndOutOfRange' passed (0.0 seconds)
+Test Case 'LoomAudioSamplesTests.testResampledLengthLimit' started at 2026-12-22 23:36:39.442
+Test Case 'LoomAudioSamplesTests.testResampledLengthLimit' passed (0.0 seconds)
+Test Case 'LoomAudioSamplesTests.testSampleCountOverflowIsRejected' started at 2026-12-22 23:36:39.442
+Test Case 'LoomAudioSamplesTests.testSampleCountOverflowIsRejected' passed (0.0 seconds)
+Test Suite 'LoomAudioSamplesTests' passed at 2026-12-22 23:36:39.442
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+Test Suite 'Selected tests' passed at 2026-12-22 23:36:39.442
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:36:40.366
+Test Suite 'LoomAudioSamplesTests' started at 2026-12-22 23:36:40.367
+Test Case 'LoomAudioSamplesTests.testChannelAndFrameLimits' started at 2026-12-22 23:36:40.367
+Test Case 'LoomAudioSamplesTests.testChannelAndFrameLimits' passed (0.001 seconds)
+Test Case 'LoomAudioSamplesTests.testPeakOverAnOddBlock' started at 2026-12-22 23:36:40.368
+Test Case 'LoomAudioSamplesTests.testPeakOverAnOddBlock' passed (0.003 seconds)
+Test Case 'LoomAudioSamplesTests.testReadsAtBothEndsAndOutOfRange' started at 2026-12-22 23:36:40.370
+Test Case 'LoomAudioSamplesTests.testReadsAtBothEndsAndOutOfRange' passed (0.0 seconds)
+Test Case 'LoomAudioSamplesTests.testResampledLengthLimit' started at 2026-12-22 23:36:40.371
+Test Case 'LoomAudioSamplesTests.testResampledLengthLimit' passed (0.0 seconds)
+Test Case 'LoomAudioSamplesTests.testSampleCountOverflowIsRejected' started at 2026-12-22 23:36:40.371
+Test Case 'LoomAudioSamplesTests.testSampleCountOverflowIsRejected' passed (0.0 seconds)
+Test Suite 'LoomAudioSamplesTests' passed at 2026-12-22 23:36:40.371
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+Test Suite 'WaveTests' started at 2026-12-22 23:36:40.371
+Test Case 'WaveTests.testExactBudgetsIncludeHeaderAndExpandedSamples' started at 2026-12-22 23:36:40.371
+Test Case 'WaveTests.testExactBudgetsIncludeHeaderAndExpandedSamples' passed (0.0 seconds)
+Test Case 'WaveTests.testExtensibleLeftAlignedPCMAndChannelMasks' started at 2026-12-22 23:36:40.371
+Test Case 'WaveTests.testExtensibleLeftAlignedPCMAndChannelMasks' passed (0.0 seconds)
+Test Case 'WaveTests.testFloatHeadroomAndRejectionBeforeNarrowing' started at 2026-12-22 23:36:40.371
+Test Case 'WaveTests.testFloatHeadroomAndRejectionBeforeNarrowing' passed (0.0 seconds)
+Test Case 'WaveTests.testIntegerEndpointsAndSignExtension' started at 2026-12-22 23:36:40.372
+Test Case 'WaveTests.testIntegerEndpointsAndSignExtension' passed (0.0 seconds)
+Test Case 'WaveTests.testInvalidFormatFieldsAndUnsupportedCodecs' started at 2026-12-22 23:36:40.372
+Test Case 'WaveTests.testInvalidFormatFieldsAndUnsupportedCodecs' passed (0.0 seconds)
+Test Case 'WaveTests.testSlicedStereoWithAncillaryChunksRoundTripsThroughPCM' started at 2026-12-22 23:36:40.372
+Test Case 'WaveTests.testSlicedStereoWithAncillaryChunksRoundTripsThroughPCM' passed (0.0 seconds)
+Test Case 'WaveTests.testTruncatedExtensionsCannotReadIntoFollowingChunk' started at 2026-12-22 23:36:40.372
+Test Case 'WaveTests.testTruncatedExtensionsCannotReadIntoFollowingChunk' passed (0.0 seconds)
+Test Case 'WaveTests.testTruncationChunkBoundariesAndAmbiguity' started at 2026-12-22 23:36:40.373
+Test Case 'WaveTests.testTruncationChunkBoundariesAndAmbiguity' passed (0.0 seconds)
+Test Suite 'WaveTests' passed at 2026-12-22 23:36:40.373
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'Selected tests' passed at 2026-12-22 23:36:40.373
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.006 (0.006) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
