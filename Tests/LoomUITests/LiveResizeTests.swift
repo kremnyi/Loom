@@ -236,6 +236,28 @@ final class LiveResizeTests: XCTestCase {
         }
     }
 
+    func testKeptTypesetterKeepsTheWholeLineBetweenWidths() throws {
+        let kept = TextSystem(theme: .light)
+        kept.sharedBoxes = nil
+        let texts = [String(repeating: "a preview of the latest message ", count: 5), String(repeating: "WM", count: 20)]
+        for text in texts {
+            let key = TextKey(text: text, font: FontSpec(size: 14), lineLimit: 1, align: .start, strike: false, underline: false)
+            let boxes = try [300, 340, 280, 320].map { width -> TextBox in
+                let cold = TextSystem(theme: .light)
+                cold.sharedBoxes = nil
+                let box = try XCTUnwrap(kept.layout(key, width: CGFloat(width), generation: nil))
+                let expected = try XCTUnwrap(cold.layout(key, width: CGFloat(width), generation: nil))
+                XCTAssertTrue(box.truncated)
+                XCTAssertEqual(box.size, expected.size)
+                XCTAssertEqual(box.drawnGlyphs, expected.drawnGlyphs)
+                XCTAssertEqual(box.drawnPositions, expected.drawnPositions)
+                return box
+            }
+            let wholeLines = try boxes.map { ObjectIdentifier(try XCTUnwrap($0.truncationSource)) }
+            XCTAssertEqual(Set(wholeLines).count, 1)
+        }
+    }
+
     func testLiveResizeKeepsBoxesAndStopsWarmStorm() throws {
         let source = """
         state count = 200
