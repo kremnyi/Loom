@@ -62,7 +62,7 @@ final class GPUILayerContents {
 
     var fills: Bool { gravity == .resize }
 
-    init?(_ shown: CALayer, model: CALayer) {
+    init?(_ shown: CALayer, model: CALayer, placedAs known: GPUILayerContents? = nil) {
         guard var value = shown.contents as AnyObject? else { return nil }
         if shown !== model, CFGetTypeID(value) != CGImage.typeID, let own = model.contents as AnyObject? { value = own }
         self.value = value
@@ -73,10 +73,10 @@ final class GPUILayerContents {
             image = nil
             isSurface = value is IOSurface
         }
-        rect = shown.contentsRect
-        center = shown.contentsCenter
-        gravity = LoomGravity(shown.contentsGravity)
-        scale = shown.contentsScale
+        rect = known?.rect ?? shown.contentsRect
+        center = known?.center ?? shown.contentsCenter
+        gravity = known?.gravity ?? LoomGravity(shown.contentsGravity)
+        scale = known?.scale ?? shown.contentsScale
     }
 }
 
@@ -328,7 +328,7 @@ final class GPUILayerState {
         if isStale { isUnusual = false }
         readTree()
         if stale.contains(.look) { parent?.checksBlend = true }
-        let redraws = stale.contains(.contents)
+        let redraws = !stale.isDisjoint(with: [.contents, .picture])
         stale = []
         readStyle = nil
         readFilter = false
@@ -404,10 +404,13 @@ final class GPUILayerState {
             readFilter = false
             spill = nil
         }
-        if stale.contains(.contents), kind != .native {
-            contents = GPUILayerContents(layer, model: layer)
+        if !stale.isDisjoint(with: [.contents, .picture]), kind != .native {
+            let old = contents, drew = drawing != nil
+            contents = GPUILayerContents(layer, model: layer, placedAs: stale.contains(.contents) ? nil : old)
             drawing = GPUILayerDrawing(layer, shown: layer)
-            spill = nil
+            if stale.contains(.contents) || drew || drawing != nil || old?.image?.width != contents?.image?.width || old?.image?.height != contents?.image?.height {
+                spill = nil
+            }
         }
         if tracks != nil, !animate(in: mirror) { return false }
         readTree()
@@ -521,7 +524,7 @@ final class GPUILayerState {
         stale.formUnion(parts)
         if parts.contains(.look) { parent?.checksBlend = true }
         if parts.contains(.place) { parent?.checksOrder = true }
-        if !parts.isDisjoint(with: [.place, .look, .contents, .tree, .motion, .whole]) { spill = nil }
+        if parts != .picture { spill = nil }
         markDirty()
     }
 
