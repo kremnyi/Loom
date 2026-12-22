@@ -31,6 +31,8 @@ public struct LoomPluginNeeds: OptionSet {
 }
 
 extension LoomViewPlugin {
+    public func transform(for element: Element) -> CATransform3D? { nil }
+    public func mouseDown(_ view: LoomView, at point: CGPoint, event: NSEvent) -> Bool { false }
     public func scrollWheel(_ view: LoomView, at point: CGPoint, event: NSEvent) -> Bool { false }
     public func mouseMoved(_ view: LoomView, at point: CGPoint?) {}
     public func keyDown(_ view: LoomView, event: NSEvent) -> Bool { false }
