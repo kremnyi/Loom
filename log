@@ -1,0 +1,62 @@
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[1361/1450] Compiling LoomTests TransformInverseTests.swift
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[1362/1450] Compiling LoomTests TransparentModifierLintTests.swift
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[1363/1450] Compiling LoomTests TrimCharactersTests.swift
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[1364/1450] Compiling LoomTests UnicodeBuiltinsTests.swift
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[1365/1450] Compiling LoomTests UniformScaleTests.swift
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[1366/1450] Compiling LoomTests UniqueNumericValuesTests.swift
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[1367/1450] Compiling LoomTests UnsafeInventoryTests.swift
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[1368/1450] Compiling LoomTests VMSafetyTests.swift
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[1369/1450] Compiling LoomTests ValueAndGameValuesTests.swift
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[1370/1450] Compiling LoomTests ValueChangeTests.swift
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[1371/1450] Compiling LoomTests ValuePlanTests.swift
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[1372/1450] Compiling LoomTests VectorTableTests.swift
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[1373/1450] Compiling LoomTests WindowsEnvironment.swift
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[0/1] Planning build
+error: /Users/runner/work/Loom/Loom/.build/arm64-apple-macosx/debug/LoomPackageTests.xctest doesn't exist in file system
+RED build 1 test 1
+RESULT the new tests did not fail as tests without the fix
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+/Users/runner/work/Loom/Loom/Tests/LoomTests/SyntaxAPITests.swift:460:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+[0/1] Planning build
+error: /Users/runner/work/Loom/Loom/.build/arm64-apple-macosx/debug/LoomPackageTests.xctest doesn't exist in file system
