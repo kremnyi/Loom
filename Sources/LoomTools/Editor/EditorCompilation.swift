@@ -1,5 +1,4 @@
 import Foundation
-import QuartzCore
 import LoomCore
 @_spi(LoomTools) import LoomUI
 
@@ -19,17 +18,17 @@ struct EditorCompilation {
     }
 
     init(_ source: String, compile: (String) throws -> Document) throws {
-        let start = CACurrentMediaTime()
+        let start = LoomTraceClock.seconds
         self.source = source
         document = try compile(source)
         sourceMap = [:]
         warnings = []
         bytes = document.encoded()
-        ms = (CACurrentMediaTime() - start) * 1000
+        ms = (LoomTraceClock.seconds - start) * 1000
     }
 
     init(_ source: String, prelude: String?, libraries: LoomLibraries, trust: LoomTrust, modules: LoomModuleResolver?, sourceID: String?) throws {
-        let start = CACurrentMediaTime()
+        let start = LoomTraceClock.seconds
         let (compiled, warnings) = try LoomCompilation.capturingWarnings {
             try LoomCompilation.sourceMap(source, prelude: prelude, libraries: libraries, trust: trust, modules: modules, sourceID: sourceID)
         }
@@ -38,6 +37,6 @@ struct EditorCompilation {
         sourceMap = compiled.sourceMap
         self.warnings = warnings
         bytes = compiled.document.encoded()
-        ms = (CACurrentMediaTime() - start) * 1000
+        ms = (LoomTraceClock.seconds - start) * 1000
     }
 }
