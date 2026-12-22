@@ -1,0 +1,379 @@
+[648/696] Compiling LoomTests RepeatBoundaryTests.swift
+[649/696] Compiling LoomTests ReplaceTests.swift
+[650/696] Compiling LoomTests RotationAxisScaleTests.swift
+[651/696] Compiling LoomTests RowKeyQueuesTests.swift
+[652/696] Compiling LoomTests RowLocalsTests.swift
+[653/696] Compiling LoomTests RuntimeParserTests.swift
+[654/696] Compiling LoomTests SHA256Tests.swift
+[655/696] Compiling LoomTests SVGInlineCommentPriorityTests.swift
+[656/696] Compiling LoomTests SVGInlineDeclarationBoundaryTests.swift
+[657/696] Compiling LoomTests SVGStyleSheetTests.swift
+[658/696] Compiling LoomTests SVGSwitchTests.swift
+[659/696] Compiling LoomTests SVGTests.swift
+[660/696] Compiling LoomTests ScenarioExpectationTests.swift
+[661/696] Compiling LoomTests ScrollBendLayoutTests.swift
+[662/696] Compiling LoomTests ScrollRequestAndNavigationTests.swift
+[663/696] Compiling LoomTests ScrollStateTests.swift
+[664/696] Compiling LoomTests SwiftDoubleTextTests.swift
+[665/696] Compiling LoomTests SyntaxAPITests.swift
+[666/696] Compiling LoomTests TextDeletionUnionTests.swift
+[667/696] Compiling LoomTests TextGeometryTests.swift
+[668/696] Compiling LoomTests TextLimitGraphemePrefixTests.swift
+[669/696] Compiling LoomTests TextMeasureDocumentTests.swift
+[670/696] Compiling LoomTests TextReplacingTests.swift
+[671/696] Compiling LoomTests TextRunsTests.swift
+[672/696] Compiling LoomTests TiledCompressionTests.swift
+[673/696] Compiling LoomTests TiledEllipseCollisionTests.swift
+[674/696] Compiling LoomTests TimeSourceTests.swift
+[675/696] Compiling LoomTests TransformInverseTests.swift
+[676/696] Compiling LoomTests TransparentModifierLintTests.swift
+[677/696] Compiling LoomTests TrimCharactersTests.swift
+[678/696] Compiling LoomTests UnicodeBuiltinsTests.swift
+[679/696] Compiling LoomTests UniformScaleTests.swift
+[680/696] Compiling LoomTests UniqueNumericValuesTests.swift
+[681/696] Compiling LoomTests UnsafeInventoryTests.swift
+[682/696] Compiling LoomTests VMSafetyTests.swift
+[683/696] Compiling LoomTests ValueAndGameValuesTests.swift
+[684/696] Compiling LoomTests ValueChangeTests.swift
+[685/696] Compiling LoomTests ValuePlanTests.swift
+[686/696] Compiling LoomTests VectorTableTests.swift
+[687/696] Compiling LoomTests WindowsEnvironment.swift
+[0/1] Planning build
+error: /home/runner/work/Loom/Loom/.build/x86_64-unknown-linux-gnu/debug/LoomPackageTests.xctest doesn't exist in file system
+RED build 1 test 1
+RESULT the new tests did not fail as tests without the fix
+Build complete! (66.44s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:37:52.117
+Test Suite 'SidecarSignatureTests' started at 2026-12-22 23:37:52.119
+Test Case 'SidecarSignatureTests.testDigestAtPaddingBoundaries' started at 2026-12-22 23:37:52.119
+Test Case 'SidecarSignatureTests.testDigestAtPaddingBoundaries' passed (0.001 seconds)
+Test Case 'SidecarSignatureTests.testEqualComparesLengthAndEveryByte' started at 2026-12-22 23:37:52.120
+Test Case 'SidecarSignatureTests.testEqualComparesLengthAndEveryByte' passed (0.101 seconds)
+Test Case 'SidecarSignatureTests.testMacKnownAnswers' started at 2026-12-22 23:37:52.221
+Test Case 'SidecarSignatureTests.testMacKnownAnswers' passed (0.001 seconds)
+Test Case 'SidecarSignatureTests.testSidecarRejectsBadText' started at 2026-12-22 23:37:52.222
+Test Case 'SidecarSignatureTests.testSidecarRejectsBadText' passed (0.0 seconds)
+Test Case 'SidecarSignatureTests.testSidecarRoundTrip' started at 2026-12-22 23:37:52.222
+Test Case 'SidecarSignatureTests.testSidecarRoundTrip' passed (0.0 seconds)
+Test Case 'SidecarSignatureTests.testSignedBytesCarryTagNameLengthNameAndData' started at 2026-12-22 23:37:52.222
+Test Case 'SidecarSignatureTests.testSignedBytesCarryTagNameLengthNameAndData' passed (0.0 seconds)
+Test Suite 'SidecarSignatureTests' passed at 2026-12-22 23:37:52.222
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.103 (0.103) seconds
+Test Suite 'Selected tests' passed at 2026-12-22 23:37:52.222
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.103 (0.103) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:37:53.027
+Test Suite 'BoxModelTests' started at 2026-12-22 23:37:53.028
+Test Case 'BoxModelTests.testPercentFromAnExpression' started at 2026-12-22 23:37:53.028
+Test Case 'BoxModelTests.testPercentFromAnExpression' passed (0.003 seconds)
+Test Suite 'BoxModelTests' passed at 2026-12-22 23:37:53.031
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'BuiltinModuleCacheTests' started at 2026-12-22 23:37:53.031
+Test Case 'BuiltinModuleCacheTests.testConcurrentCompilesKeepIndependentModuleAliases' started at 2026-12-22 23:37:53.031
+Test Case 'BuiltinModuleCacheTests.testConcurrentCompilesKeepIndependentModuleAliases' passed (0.038 seconds)
+Test Case 'BuiltinModuleCacheTests.testDocumentOnlyCompilationKeepsBytecodeAndImportedCallRanges' started at 2026-12-22 23:37:53.069
+Test Case 'BuiltinModuleCacheTests.testDocumentOnlyCompilationKeepsBytecodeAndImportedCallRanges' passed (0.001 seconds)
+Test Case 'BuiltinModuleCacheTests.testFileModulesStillUseTheCurrentResolverContent' started at 2026-12-22 23:37:53.070
+Test Case 'BuiltinModuleCacheTests.testFileModulesStillUseTheCurrentResolverContent' passed (0.005 seconds)
+Test Case 'BuiltinModuleCacheTests.testRepeatedBuiltinCompilationKeepsAliasesAndSourceRanges' started at 2026-12-22 23:37:53.075
+Test Case 'BuiltinModuleCacheTests.testRepeatedBuiltinCompilationKeepsAliasesAndSourceRanges' passed (0.012 seconds)
+Test Case 'BuiltinModuleCacheTests.testWarmBuiltinStillChecksDuplicateImports' started at 2026-12-22 23:37:53.087
+Test Case 'BuiltinModuleCacheTests.testWarmBuiltinStillChecksDuplicateImports' passed (0.001 seconds)
+Test Suite 'BuiltinModuleCacheTests' passed at 2026-12-22 23:37:53.089
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.058 (0.058) seconds
+Test Suite 'CodegenDispatchTests' started at 2026-12-22 23:37:53.089
+Test Case 'CodegenDispatchTests.testBuiltinNamedMatchesAllCasesAliasesStandardNamesAndMisses' started at 2026-12-22 23:37:53.089
+Test Case 'CodegenDispatchTests.testBuiltinNamedMatchesAllCasesAliasesStandardNamesAndMisses' passed (0.0 seconds)
+Test Suite 'CodegenDispatchTests' passed at 2026-12-22 23:37:53.089
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+Test Suite 'CodegenSafetyTests' started at 2026-12-22 23:37:53.089
+Test Case 'CodegenSafetyTests.testActionFunctionInExpressionProducesExpectedDiagnostic' started at 2026-12-22 23:37:53.089
+Test Case 'CodegenSafetyTests.testActionFunctionInExpressionProducesExpectedDiagnostic' passed (0.0 seconds)
+Test Suite 'CodegenSafetyTests' passed at 2026-12-22 23:37:53.090
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+Test Suite 'CompilerDiagnosticsTests' started at 2026-12-22 23:37:53.090
+Test Case 'CompilerDiagnosticsTests.testBuiltinsKeepOptionalArgumentsAndDocumentFunctionsWithTheSameName' started at 2026-12-22 23:37:53.090
+Test Case 'CompilerDiagnosticsTests.testBuiltinsKeepOptionalArgumentsAndDocumentFunctionsWithTheSameName' passed (0.004 seconds)
+Test Case 'CompilerDiagnosticsTests.testBuiltinsRejectAWrongNumberOfArguments' started at 2026-12-22 23:37:53.094
+Test Case 'CompilerDiagnosticsTests.testBuiltinsRejectAWrongNumberOfArguments' passed (0.001 seconds)
+Test Case 'CompilerDiagnosticsTests.testPureAndExpressionFunctionErrorsStillPointInsideTheBody' started at 2026-12-22 23:37:53.095
+Test Case 'CompilerDiagnosticsTests.testPureAndExpressionFunctionErrorsStillPointInsideTheBody' passed (0.001 seconds)
+Test Suite 'CompilerDiagnosticsTests' passed at 2026-12-22 23:37:53.096
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.006 (0.006) seconds
+Test Suite 'CompilerDocAndSyntaxTests' started at 2026-12-22 23:37:53.096
+Test Case 'CompilerDocAndSyntaxTests.testFixtureExpressionDescribeAndFailureFormatting' started at 2026-12-22 23:37:53.096
+Test Case 'CompilerDocAndSyntaxTests.testFixtureExpressionDescribeAndFailureFormatting' passed (0.0 seconds)
+Test Suite 'CompilerDocAndSyntaxTests' passed at 2026-12-22 23:37:53.096
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+Test Suite 'CompilerSymbolScanTests' started at 2026-12-22 23:37:53.096
+Test Case 'CompilerSymbolScanTests.testMemberCompletionKeepsBuiltinDatesWhenOnlyAnnotationsEnableTypeChecking' started at 2026-12-22 23:37:53.096
+Test Case 'CompilerSymbolScanTests.testMemberCompletionKeepsBuiltinDatesWhenOnlyAnnotationsEnableTypeChecking' passed (0.123 seconds)
+Test Suite 'CompilerSymbolScanTests' passed at 2026-12-22 23:37:53.219
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.123 (0.123) seconds
+Test Suite 'DecodeOptimizationTests' started at 2026-12-22 23:37:53.219
+Test Case 'DecodeOptimizationTests.testExpressionDecodingKeepsJumpBoundariesAndLinksLaterCallees' started at 2026-12-22 23:37:53.220
+Test Case 'DecodeOptimizationTests.testExpressionDecodingKeepsJumpBoundariesAndLinksLaterCallees' passed (0.0 seconds)
+Test Case 'DecodeOptimizationTests.testExpressionFieldDependenciesMatchAssignedValues' started at 2026-12-22 23:37:53.220
+Test Case 'DecodeOptimizationTests.testExpressionFieldDependenciesMatchAssignedValues' passed (0.0 seconds)
+Test Suite 'DecodeOptimizationTests' passed at 2026-12-22 23:37:53.220
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+Test Suite 'ExpressionLanguageTests' started at 2026-12-22 23:37:53.220
+Test Case 'ExpressionLanguageTests.testActionLocals' started at 2026-12-22 23:37:53.220
+Test Case 'ExpressionLanguageTests.testActionLocals' passed (0.001 seconds)
+Test Case 'ExpressionLanguageTests.testArgumentListsPreserveLabelsAndTrailingCommas' started at 2026-12-22 23:37:53.221
+Test Case 'ExpressionLanguageTests.testArgumentListsPreserveLabelsAndTrailingCommas' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testArgumentListsRejectMissingSeparators' started at 2026-12-22 23:37:53.221
+Test Case 'ExpressionLanguageTests.testArgumentListsRejectMissingSeparators' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testAssigningALetIsACompileError' started at 2026-12-22 23:37:53.222
+Test Case 'ExpressionLanguageTests.testAssigningALetIsACompileError' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testBinaryOperatorsKeepPrecedenceAndStopAtOtherSymbols' started at 2026-12-22 23:37:53.222
+Test Case 'ExpressionLanguageTests.testBinaryOperatorsKeepPrecedenceAndStopAtOtherSymbols' passed (0.003 seconds)
+Test Case 'ExpressionLanguageTests.testCallsOutsideColorExpressionsKeepSourceOrder' started at 2026-12-22 23:37:53.225
+Test Case 'ExpressionLanguageTests.testCallsOutsideColorExpressionsKeepSourceOrder' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testCollectionLambdas' started at 2026-12-22 23:37:53.225
+Test Case 'ExpressionLanguageTests.testCollectionLambdas' passed (0.003 seconds)
+Test Case 'ExpressionLanguageTests.testColorRejectsDuplicateLabelsIncludingAlphaAlias' started at 2026-12-22 23:37:53.228
+Test Case 'ExpressionLanguageTests.testColorRejectsDuplicateLabelsIncludingAlphaAlias' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testComponentLookupCapturesCallerLocalsButNotCallerParameters' started at 2026-12-22 23:37:53.229
+Test Case 'ExpressionLanguageTests.testComponentLookupCapturesCallerLocalsButNotCallerParameters' passed (0.001 seconds)
+Test Case 'ExpressionLanguageTests.testConstantCallsFoldAtCompileTime' started at 2026-12-22 23:37:53.230
+Test Case 'ExpressionLanguageTests.testConstantCallsFoldAtCompileTime' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testConstantLambdasFold' started at 2026-12-22 23:37:53.230
+Test Case 'ExpressionLanguageTests.testConstantLambdasFold' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testConstantLetFoldsAway' started at 2026-12-22 23:37:53.231
+Test Case 'ExpressionLanguageTests.testConstantLetFoldsAway' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testFixedPreservesIntegerDigitsBeyondDoublePrecision' started at 2026-12-22 23:37:53.231
+Test Case 'ExpressionLanguageTests.testFixedPreservesIntegerDigitsBeyondDoublePrecision' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testFunctionErrors' started at 2026-12-22 23:37:53.232
+Test Case 'ExpressionLanguageTests.testFunctionErrors' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testIndexAssignment' started at 2026-12-22 23:37:53.232
+Test Case 'ExpressionLanguageTests.testIndexAssignment' passed (0.001 seconds)
+Test Case 'ExpressionLanguageTests.testInlineEstimateCountsEachArgumentAndSubstitutedField' started at 2026-12-22 23:37:53.233
+Test Case 'ExpressionLanguageTests.testInlineEstimateCountsEachArgumentAndSubstitutedField' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testInlineRecordAndListParametersRespectShadowingAndCallerLocals' started at 2026-12-22 23:37:53.233
+Test Case 'ExpressionLanguageTests.testInlineRecordAndListParametersRespectShadowingAndCallerLocals' passed (0.002 seconds)
+Test Case 'ExpressionLanguageTests.testInterpolationRegistersEnvironmentSlots' started at 2026-12-22 23:37:53.235
+Test Case 'ExpressionLanguageTests.testInterpolationRegistersEnvironmentSlots' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testLambdaErrors' started at 2026-12-22 23:37:53.235
+Test Case 'ExpressionLanguageTests.testLambdaErrors' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testLambdasCaptureRowLocalsAndReactToThem' started at 2026-12-22 23:37:53.236
+Test Case 'ExpressionLanguageTests.testLambdasCaptureRowLocalsAndReactToThem' passed (0.001 seconds)
+Test Case 'ExpressionLanguageTests.testLambdasOverTypedDictionariesReceiveEntries' started at 2026-12-22 23:37:53.237
+Test Case 'ExpressionLanguageTests.testLambdasOverTypedDictionariesReceiveEntries' passed (0.002 seconds)
+Test Case 'ExpressionLanguageTests.testLetInsideConditionalBranch' started at 2026-12-22 23:37:53.239
+Test Case 'ExpressionLanguageTests.testLetInsideConditionalBranch' passed (0.001 seconds)
+Test Case 'ExpressionLanguageTests.testLetsInsideRowsFollowReorderedItems' started at 2026-12-22 23:37:53.239
+Test Case 'ExpressionLanguageTests.testLetsInsideRowsFollowReorderedItems' passed (0.001 seconds)
+Test Case 'ExpressionLanguageTests.testMalformedCallsInBinariesAreRejectedOrHarmless' started at 2026-12-22 23:37:53.240
+Test Case 'ExpressionLanguageTests.testMalformedCallsInBinariesAreRejectedOrHarmless' passed (0.001 seconds)
+Test Case 'ExpressionLanguageTests.testMethodArgumentsRequireSeparators' started at 2026-12-22 23:37:53.241
+Test Case 'ExpressionLanguageTests.testMethodArgumentsRequireSeparators' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testMixedRecordAndListLiteralsRejectDroppedFields' started at 2026-12-22 23:37:53.241
+Test Case 'ExpressionLanguageTests.testMixedRecordAndListLiteralsRejectDroppedFields' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testModifiersOnAComponentLandBelowItsLets' started at 2026-12-22 23:37:53.241
+Test Case 'ExpressionLanguageTests.testModifiersOnAComponentLandBelowItsLets' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testMutuallyRecursiveFunctionsThatReadStateAreNotFolded' started at 2026-12-22 23:37:53.242
+Test Case 'ExpressionLanguageTests.testMutuallyRecursiveFunctionsThatReadStateAreNotFolded' passed (0.001 seconds)
+Test Case 'ExpressionLanguageTests.testNestedRowsSeeTheirOuterItemChange' started at 2026-12-22 23:37:53.242
+Test Case 'ExpressionLanguageTests.testNestedRowsSeeTheirOuterItemChange' passed (0.001 seconds)
+Test Case 'ExpressionLanguageTests.testOldBinariesStillDecode' started at 2026-12-22 23:37:53.243
+Test Case 'ExpressionLanguageTests.testOldBinariesStillDecode' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testPureFuncLetsLiveInFrameSlots' started at 2026-12-22 23:37:53.243
+Test Case 'ExpressionLanguageTests.testPureFuncLetsLiveInFrameSlots' passed (0.001 seconds)
+Test Case 'ExpressionLanguageTests.testRunawayCallsStopAtTheLimits' started at 2026-12-22 23:37:53.244
+Test Case 'ExpressionLanguageTests.testRunawayCallsStopAtTheLimits' passed (0.052 seconds)
+Test Case 'ExpressionLanguageTests.testRunawayLambdasStopAtTheLimits' started at 2026-12-22 23:37:53.297
+Test Case 'ExpressionLanguageTests.testRunawayLambdasStopAtTheLimits' passed (0.052 seconds)
+Test Case 'ExpressionLanguageTests.testSharedAndRecursiveInlineEstimatesKeepRuntimeValues' started at 2026-12-22 23:37:53.348
+Test Case 'ExpressionLanguageTests.testSharedAndRecursiveInlineEstimatesKeepRuntimeValues' passed (0.002 seconds)
+Test Case 'ExpressionLanguageTests.testStringAndMathBuiltins' started at 2026-12-22 23:37:53.350
+Test Case 'ExpressionLanguageTests.testStringAndMathBuiltins' passed (0.118 seconds)
+Test Case 'ExpressionLanguageTests.testTopLevelLetIsStillState' started at 2026-12-22 23:37:53.469
+Test Case 'ExpressionLanguageTests.testTopLevelLetIsStillState' passed (0.0 seconds)
+Test Case 'ExpressionLanguageTests.testUserFunctionsAreCompiledOnceAndCalled' started at 2026-12-22 23:37:53.469
+Test Case 'ExpressionLanguageTests.testUserFunctionsAreCompiledOnceAndCalled' passed (0.001 seconds)
+Test Case 'ExpressionLanguageTests.testViewLetIsEvaluatedOnceAndShared' started at 2026-12-22 23:37:53.470
+Test Case 'ExpressionLanguageTests.testViewLetIsEvaluatedOnceAndShared' passed (0.101 seconds)
+Test Suite 'ExpressionLanguageTests' passed at 2026-12-22 23:37:53.572
+	 Executed 38 tests, with 0 failures (0 unexpected) in 0.351 (0.351) seconds
+Test Suite 'FieldDependencyTests' started at 2026-12-22 23:37:53.572
+Test Case 'FieldDependencyTests.testLinkLeavesIndependentExpressionsAloneAndFindsALastCaller' started at 2026-12-22 23:37:53.572
+Test Case 'FieldDependencyTests.testLinkLeavesIndependentExpressionsAloneAndFindsALastCaller' passed (0.0 seconds)
+Test Suite 'FieldDependencyTests' passed at 2026-12-22 23:37:53.572
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+Test Suite 'FormatBuiltinTests' started at 2026-12-22 23:37:53.572
+Test Case 'FormatBuiltinTests.testCompilerChecksTheArgumentCountsOfTheNewBuiltins' started at 2026-12-22 23:37:53.572
+Test Case 'FormatBuiltinTests.testCompilerChecksTheArgumentCountsOfTheNewBuiltins' passed (0.001 seconds)
+Test Case 'FormatBuiltinTests.testDatePartsAreLocalTimeWithWeekdayAndDayOfYear' started at 2026-12-22 23:37:53.573
+Test Case 'FormatBuiltinTests.testDatePartsAreLocalTimeWithWeekdayAndDayOfYear' passed (0.105 seconds)
+Test Case 'FormatBuiltinTests.testDateTemplatesFollowTheEnvironmentLocaleAndZoneOrExplicitArguments' started at 2026-12-22 23:37:53.678
+Test Case 'FormatBuiltinTests.testDateTemplatesFollowTheEnvironmentLocaleAndZoneOrExplicitArguments' passed (0.47 seconds)
+Test Case 'FormatBuiltinTests.testFormatCompactNumberMatchesTelegramCounters' started at 2026-12-22 23:37:54.148
+Test Case 'FormatBuiltinTests.testFormatCompactNumberMatchesTelegramCounters' passed (0.009 seconds)
+Test Case 'FormatBuiltinTests.testFormatUnitsCountsLeadingZerosButNotTheSign' started at 2026-12-22 23:37:54.158
+Test Case 'FormatBuiltinTests.testFormatUnitsCountsLeadingZerosButNotTheSign' passed (0.002 seconds)
+Test Case 'FormatBuiltinTests.testFormatUnitsShiftsTheDecimalPointExactly' started at 2026-12-22 23:37:54.159
+Test Case 'FormatBuiltinTests.testFormatUnitsShiftsTheDecimalPointExactly' passed (0.183 seconds)
+Test Case 'FormatBuiltinTests.testMessageListDateRuleCanBeWrittenInADocument' started at 2026-12-22 23:37:54.343
+Test Case 'FormatBuiltinTests.testMessageListDateRuleCanBeWrittenInADocument' passed (0.069 seconds)
+Test Case 'FormatBuiltinTests.testPercentAndCurrencyNamesMatchFoundationInTheLocale' started at 2026-12-22 23:37:54.411
+Test Case 'FormatBuiltinTests.testPercentAndCurrencyNamesMatchFoundationInTheLocale' passed (1.272 seconds)
+Test Case 'FormatBuiltinTests.testProcessEnvironmentVariablesSetTheDefaultLocaleAndZone' started at 2026-12-22 23:37:55.683
+Test Case 'FormatBuiltinTests.testProcessEnvironmentVariablesSetTheDefaultLocaleAndZone' passed (0.102 seconds)
+Test Case 'FormatBuiltinTests.testShortTimeAndTheClockFollowTheLocale' started at 2026-12-22 23:37:55.785
+Test Case 'FormatBuiltinTests.testShortTimeAndTheClockFollowTheLocale' passed (0.205 seconds)
+Test Case 'FormatBuiltinTests.testSystemClockLocaleIsIndependentOfTheDocumentLocale' started at 2026-12-22 23:37:55.990
+Test Case 'FormatBuiltinTests.testSystemClockLocaleIsIndependentOfTheDocumentLocale' passed (0.101 seconds)
+Test Case 'FormatBuiltinTests.testTemperatureConvertsAndKeepsTheLocaleSign' started at 2026-12-22 23:37:56.090
+Test Case 'FormatBuiltinTests.testTemperatureConvertsAndKeepsTheLocaleSign' passed (0.001 seconds)
+Test Case 'FormatBuiltinTests.testTemperatureUsesTheLoomLocale' started at 2026-12-22 23:37:56.091
+Test Case 'FormatBuiltinTests.testTemperatureUsesTheLoomLocale' passed (0.008 seconds)
+Test Suite 'FormatBuiltinTests' passed at 2026-12-22 23:37:56.099
+	 Executed 13 tests, with 0 failures (0 unexpected) in 2.527 (2.527) seconds
+Test Suite 'HostDependentBuiltinTests' started at 2026-12-22 23:37:56.099
+Test Case 'HostDependentBuiltinTests.testAFixedPatternAndAGregorianStyleEqualDateFormatterForEveryDayOf2024' started at 2026-12-22 23:37:56.099
+Test Case 'HostDependentBuiltinTests.testAFixedPatternAndAGregorianStyleEqualDateFormatterForEveryDayOf2024' passed (0.167 seconds)
+Test Case 'HostDependentBuiltinTests.testCapitalizeEqualsFoundationCapitalizedForEveryScalarProbe' started at 2026-12-22 23:37:56.267
+Test Case 'HostDependentBuiltinTests.testCapitalizeEqualsFoundationCapitalizedForEveryScalarProbe' passed (0.674 seconds)
+Test Case 'HostDependentBuiltinTests.testImageSizeAsksTheHostAndIsNilWithoutOne' started at 2026-12-22 23:37:56.941
+Test Case 'HostDependentBuiltinTests.testImageSizeAsksTheHostAndIsNilWithoutOne' passed (0.102 seconds)
+Test Case 'HostDependentBuiltinTests.testMediumDateTimeEqualsDateFormatterMediumMedium' started at 2026-12-22 23:37:57.043
+Test Case 'HostDependentBuiltinTests.testMediumDateTimeEqualsDateFormatterMediumMedium' passed (0.447 seconds)
+Test Case 'HostDependentBuiltinTests.testPercentEncodeEqualsFoundation' started at 2026-12-22 23:37:57.490
+Test Case 'HostDependentBuiltinTests.testPercentEncodeEqualsFoundation' passed (0.12 seconds)
+Test Case 'HostDependentBuiltinTests.testSymbolAvailableFollowsTheSystemAndIsNeverFolded' started at 2026-12-22 23:37:57.610
+Test Case 'HostDependentBuiltinTests.testSymbolAvailableFollowsTheSystemAndIsNeverFolded' passed (0.101 seconds)
+Test Suite 'HostDependentBuiltinTests' passed at 2026-12-22 23:37:57.712
+	 Executed 6 tests, with 0 failures (0 unexpected) in 1.612 (1.612) seconds
+Test Suite 'LanguageFeaturesTests' started at 2026-12-22 23:37:57.712
+Test Case 'LanguageFeaturesTests.testAnUntypedStateShadowsAnEnumNameInExpressions' started at 2026-12-22 23:37:57.712
+Test Case 'LanguageFeaturesTests.testAnUntypedStateShadowsAnEnumNameInExpressions' passed (0.101 seconds)
+Test Case 'LanguageFeaturesTests.testDocumentFunctionsDoNotTakeTheTypeOfTheBuiltinTheyReplace' started at 2026-12-22 23:37:57.813
+Test Case 'LanguageFeaturesTests.testDocumentFunctionsDoNotTakeTheTypeOfTheBuiltinTheyReplace' passed (0.102 seconds)
+Test Case 'LanguageFeaturesTests.testVersion7GoldenWithTimersAndBuiltin' started at 2026-12-22 23:37:57.914
+Test Case 'LanguageFeaturesTests.testVersion7GoldenWithTimersAndBuiltin' passed (0.001 seconds)
+Test Suite 'LanguageFeaturesTests' passed at 2026-12-22 23:37:57.915
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.204 (0.204) seconds
+Test Suite 'LayoutSessionTests' started at 2026-12-22 23:37:57.915
+Test Case 'LayoutSessionTests.testHostMeasuresDocumentExpressionsBeforeInitialLayout' started at 2026-12-22 23:37:57.915
+Test Case 'LayoutSessionTests.testHostMeasuresDocumentExpressionsBeforeInitialLayout' passed (0.001 seconds)
+Test Suite 'LayoutSessionTests' passed at 2026-12-22 23:37:57.916
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'LimitsTests' started at 2026-12-22 23:37:57.917
+Test Case 'LimitsTests.testCollectionBuiltinsChargeTheirSize' started at 2026-12-22 23:37:57.917
+Test Case 'LimitsTests.testCollectionBuiltinsChargeTheirSize' passed (0.056 seconds)
+Test Suite 'LimitsTests' passed at 2026-12-22 23:37:57.972
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.056 (0.056) seconds
+Test Suite 'PropertyExpressionReuseTests' started at 2026-12-22 23:37:57.972
+Test Case 'PropertyExpressionReuseTests.testCanonicalEquivalentsKeepLiteralSpellingWhenInternedAndDecoded' started at 2026-12-22 23:37:57.972
+Test Case 'PropertyExpressionReuseTests.testCanonicalEquivalentsKeepLiteralSpellingWhenInternedAndDecoded' passed (0.004 seconds)
+Test Case 'PropertyExpressionReuseTests.testConstantArgumentsFoldThroughComponentsWithoutFreezingState' started at 2026-12-22 23:37:57.976
+Test Case 'PropertyExpressionReuseTests.testConstantArgumentsFoldThroughComponentsWithoutFreezingState' passed (0.101 seconds)
+Test Case 'PropertyExpressionReuseTests.testFieldReadsDistinguishSlotsLocalsArgumentsAndQualifiedConstants' started at 2026-12-22 23:37:58.077
+Test Case 'PropertyExpressionReuseTests.testFieldReadsDistinguishSlotsLocalsArgumentsAndQualifiedConstants' passed (0.002 seconds)
+Test Case 'PropertyExpressionReuseTests.testLiteralAndDynamicPropertiesReevaluateWithTheirExistingHelpers' started at 2026-12-22 23:37:58.079
+Test Case 'PropertyExpressionReuseTests.testLiteralAndDynamicPropertiesReevaluateWithTheirExistingHelpers' passed (0.001 seconds)
+Test Case 'PropertyExpressionReuseTests.testLocalAndBranchExpressionsKeepTheirBindingsAndHelpers' started at 2026-12-22 23:37:58.080
+Test Case 'PropertyExpressionReuseTests.testLocalAndBranchExpressionsKeepTheirBindingsAndHelpers' passed (0.002 seconds)
+Test Case 'PropertyExpressionReuseTests.testMatchInLocalAndConditionPreservesHelperAndSymbolIndices' started at 2026-12-22 23:37:58.082
+Test Case 'PropertyExpressionReuseTests.testMatchInLocalAndConditionPreservesHelperAndSymbolIndices' passed (0.001 seconds)
+Test Case 'PropertyExpressionReuseTests.testPropertiesOverTheFoldBudgetStillRunWithTheirExistingLambda' started at 2026-12-22 23:37:58.083
+Test Case 'PropertyExpressionReuseTests.testPropertiesOverTheFoldBudgetStillRunWithTheirExistingLambda' passed (0.076 seconds)
+Test Case 'PropertyExpressionReuseTests.testRepeatedFieldReadsAndEnumConversionsReuseTheirFirstExpression' started at 2026-12-22 23:37:58.159
+Test Case 'PropertyExpressionReuseTests.testRepeatedFieldReadsAndEnumConversionsReuseTheirFirstExpression' passed (0.101 seconds)
+Test Suite 'PropertyExpressionReuseTests' passed at 2026-12-22 23:37:58.261
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.288 (0.288) seconds
+Test Suite 'RegexCountedTests' started at 2026-12-22 23:37:58.261
+Test Case 'RegexCountedTests.testExpressionChargesExpandedWork' started at 2026-12-22 23:37:58.261
+Test Case 'RegexCountedTests.testExpressionChargesExpandedWork' passed (0.0 seconds)
+Test Suite 'RegexCountedTests' passed at 2026-12-22 23:37:58.261
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+Test Suite 'SHA256Tests' started at 2026-12-22 23:37:58.261
+Test Case 'SHA256Tests.testDigestKnownAnswers' started at 2026-12-22 23:37:58.261
+Test Case 'SHA256Tests.testDigestKnownAnswers' passed (0.0 seconds)
+Test Case 'SHA256Tests.testHMACMatchesRFC4231' started at 2026-12-22 23:37:58.261
+Test Case 'SHA256Tests.testHMACMatchesRFC4231' passed (0.001 seconds)
+Test Suite 'SHA256Tests' passed at 2026-12-22 23:37:58.262
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'ShortCircuitTests' started at 2026-12-22 23:37:58.262
+Test Case 'ShortCircuitTests.testCompiledExpressionsMatchTheEagerProgramInEveryTier' started at 2026-12-22 23:37:58.262
+Test Case 'ShortCircuitTests.testCompiledExpressionsMatchTheEagerProgramInEveryTier' passed (0.06 seconds)
+Test Suite 'ShortCircuitTests' passed at 2026-12-22 23:37:58.322
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.06 (0.06) seconds
+Test Suite 'SidecarSignatureTests' started at 2026-12-22 23:37:58.322
+Test Case 'SidecarSignatureTests.testDigestAtPaddingBoundaries' started at 2026-12-22 23:37:58.322
+Test Case 'SidecarSignatureTests.testDigestAtPaddingBoundaries' passed (0.0 seconds)
+Test Case 'SidecarSignatureTests.testEqualComparesLengthAndEveryByte' started at 2026-12-22 23:37:58.323
+Test Case 'SidecarSignatureTests.testEqualComparesLengthAndEveryByte' passed (0.0 seconds)
+Test Case 'SidecarSignatureTests.testMacKnownAnswers' started at 2026-12-22 23:37:58.323
+Test Case 'SidecarSignatureTests.testMacKnownAnswers' passed (0.0 seconds)
+Test Case 'SidecarSignatureTests.testSidecarRejectsBadText' started at 2026-12-22 23:37:58.323
+Test Case 'SidecarSignatureTests.testSidecarRejectsBadText' passed (0.0 seconds)
+Test Case 'SidecarSignatureTests.testSidecarRoundTrip' started at 2026-12-22 23:37:58.323
+Test Case 'SidecarSignatureTests.testSidecarRoundTrip' passed (0.0 seconds)
+Test Case 'SidecarSignatureTests.testSignedBytesCarryTagNameLengthNameAndData' started at 2026-12-22 23:37:58.324
+Test Case 'SidecarSignatureTests.testSignedBytesCarryTagNameLengthNameAndData' passed (0.1 seconds)
+Test Suite 'SidecarSignatureTests' passed at 2026-12-22 23:37:58.424
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.102 (0.102) seconds
+Test Suite 'StringBuiltinTests' started at 2026-12-22 23:37:58.424
+Test Case 'StringBuiltinTests.testCaseChangesKeepTheStringLimitOnTheResult' started at 2026-12-22 23:37:58.424
+Test Case 'StringBuiltinTests.testCaseChangesKeepTheStringLimitOnTheResult' passed (0.115 seconds)
+Test Case 'StringBuiltinTests.testContainsMatchesFoundation' started at 2026-12-22 23:37:58.539
+Test Case 'StringBuiltinTests.testContainsMatchesFoundation' passed (0.263 seconds)
+Test Case 'StringBuiltinTests.testContainsMatchesTheStandardLibraryAroundGraphemeAndSpellingEdges' started at 2026-12-22 23:37:58.802
+Test Case 'StringBuiltinTests.testContainsMatchesTheStandardLibraryAroundGraphemeAndSpellingEdges' passed (0.227 seconds)
+Test Case 'StringBuiltinTests.testDetectedTextLinksSingleCharTailAndDisabledFlags' started at 2026-12-22 23:37:59.030
+Test Case 'StringBuiltinTests.testDetectedTextLinksSingleCharTailAndDisabledFlags' passed (0.002 seconds)
+Test Case 'StringBuiltinTests.testEmailValidationMatchesTheWholeAddress' started at 2026-12-22 23:37:59.032
+Test Case 'StringBuiltinTests.testEmailValidationMatchesTheWholeAddress' passed (0.001 seconds)
+Test Case 'StringBuiltinTests.testKernelRowMemoAndHoistedQueryMatchTheVM' started at 2026-12-22 23:37:59.032
+Test Case 'StringBuiltinTests.testKernelRowMemoAndHoistedQueryMatchTheVM' passed (0.087 seconds)
+Test Case 'StringBuiltinTests.testLowerAndUpperMatchTheStandardLibraryByteForByte' started at 2026-12-22 23:37:59.119
+Test Case 'StringBuiltinTests.testLowerAndUpperMatchTheStandardLibraryByteForByte' passed (0.003 seconds)
+Test Case 'StringBuiltinTests.testLowercaseScanContinuesPastUnchangedScripts' started at 2026-12-22 23:37:59.122
+Test Case 'StringBuiltinTests.testLowercaseScanContinuesPastUnchangedScripts' passed (0.001 seconds)
+Test Case 'StringBuiltinTests.testPlainByteSearchFallbackMatchesHitsAndMissesOnBothPaths' started at 2026-12-22 23:37:59.123
+Test Case 'StringBuiltinTests.testPlainByteSearchFallbackMatchesHitsAndMissesOnBothPaths' passed (0.013 seconds)
+Test Case 'StringBuiltinTests.testPlainByteSearchFindsEveryOffset' started at 2026-12-22 23:37:59.136
+Test Case 'StringBuiltinTests.testPlainByteSearchFindsEveryOffset' passed (0.0 seconds)
+Test Case 'StringBuiltinTests.testPlainScanAcrossWordBoundaries' started at 2026-12-22 23:37:59.136
+Test Case 'StringBuiltinTests.testPlainScanAcrossWordBoundaries' passed (0.004 seconds)
+Test Case 'StringBuiltinTests.testRowTextMemoReusesOnlyByteIdenticalInputs' started at 2026-12-22 23:37:59.140
+Test Case 'StringBuiltinTests.testRowTextMemoReusesOnlyByteIdenticalInputs' passed (0.0 seconds)
+Test Case 'StringBuiltinTests.testScansAgreeOnEveryPath' started at 2026-12-22 23:37:59.141
+Test Case 'StringBuiltinTests.testScansAgreeOnEveryPath' passed (0.005 seconds)
+Test Case 'StringBuiltinTests.testScriptLoweringMatchesTheStandardLibraryForEveryScalar' started at 2026-12-22 23:37:59.146
+Test Case 'StringBuiltinTests.testScriptLoweringMatchesTheStandardLibraryForEveryScalar' passed (0.188 seconds)
+Test Case 'StringBuiltinTests.testTrimMatchesCharacterWhitespace' started at 2026-12-22 23:37:59.333
+Test Case 'StringBuiltinTests.testTrimMatchesCharacterWhitespace' passed (0.003 seconds)
+Test Suite 'StringBuiltinTests' passed at 2026-12-22 23:37:59.336
+	 Executed 15 tests, with 0 failures (0 unexpected) in 0.912 (0.912) seconds
+Test Suite 'SwiftDoubleTextTests' started at 2026-12-22 23:37:59.336
+Test Case 'SwiftDoubleTextTests.testRoundTripThroughBothBuiltins' started at 2026-12-22 23:37:59.336
+Test Case 'SwiftDoubleTextTests.testRoundTripThroughBothBuiltins' passed (0.0 seconds)
+Test Suite 'SwiftDoubleTextTests' passed at 2026-12-22 23:37:59.336
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+Test Suite 'UnicodeBuiltinsTests' started at 2026-12-22 23:37:59.336
+Test Case 'UnicodeBuiltinsTests.testBuiltinsRejectWrongArity' started at 2026-12-22 23:37:59.336
+Test Case 'UnicodeBuiltinsTests.testBuiltinsRejectWrongArity' passed (0.0 seconds)
+Test Case 'UnicodeBuiltinsTests.testCodepointsRoundTrip' started at 2026-12-22 23:37:59.337
+Test Case 'UnicodeBuiltinsTests.testCodepointsRoundTrip' passed (0.003 seconds)
+Test Case 'UnicodeBuiltinsTests.testEmojiSkinToneHelpersMatchLegacyStringExtensions' started at 2026-12-22 23:37:59.339
+Test Case 'UnicodeBuiltinsTests.testEmojiSkinToneHelpersMatchLegacyStringExtensions' passed (0.001 seconds)
+Test Case 'UnicodeBuiltinsTests.testSplitWhitespaceMatchesCharacterIsWhitespace' started at 2026-12-22 23:37:59.341
+Test Case 'UnicodeBuiltinsTests.testSplitWhitespaceMatchesCharacterIsWhitespace' passed (0.001 seconds)
+Test Case 'UnicodeBuiltinsTests.testStringLiteralsKeepCombiningScalarsAfterTheOpeningQuote' started at 2026-12-22 23:37:59.342
+Test Case 'UnicodeBuiltinsTests.testStringLiteralsKeepCombiningScalarsAfterTheOpeningQuote' passed (0.001 seconds)
+Test Suite 'UnicodeBuiltinsTests' passed at 2026-12-22 23:37:59.343
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.006 (0.006) seconds
+Test Suite 'Selected tests' passed at 2026-12-22 23:37:59.343
+	 Executed 117 tests, with 0 failures (0 unexpected) in 6.313 (6.313) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
