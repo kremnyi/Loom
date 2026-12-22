@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 import Metal
 #if canImport(WebKit)
 import WebKit
@@ -226,4 +227,35 @@ extension MTLCommandBuffer {
         guard #available(macOS 10.15, *) else { return 0 }
         return gpuEndTime - gpuStartTime
     }
+}
+
+public final class LoomSystemHapticPerformer: LoomHapticPerformer {
+    public init() {}
+
+    public func perform(_ kind: LoomHapticKind, timing: LoomHapticTiming) {
+        NSHapticFeedbackManager.defaultPerformer.perform(kind.feedbackPattern, performanceTime: timing.performanceTime)
+    }
+}
+
+private extension LoomHapticKind {
+    var feedbackPattern: NSHapticFeedbackManager.FeedbackPattern {
+        switch self {
+        case .generic: return .generic
+        case .alignment: return .alignment
+        case .levelChange: return .levelChange
+        }
+    }
+}
+
+private extension LoomHapticTiming {
+    var performanceTime: NSHapticFeedbackManager.PerformanceTime {
+        switch self {
+        case .now: return .now
+        case .drawCompleted: return .drawCompleted
+        }
+    }
+}
+
+extension LoomHaptics {
+    static var applicationIsActive: Bool { NSApplication.shared.isActive }
 }
