@@ -1,60 +1,36 @@
-import AVFoundation
+import Foundation
 import LoomAudioPayload
 import LoomCore
 
 public final class LoomAudioClip {
-    enum Storage {
-        case floats([Float])
-        case pcm(LoomAudioPCM)
-    }
-
     public let name: String
-    public let channels: Int
-    public let sourceFrames: Int
-    public let sourceRate: Int
-    let storage: Storage
+    private let audio: LoomAudioSamples
 
+    public var channels: Int { audio.channels }
+    public var sourceFrames: Int { audio.frames }
+    public var sourceRate: Int { audio.sampleRate }
     public var frames: Int { Int((Double(sourceFrames) * LoomAudioEngine.sampleRate / Double(sourceRate)).rounded()) }
     public var duration: Double { Double(sourceFrames) / Double(sourceRate) }
 
-    public var byteCost: Int {
-        switch storage {
-        case let .floats(samples): return samples.count * 4
-        case let .pcm(pcm): return pcm.byteCount
-        }
-    }
-
-    public var ownedByteCost: Int {
-        if case let .floats(samples) = storage { return samples.count * 4 }
-        return 0
-    }
-
+    public var byteCost: Int { audio.byteCount }
+    public var ownedByteCost: Int { audio.ownedByteCount }
     public var referencedByteCost: Int { byteCost - ownedByteCost }
 
-    init(name: String, samples: [Float], channels: Int, sourceRate: Int) {
+    private init(name: String, audio: LoomAudioSamples) {
         self.name = name
-        self.channels = channels
-        self.sourceFrames = samples.count / channels
-        self.sourceRate = sourceRate
-        self.storage = .floats(samples)
+        self.audio = audio
     }
 
-    init(name: String, pcm: LoomAudioPCM) {
-        self.name = name
-        self.channels = pcm.channels
-        self.sourceFrames = pcm.frames
-        self.sourceRate = pcm.sampleRate
-        self.storage = .pcm(pcm)
+    convenience init(name: String, samples: [Float], channels: Int, sourceRate: Int) {
+        self.init(name: name, audio: LoomAudioSamples(samples: samples, channels: channels, sampleRate: sourceRate))
+    }
+
+    convenience init(name: String, pcm: LoomAudioPCM) {
+        self.init(name: name, audio: LoomAudioSamples(pcm: pcm))
     }
 
     public convenience init(name: String, payload: LoomAudioPayload) throws {
-        let (sampleCount, overflow) = payload.frames.multipliedReportingOverflow(by: payload.channels)
-        guard (1...2).contains(payload.channels), payload.frames > 0, payload.frames <= Int(AVAudioFrameCount.max), payload.sampleRate > 0,
-              !overflow, payload.samples.count == sampleCount,
-              Double(payload.frames) * LoomAudioEngine.sampleRate / Double(payload.sampleRate) <= Double(AVAudioFrameCount.max - 4096) else {
-            throw LoomAudioPayloadError.badFormat
-        }
-        self.init(name: name, samples: payload.samples, channels: payload.channels, sourceRate: payload.sampleRate)
+        try self.init(name: name, audio: LoomAudioSamples(payload: payload, outputRate: LoomAudioEngine.sampleRate))
     }
 
     public convenience init(name: String, wave: Data, limits: LoomAudioLimits) throws {
@@ -78,15 +54,7 @@ public final class LoomAudioClip {
     }
 
     func read(channel: Int, from frame: Int, count: Int, into output: inout [Float], at offset: Int) {
-        switch storage {
-        case let .floats(samples):
-            guard channel >= 0, channel < channels, frame >= 0, count > 0, frame <= sourceFrames - count,
-                  offset >= 0, offset <= output.count - count else { return }
-            let base = channel * sourceFrames + frame
-            for index in 0..<count { output[offset + index] = samples[base + index] }
-        case let .pcm(pcm):
-            pcm.read(channel: channel, from: frame, count: count, into: &output, at: offset)
-        }
+        audio.read(channel: channel, from: frame, count: count, into: &output, at: offset)
     }
 
     public func samples(channel: Int) -> [Float] {
@@ -95,21 +63,7 @@ public final class LoomAudioClip {
         return out
     }
 
-    public func peak() -> Float {
-        var p: Float = 0
-        let step = 4096
-        var scratch = [Float](repeating: 0, count: step)
-        for c in 0..<channels {
-            var frame = 0
-            while frame < sourceFrames {
-                let n = min(step, sourceFrames - frame)
-                read(channel: c, from: frame, count: n, into: &scratch, at: 0)
-                for i in 0..<n { p = max(p, abs(scratch[i])) }
-                frame += n
-            }
-        }
-        return p
-    }
+    public func peak() -> Float { audio.peak() }
 }
 
 public enum LoomAudioLibrary {
