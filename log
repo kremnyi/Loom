@@ -1,0 +1,88 @@
+[650/698] Compiling LoomTests RelayoutFuzzTests.swift
+[651/698] Compiling LoomTests RepeatBoundaryTests.swift
+[652/698] Compiling LoomTests ReplaceTests.swift
+[653/698] Compiling LoomTests RotationAxisScaleTests.swift
+[654/698] Compiling LoomTests RowKeyQueuesTests.swift
+[655/698] Compiling LoomTests RowLocalsTests.swift
+[656/698] Compiling LoomTests RuntimeParserTests.swift
+[657/698] Compiling LoomTests SHA256Tests.swift
+[658/698] Compiling LoomTests SVGInlineCommentPriorityTests.swift
+[659/698] Compiling LoomTests SVGInlineDeclarationBoundaryTests.swift
+[660/698] Compiling LoomTests SVGStyleSheetTests.swift
+[661/698] Compiling LoomTests SVGSwitchTests.swift
+[662/698] Compiling LoomTests SVGTests.swift
+[663/698] Compiling LoomTests ScenarioExpectationTests.swift
+[664/698] Compiling LoomTests ScrollBendLayoutTests.swift
+[665/698] Compiling LoomTests ScrollRequestAndNavigationTests.swift
+[666/698] Compiling LoomTests SwiftDoubleTextTests.swift
+[667/698] Compiling LoomTests SyntaxAPITests.swift
+[668/698] Compiling LoomTests TextDeletionUnionTests.swift
+[669/698] Compiling LoomTests TextGeometryTests.swift
+[670/698] Compiling LoomTests TextLimitGraphemePrefixTests.swift
+[671/698] Compiling LoomTests TextMeasureDocumentTests.swift
+[672/698] Compiling LoomTests TextReplacingTests.swift
+[673/698] Compiling LoomTests TextRunsTests.swift
+[674/698] Compiling LoomTests TiledCompressionTests.swift
+[675/698] Compiling LoomTests TiledEllipseCollisionTests.swift
+[676/698] Compiling LoomTests TimeSourceTests.swift
+[677/698] Compiling LoomTests TransformInverseTests.swift
+[678/698] Compiling LoomTests TransparentModifierLintTests.swift
+[679/698] Compiling LoomTests TrimCharactersTests.swift
+[680/698] Compiling LoomTests UnicodeBuiltinsTests.swift
+[681/698] Compiling LoomTests UniformScaleTests.swift
+[682/698] Compiling LoomTests UniqueNumericValuesTests.swift
+[683/698] Compiling LoomTests UnsafeInventoryTests.swift
+[684/698] Compiling LoomTests VMSafetyTests.swift
+[685/698] Compiling LoomTests ValueAndGameValuesTests.swift
+[686/698] Compiling LoomTests ValueChangeTests.swift
+[687/698] Compiling LoomTests ValuePlanTests.swift
+[688/698] Compiling LoomTests VectorTableTests.swift
+[689/698] Compiling LoomTests WindowsEnvironment.swift
+[0/1] Planning build
+error: /home/runner/work/Loom/Loom/.build/x86_64-unknown-linux-gnu/debug/LoomPackageTests.xctest doesn't exist in file system
+RED build 1 test 1
+RESULT the new tests did not fail as tests without the fix
+Build complete! (68.27s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:38:17.628
+Test Suite 'FireSparksTests' started at 2026-12-22 23:38:17.629
+Test Case 'FireSparksTests.testALongPauseMovesAndBirthsAtMostATwentiethOfASecond' started at 2026-12-22 23:38:17.629
+Test Case 'FireSparksTests.testALongPauseMovesAndBirthsAtMostATwentiethOfASecond' passed (0.001 seconds)
+Test Case 'FireSparksTests.testFractionsOfABirthCarryOverToLaterFrames' started at 2026-12-22 23:38:17.630
+Test Case 'FireSparksTests.testFractionsOfABirthCarryOverToLaterFrames' passed (0.1 seconds)
+Test Case 'FireSparksTests.testParticlesFadeAndExpire' started at 2026-12-22 23:38:17.731
+Test Case 'FireSparksTests.testParticlesFadeAndExpire' passed (0.0 seconds)
+Test Suite 'FireSparksTests' passed at 2026-12-22 23:38:17.731
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.101 (0.101) seconds
+Test Suite 'GlideFollowKeyframeTests' started at 2026-12-22 23:38:17.731
+Test Case 'GlideFollowKeyframeTests.testAShorterInputLimitsThePath' started at 2026-12-22 23:38:17.731
+Test Case 'GlideFollowKeyframeTests.testAShorterInputLimitsThePath' passed (0.0 seconds)
+Test Case 'GlideFollowKeyframeTests.testAnInstalledPathMatchesWithinItsTolerance' started at 2026-12-22 23:38:17.731
+Test Case 'GlideFollowKeyframeTests.testAnInstalledPathMatchesWithinItsTolerance' passed (0.0 seconds)
+Test Case 'GlideFollowKeyframeTests.testKinksInOneSegmentFollowTheDirectionOfTravel' started at 2026-12-22 23:38:17.731
+Test Case 'GlideFollowKeyframeTests.testKinksInOneSegmentFollowTheDirectionOfTravel' passed (0.0 seconds)
+Test Suite 'GlideFollowKeyframeTests' passed at 2026-12-22 23:38:17.731
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+Test Suite 'PagingGestureTests' started at 2026-12-22 23:38:17.731
+Test Case 'PagingGestureTests.testAZeroFirstDeltaWaitsAndLeavesTheEndUnconsumed' started at 2026-12-22 23:38:17.731
+Test Case 'PagingGestureTests.testAZeroFirstDeltaWaitsAndLeavesTheEndUnconsumed' passed (0.101 seconds)
+Test Case 'PagingGestureTests.testCancelAndReleaseEndThePage' started at 2026-12-22 23:38:17.832
+Test Case 'PagingGestureTests.testCancelAndReleaseEndThePage' passed (0.1 seconds)
+Test Case 'PagingGestureTests.testInvertedScrollingKeepsTheDeltaSign' started at 2026-12-22 23:38:17.932
+Test Case 'PagingGestureTests.testInvertedScrollingKeepsTheDeltaSign' passed (0.0 seconds)
+Test Case 'PagingGestureTests.testOnlyTheMomentumOfAPageIsSwallowed' started at 2026-12-22 23:38:17.932
+Test Case 'PagingGestureTests.testOnlyTheMomentumOfAPageIsSwallowed' passed (0.1 seconds)
+Test Case 'PagingGestureTests.testReleaseVelocityUsesTheLastTenthOfASecond' started at 2026-12-22 23:38:18.033
+Test Case 'PagingGestureTests.testReleaseVelocityUsesTheLastTenthOfASecond' passed (0.0 seconds)
+Test Case 'PagingGestureTests.testTheEndPagesDoNotTravelPastTheirNeighbors' started at 2026-12-22 23:38:18.033
+Test Case 'PagingGestureTests.testTheEndPagesDoNotTravelPastTheirNeighbors' passed (0.0 seconds)
+Test Case 'PagingGestureTests.testTheFirstMovementDecidesTheAxis' started at 2026-12-22 23:38:18.033
+Test Case 'PagingGestureTests.testTheFirstMovementDecidesTheAxis' passed (0.0 seconds)
+Test Suite 'PagingGestureTests' passed at 2026-12-22 23:38:18.033
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.302 (0.302) seconds
+Test Suite 'Selected tests' passed at 2026-12-22 23:38:18.033
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.403 (0.403) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
