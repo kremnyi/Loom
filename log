@@ -1,0 +1,272 @@
+[540/581] Compiling LoomTests StackShrinkOrderTests.swift
+[541/581] Compiling LoomTests StandardLibraryTests.swift
+[542/581] Compiling LoomTests StaticStyleTests.swift
+[543/581] Compiling LoomTests StickyNeighbourTests.swift
+[544/581] Compiling LoomTests StringBuiltinTests.swift
+[545/581] Compiling LoomTests StringIndexTests.swift
+[546/581] Compiling LoomTests StringOutputLimitTests.swift
+[547/581] Compiling LoomTests StrokeKeyframeRangeTests.swift
+[548/581] Compiling LoomTests StructuralRenameTests.swift
+[549/581] Compiling LoomTests StyleAndSpansCOWTests.swift
+[550/581] Compiling LoomTests SwiftDoubleTextTests.swift
+[551/581] Compiling LoomTests SyntaxAPITests.swift
+[552/581] Compiling LoomTests TextDeletionUnionTests.swift
+[553/581] Compiling LoomTests TextLimitGraphemePrefixTests.swift
+[554/581] Compiling LoomTests TextMeasureDocumentTests.swift
+[555/581] Compiling LoomTests TextReplacingTests.swift
+[556/581] Compiling LoomTests TextRunsTests.swift
+[557/581] Compiling LoomTests TiledCompressionTests.swift
+[558/581] Compiling LoomTests TiledEllipseCollisionTests.swift
+[559/581] Compiling LoomTests TimeSourceTests.swift
+[560/581] Compiling LoomTests TransformInverseTests.swift
+[561/581] Compiling LoomTests TransparentModifierLintTests.swift
+[562/581] Compiling LoomTests TrimCharactersTests.swift
+[563/581] Compiling LoomTests UnicodeBuiltinsTests.swift
+[564/581] Compiling LoomTests UniformScaleTests.swift
+[565/581] Compiling LoomTests UniqueNumericValuesTests.swift
+[566/581] Compiling LoomTests UnsafeInventoryTests.swift
+[567/581] Compiling LoomTests VMSafetyTests.swift
+[568/581] Compiling LoomTests ValueAndGameValuesTests.swift
+[569/581] Compiling LoomTests ValueChangeTests.swift
+[570/581] Compiling LoomTests ValuePlanTests.swift
+[571/581] Compiling LoomTests VectorTableTests.swift
+[572/581] Compiling LoomTests WindowsEnvironment.swift
+[577/587] Compiling LoomPackageDiscoveredTests Loom3DPhysicsTests.swift
+[578/587] Compiling LoomPackageDiscoveredTests LoomAssetTests.swift
+[579/588] Compiling LoomPackageDiscoveredTests all-discovered-tests.swift
+[580/588] Compiling LoomPackageDiscoveredTests LoomAudioPayloadTests.swift
+[581/588] Compiling LoomPackageDiscoveredTests LoomTests.swift
+[587/591] Compiling LoomPackageTests runner.swift
+Build complete! (109.69s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:50:44.955
+Test Suite 'SearchTypingViewportTests' started at 2026-12-22 23:50:44.962
+Test Case 'SearchTypingViewportTests.testKeystrokeDoesNotMeasureBuiltRowsBelowTheViewport' started at 2026-12-22 23:50:44.962
+/home/runner/work/Loom/Loom/Tests/LoomTests/SearchTypingViewportTests.swift:299: error: SearchTypingViewportTests.testKeystrokeDoesNotMeasureBuiltRowsBelowTheViewport : XCTAssertEqual failed: ("[32, 33, 34, 35, 36, 37, 38]") is not equal to ("[]") - 
+Test Case 'SearchTypingViewportTests.testKeystrokeDoesNotMeasureBuiltRowsBelowTheViewport' failed (0.035 seconds)
+Test Suite 'SearchTypingViewportTests' failed at 2026-12-22 23:50:44.997
+	 Executed 1 test, with 1 failure (0 unexpected) in 0.035 (0.035) seconds
+Test Suite 'Selected tests' failed at 2026-12-22 23:50:44.997
+	 Executed 1 test, with 1 failure (0 unexpected) in 0.035 (0.035) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+RED build 0 test 1
+Build complete! (4.30s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:50:50.556
+Test Suite 'SearchTypingViewportTests' started at 2026-12-22 23:50:50.557
+Test Case 'SearchTypingViewportTests.testKeystrokeDoesNotMeasureBuiltRowsBelowTheViewport' started at 2026-12-22 23:50:50.557
+/home/runner/work/Loom/Loom/Tests/LoomTests/SearchTypingViewportTests.swift:299: error: SearchTypingViewportTests.testKeystrokeDoesNotMeasureBuiltRowsBelowTheViewport : XCTAssertEqual failed: ("[32, 33, 34, 35, 36, 37, 38]") is not equal to ("[]") - 
+Test Case 'SearchTypingViewportTests.testKeystrokeDoesNotMeasureBuiltRowsBelowTheViewport' failed (0.034 seconds)
+Test Suite 'SearchTypingViewportTests' failed at 2026-12-22 23:50:50.592
+	 Executed 1 test, with 1 failure (0 unexpected) in 0.034 (0.034) seconds
+Test Suite 'Selected tests' failed at 2026-12-22 23:50:50.592
+	 Executed 1 test, with 1 failure (0 unexpected) in 0.034 (0.034) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:50:51.590
+Test Suite 'ElementLifetimeTests' started at 2026-12-22 23:50:51.591
+Test Case 'ElementLifetimeTests.testReorderedLazyRowsRealizeTheirDisplayItems' started at 2026-12-22 23:50:51.591
+Test Case 'ElementLifetimeTests.testReorderedLazyRowsRealizeTheirDisplayItems' passed (0.007 seconds)
+Test Suite 'ElementLifetimeTests' passed at 2026-12-22 23:50:51.598
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.007 (0.007) seconds
+Test Suite 'FieldTrackingTests' started at 2026-12-22 23:50:51.598
+Test Case 'FieldTrackingTests.testLazyRowsFollowRecordLets' started at 2026-12-22 23:50:51.598
+Test Case 'FieldTrackingTests.testLazyRowsFollowRecordLets' passed (0.007 seconds)
+Test Suite 'FieldTrackingTests' passed at 2026-12-22 23:50:51.605
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.007 (0.007) seconds
+Test Suite 'GeometryTargetsTests' started at 2026-12-22 23:50:51.605
+Test Case 'GeometryTargetsTests.testLazyRowsRegisterInOrderAndPruneAfterUnrealization' started at 2026-12-22 23:50:51.605
+Test Case 'GeometryTargetsTests.testLazyRowsRegisterInOrderAndPruneAfterUnrealization' passed (0.001 seconds)
+Test Suite 'GeometryTargetsTests' passed at 2026-12-22 23:50:51.606
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'LayoutBoundaryTests' started at 2026-12-22 23:50:51.606
+Test Case 'LayoutBoundaryTests.testLazyRowUnrealizedAndRealizedAgainInOneFlushLaysOut' started at 2026-12-22 23:50:51.606
+Test Case 'LayoutBoundaryTests.testLazyRowUnrealizedAndRealizedAgainInOneFlushLaysOut' passed (0.008 seconds)
+Test Case 'LayoutBoundaryTests.testRemovedLazyListLeavesTheRegistryAndIsFreed' started at 2026-12-22 23:50:51.614
+Test Case 'LayoutBoundaryTests.testRemovedLazyListLeavesTheRegistryAndIsFreed' passed (0.001 seconds)
+Test Suite 'LayoutBoundaryTests' passed at 2026-12-22 23:50:51.615
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.009 (0.009) seconds
+Test Suite 'LayoutOptimizationTests' started at 2026-12-22 23:50:51.615
+Test Case 'LayoutOptimizationTests.testFractionalFirstRowReplacesTheLazyListEstimate' started at 2026-12-22 23:50:51.615
+Test Case 'LayoutOptimizationTests.testFractionalFirstRowReplacesTheLazyListEstimate' passed (0.002 seconds)
+Test Case 'LayoutOptimizationTests.testLazyListSpacingReflowsUnrealizedRowsAndPlacesExistingChildren' started at 2026-12-22 23:50:51.616
+Test Case 'LayoutOptimizationTests.testLazyListSpacingReflowsUnrealizedRowsAndPlacesExistingChildren' passed (0.004 seconds)
+Test Suite 'LayoutOptimizationTests' passed at 2026-12-22 23:50:51.620
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.006 (0.006) seconds
+Test Suite 'LayoutWorkCountTests' started at 2026-12-22 23:50:51.621
+Test Case 'LayoutWorkCountTests.testALazyListCostsTheSameAtAHundredAndAHundredThousandRows' started at 2026-12-22 23:50:51.621
+Test Case 'LayoutWorkCountTests.testALazyListCostsTheSameAtAHundredAndAHundredThousandRows' passed (0.679 seconds)
+Test Suite 'LayoutWorkCountTests' passed at 2026-12-22 23:50:52.300
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.679 (0.679) seconds
+Test Suite 'LazyGridLayoutTests' started at 2026-12-22 23:50:52.300
+Test Case 'LazyGridLayoutTests.testAChangedCellMovesTheSettledRowsBelowItAndLeavesTheOthers' started at 2026-12-22 23:50:52.300
+Test Case 'LazyGridLayoutTests.testAChangedCellMovesTheSettledRowsBelowItAndLeavesTheOthers' passed (0.004 seconds)
+Test Case 'LazyGridLayoutTests.testAdaptiveColumnsStayBoundedForTinyOrCancelledCellPitch' started at 2026-12-22 23:50:52.304
+Test Case 'LazyGridLayoutTests.testAdaptiveColumnsStayBoundedForTinyOrCancelledCellPitch' passed (0.006 seconds)
+Test Case 'LazyGridLayoutTests.testDeletedViewportClampsAndExplicitScrollWins' started at 2026-12-22 23:50:52.310
+Test Case 'LazyGridLayoutTests.testDeletedViewportClampsAndExplicitScrollWins' passed (0.014 seconds)
+Test Case 'LazyGridLayoutTests.testGeometryForFixedAndAdaptiveColumns' started at 2026-12-22 23:50:52.324
+Test Case 'LazyGridLayoutTests.testGeometryForFixedAndAdaptiveColumns' passed (0.004 seconds)
+Test Case 'LazyGridLayoutTests.testGridHitAboveFirstRowPreservesTheTargetColumn' started at 2026-12-22 23:50:52.328
+Test Case 'LazyGridLayoutTests.testGridHitAboveFirstRowPreservesTheTargetColumn' passed (0.002 seconds)
+Test Case 'LazyGridLayoutTests.testGridHitTestingKeepsCollapsedColumnsInTheirRow' started at 2026-12-22 23:50:52.330
+Test Case 'LazyGridLayoutTests.testGridHitTestingKeepsCollapsedColumnsInTheirRow' passed (0.002 seconds)
+Test Case 'LazyGridLayoutTests.testGridLookupBoundariesAndAxisUnchangedResize' started at 2026-12-22 23:50:52.332
+Test Case 'LazyGridLayoutTests.testGridLookupBoundariesAndAxisUnchangedResize' passed (0.003 seconds)
+Test Case 'LazyGridLayoutTests.testGridReflowsWhenAnInsertionMakesThePreviousCellASection' started at 2026-12-22 23:50:52.335
+Test Case 'LazyGridLayoutTests.testGridReflowsWhenAnInsertionMakesThePreviousCellASection' passed (0.004 seconds)
+Test Case 'LazyGridLayoutTests.testHeaderScanSkipsUnrelatedBindingsUntilRowIsRealized' started at 2026-12-22 23:50:52.339
+Test Case 'LazyGridLayoutTests.testHeaderScanSkipsUnrelatedBindingsUntilRowIsRealized' passed (0.007 seconds)
+Test Case 'LazyGridLayoutTests.testHeadersThatReadNeighboursFollowListOps' started at 2026-12-22 23:50:52.346
+Test Case 'LazyGridLayoutTests.testHeadersThatReadNeighboursFollowListOps' passed (0.197 seconds)
+Test Case 'LazyGridLayoutTests.testIncrementalEditReflowsFollowingCellsIntoNewColumns' started at 2026-12-22 23:50:52.543
+Test Case 'LazyGridLayoutTests.testIncrementalEditReflowsFollowingCellsIntoNewColumns' passed (0.002 seconds)
+Test Case 'LazyGridLayoutTests.testIndexHeaderDoesNotHideOtherSections' started at 2026-12-22 23:50:52.545
+Test Case 'LazyGridLayoutTests.testIndexHeaderDoesNotHideOtherSections' passed (0.001 seconds)
+Test Case 'LazyGridLayoutTests.testLargeGridLiveReflow' started at 2026-12-22 23:50:52.546
+LazyGrid p95 ns 1621879, error 0.0, peak cells 120, realized 3083
+Test Case 'LazyGridLayoutTests.testLargeGridLiveReflow' passed (2.337 seconds)
+Test Case 'LazyGridLayoutTests.testMixedSectionAndStickyRowsKeepBothHeaderKinds' started at 2026-12-22 23:50:54.883
+Test Case 'LazyGridLayoutTests.testMixedSectionAndStickyRowsKeepBothHeaderKinds' passed (0.002 seconds)
+Test Case 'LazyGridLayoutTests.testOffsetsShareARowAndTakeTheTallestCell' started at 2026-12-22 23:50:54.885
+Test Case 'LazyGridLayoutTests.testOffsetsShareARowAndTakeTheTallestCell' passed (0.001 seconds)
+Test Case 'LazyGridLayoutTests.testPartialReflowsKeepShortRowsAndConsecutiveHeadersAligned' started at 2026-12-22 23:50:54.886
+Test Case 'LazyGridLayoutTests.testPartialReflowsKeepShortRowsAndConsecutiveHeadersAligned' passed (0.002 seconds)
+Test Case 'LazyGridLayoutTests.testPrefixedRowKeysReadTheItemFieldWithoutEvaluatingEveryRow' started at 2026-12-22 23:50:54.888
+Test Case 'LazyGridLayoutTests.testPrefixedRowKeysReadTheItemFieldWithoutEvaluatingEveryRow' passed (0.003 seconds)
+Test Case 'LazyGridLayoutTests.testReflowWithStickyHeadersAndKeyedEdits' started at 2026-12-22 23:50:54.891
+Test Case 'LazyGridLayoutTests.testReflowWithStickyHeadersAndKeyedEdits' passed (1.073 seconds)
+Test Case 'LazyGridLayoutTests.testSectionBehindRowBindingsSpansGridAndTracksEdits' started at 2026-12-22 23:50:55.965
+Test Case 'LazyGridLayoutTests.testSectionBehindRowBindingsSpansGridAndTracksEdits' passed (0.002 seconds)
+Test Case 'LazyGridLayoutTests.testSectionsRestartColumns' started at 2026-12-22 23:50:55.967
+Test Case 'LazyGridLayoutTests.testSectionsRestartColumns' passed (0.002 seconds)
+Test Case 'LazyGridLayoutTests.testSingleHeaderKindEvaluatesTheConditionOncePerItem' started at 2026-12-22 23:50:55.968
+Test Case 'LazyGridLayoutTests.testSingleHeaderKindEvaluatesTheConditionOncePerItem' passed (0.002 seconds)
+Test Case 'LazyGridLayoutTests.testSingleIndexHeadersOnlyEvaluateTheCandidateRow' started at 2026-12-22 23:50:55.970
+Test Case 'LazyGridLayoutTests.testSingleIndexHeadersOnlyEvaluateTheCandidateRow' passed (0.003 seconds)
+Test Case 'LazyGridLayoutTests.testStickyBindingFollowsIndexThroughConditionalAndInsert' started at 2026-12-22 23:50:55.974
+Test Case 'LazyGridLayoutTests.testStickyBindingFollowsIndexThroughConditionalAndInsert' passed (0.003 seconds)
+Test Case 'LazyGridLayoutTests.testStickyRowsAndHeightHintsTrackSeparatedSnapshotEdits' started at 2026-12-22 23:50:55.977
+Test Case 'LazyGridLayoutTests.testStickyRowsAndHeightHintsTrackSeparatedSnapshotEdits' passed (0.005 seconds)
+Test Case 'LazyGridLayoutTests.testUniformCellHeightIsArithmetic' started at 2026-12-22 23:50:55.982
+Test Case 'LazyGridLayoutTests.testUniformCellHeightIsArithmetic' passed (0.183 seconds)
+Test Case 'LazyGridLayoutTests.testUniformGridResizesEvictedCellsWithoutMovingTheSectionWhenTheyReturn' started at 2026-12-22 23:50:56.165
+Test Case 'LazyGridLayoutTests.testUniformGridResizesEvictedCellsWithoutMovingTheSectionWhenTheyReturn' passed (0.002 seconds)
+Test Case 'LazyGridLayoutTests.testUniformGridUsesItsCellHeightBeforeRealizationAndReflowsTheFirstHeader' started at 2026-12-22 23:50:56.167
+Test Case 'LazyGridLayoutTests.testUniformGridUsesItsCellHeightBeforeRealizationAndReflowsTheFirstHeader' passed (0.001 seconds)
+Test Suite 'LazyGridLayoutTests' passed at 2026-12-22 23:50:56.168
+	 Executed 27 tests, with 0 failures (0 unexpected) in 3.868 (3.868) seconds
+Test Suite 'LazyRowRecycleTests' started at 2026-12-22 23:50:56.168
+Test Case 'LazyRowRecycleTests.testConditionalBranchesMatchFreshTrees' started at 2026-12-22 23:50:56.168
+Test Case 'LazyRowRecycleTests.testConditionalBranchesMatchFreshTrees' passed (0.012 seconds)
+Test Case 'LazyRowRecycleTests.testDynamicStateAndBindingsFollowTheReboundItem' started at 2026-12-22 23:50:56.181
+Test Case 'LazyRowRecycleTests.testDynamicStateAndBindingsFollowTheReboundItem' passed (0.002 seconds)
+Test Case 'LazyRowRecycleTests.testFlingKeepsElementCountStableAndLayoutAgrees' started at 2026-12-22 23:50:56.183
+Test Case 'LazyRowRecycleTests.testFlingKeepsElementCountStableAndLayoutAgrees' passed (0.008 seconds)
+Test Case 'LazyRowRecycleTests.testNestedLoopsAndLetsMatchFreshRealization' started at 2026-12-22 23:50:56.191
+Test Case 'LazyRowRecycleTests.testNestedLoopsAndLetsMatchFreshRealization' passed (0.009 seconds)
+Test Case 'LazyRowRecycleTests.testParkedPoolFollowsTheRealizedWindow' started at 2026-12-22 23:50:56.200
+Test Case 'LazyRowRecycleTests.testParkedPoolFollowsTheRealizedWindow' passed (0.004 seconds)
+Test Case 'LazyRowRecycleTests.testParkedPoolHoldsOneRealizedWindowOfRows' started at 2026-12-22 23:50:56.204
+Test Case 'LazyRowRecycleTests.testParkedPoolHoldsOneRealizedWindowOfRows' passed (0.021 seconds)
+Test Case 'LazyRowRecycleTests.testReboundRowMatchesFreshNestedPagerFitsAndLazyStrip' started at 2026-12-22 23:50:56.226
+Test Case 'LazyRowRecycleTests.testReboundRowMatchesFreshNestedPagerFitsAndLazyStrip' passed (0.007 seconds)
+Test Case 'LazyRowRecycleTests.testReboundRowMatchesFreshRealizationAfterScroll' started at 2026-12-22 23:50:56.233
+Test Case 'LazyRowRecycleTests.testReboundRowMatchesFreshRealizationAfterScroll' passed (0.004 seconds)
+Test Case 'LazyRowRecycleTests.testReboundRowResetsInnerScrollAndTransientState' started at 2026-12-22 23:50:56.237
+Test Case 'LazyRowRecycleTests.testReboundRowResetsInnerScrollAndTransientState' passed (0.002 seconds)
+Test Case 'LazyRowRecycleTests.testReleaseTileFlingRealizationCost' started at 2026-12-22 23:50:56.239
+tile-fling recycle steps=80 ms=178.13 newElements=17 live=983
+Test Case 'LazyRowRecycleTests.testReleaseTileFlingRealizationCost' passed (0.205 seconds)
+Test Case 'LazyRowRecycleTests.testSameFrameRecycleKeepsRenderObjectUntilRendererDetaches' started at 2026-12-22 23:50:56.444
+Test Case 'LazyRowRecycleTests.testSameFrameRecycleKeepsRenderObjectUntilRendererDetaches' passed (0.001 seconds)
+Test Case 'LazyRowRecycleTests.testSelectorsUseReboundLocals' started at 2026-12-22 23:50:56.445
+Test Case 'LazyRowRecycleTests.testSelectorsUseReboundLocals' passed (0.001 seconds)
+Test Case 'LazyRowRecycleTests.testTemplateSwitchDoesNotLeakPreviousBranch' started at 2026-12-22 23:50:56.447
+Test Case 'LazyRowRecycleTests.testTemplateSwitchDoesNotLeakPreviousBranch' passed (0.003 seconds)
+Test Suite 'LazyRowRecycleTests' passed at 2026-12-22 23:50:56.449
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.281 (0.281) seconds
+Test Suite 'PointerCensusRuntimeTests' started at 2026-12-22 23:50:56.449
+Test Case 'PointerCensusRuntimeTests.testClearingLazyItemsDropsParkedCensus' started at 2026-12-22 23:50:56.449
+Test Case 'PointerCensusRuntimeTests.testClearingLazyItemsDropsParkedCensus' passed (0.001 seconds)
+Test Case 'PointerCensusRuntimeTests.testLazyRowsContributeOnlyWhileRealized' started at 2026-12-22 23:50:56.451
+Test Case 'PointerCensusRuntimeTests.testLazyRowsContributeOnlyWhileRealized' passed (0.001 seconds)
+Test Suite 'PointerCensusRuntimeTests' passed at 2026-12-22 23:50:56.451
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'RowLocalsTests' started at 2026-12-22 23:50:56.451
+Test Case 'RowLocalsTests.testLazyMoveStillEvaluatesKeysThatReadTheEnvironment' started at 2026-12-22 23:50:56.452
+Test Case 'RowLocalsTests.testLazyMoveStillEvaluatesKeysThatReadTheEnvironment' passed (0.001 seconds)
+Test Case 'RowLocalsTests.testLazyMoveStopsAfterTheLastReusableRowIncludingDuplicateKeys' started at 2026-12-22 23:50:56.452
+Test Case 'RowLocalsTests.testLazyMoveStopsAfterTheLastReusableRowIncludingDuplicateKeys' passed (0.003 seconds)
+Test Case 'RowLocalsTests.testLazyRowsKeepDuplicateOrderAcrossFullAndPartialChanges' started at 2026-12-22 23:50:56.455
+Test Case 'RowLocalsTests.testLazyRowsKeepDuplicateOrderAcrossFullAndPartialChanges' passed (0.002 seconds)
+Test Case 'RowLocalsTests.testLazyRowsUnrealizedAndRealizedAgainSeeTheirItems' started at 2026-12-22 23:50:56.458
+Test Case 'RowLocalsTests.testLazyRowsUnrealizedAndRealizedAgainSeeTheirItems' passed (0.01 seconds)
+Test Suite 'RowLocalsTests' passed at 2026-12-22 23:50:56.468
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.016 (0.016) seconds
+Test Suite 'SearchTypingTests' started at 2026-12-22 23:50:56.468
+Test Case 'SearchTypingTests.testASCIIIncrementalTypingAndBackspace' started at 2026-12-22 23:50:56.468
+Test Case 'SearchTypingTests.testASCIIIncrementalTypingAndBackspace' passed (0.003 seconds)
+Test Case 'SearchTypingTests.testBindFilterAndHighlightsFollowTheSearchDocument' started at 2026-12-22 23:50:56.471
+Test Case 'SearchTypingTests.testBindFilterAndHighlightsFollowTheSearchDocument' passed (0.006 seconds)
+Test Case 'SearchTypingTests.testCyrillicArabicAndCombiningPreserveFilterAndHighlights' started at 2026-12-22 23:50:56.477
+Test Case 'SearchTypingTests.testCyrillicArabicAndCombiningPreserveFilterAndHighlights' passed (0.003 seconds)
+Test Case 'SearchTypingTests.testEmptyQueryKeepsEveryRecord' started at 2026-12-22 23:50:56.481
+Test Case 'SearchTypingTests.testEmptyQueryKeepsEveryRecord' passed (0.002 seconds)
+Test Case 'SearchTypingTests.testHighlightSpanIndicesMatchLowercasedSearch' started at 2026-12-22 23:50:56.482
+Test Case 'SearchTypingTests.testHighlightSpanIndicesMatchLowercasedSearch' passed (0.013 seconds)
+Test Case 'SearchTypingTests.testIndexCacheRepeatsTheSameHighlightSearch' started at 2026-12-22 23:50:56.496
+Test Case 'SearchTypingTests.testIndexCacheRepeatsTheSameHighlightSearch' passed (0.0 seconds)
+Test Case 'SearchTypingTests.testLatin1LoweringUsesTheScriptPath' started at 2026-12-22 23:50:56.496
+Test Case 'SearchTypingTests.testLatin1LoweringUsesTheScriptPath' passed (0.0 seconds)
+Test Case 'SearchTypingTests.testLowerCacheKeepsByteDistinctSpellings' started at 2026-12-22 23:50:56.496
+Test Case 'SearchTypingTests.testLowerCacheKeepsByteDistinctSpellings' passed (0.0 seconds)
+Test Case 'SearchTypingTests.testUniqueSpellingClassificationOnSpanAndUTF8View' started at 2026-12-22 23:50:56.496
+Test Case 'SearchTypingTests.testUniqueSpellingClassificationOnSpanAndUTF8View' passed (0.0 seconds)
+Test Suite 'SearchTypingTests' passed at 2026-12-22 23:50:56.496
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.028 (0.028) seconds
+Test Suite 'SearchTypingViewportTests' started at 2026-12-22 23:50:56.496
+Test Case 'SearchTypingViewportTests.testEagerRuntimeBuildsTheFullResultSet' started at 2026-12-22 23:50:56.496
+Test Case 'SearchTypingViewportTests.testEagerRuntimeBuildsTheFullResultSet' passed (0.177 seconds)
+Test Case 'SearchTypingViewportTests.testEmptyResultsAndQueryReset' started at 2026-12-22 23:50:56.673
+Test Case 'SearchTypingViewportTests.testEmptyResultsAndQueryReset' passed (0.03 seconds)
+Test Case 'SearchTypingViewportTests.testKeystrokeDoesNotMeasureBuiltRowsBelowTheViewport' started at 2026-12-22 23:50:56.703
+/home/runner/work/Loom/Loom/Tests/LoomTests/SearchTypingViewportTests.swift:299: error: SearchTypingViewportTests.testKeystrokeDoesNotMeasureBuiltRowsBelowTheViewport : XCTAssertEqual failed: ("[32, 33, 34, 35, 36, 37, 38]") is not equal to ("[]") - 
+Test Case 'SearchTypingViewportTests.testKeystrokeDoesNotMeasureBuiltRowsBelowTheViewport' failed (0.028 seconds)
+Test Case 'SearchTypingViewportTests.testKeystrokeMeasureWorkTracksTheViewport' started at 2026-12-22 23:50:56.731
+Test Case 'SearchTypingViewportTests.testKeystrokeMeasureWorkTracksTheViewport' passed (0.091 seconds)
+Test Case 'SearchTypingViewportTests.testKeystrokeRealizesOnlyTheVisibleWindow' started at 2026-12-22 23:50:56.822
+Test Case 'SearchTypingViewportTests.testKeystrokeRealizesOnlyTheVisibleWindow' passed (0.041 seconds)
+Test Case 'SearchTypingViewportTests.testRapidTypingAndDeleting' started at 2026-12-22 23:50:56.863
+Test Case 'SearchTypingViewportTests.testRapidTypingAndDeleting' passed (0.155 seconds)
+Test Case 'SearchTypingViewportTests.testScrollHeightStaysCloseToAFullLayout' started at 2026-12-22 23:50:57.018
+Test Case 'SearchTypingViewportTests.testScrollHeightStaysCloseToAFullLayout' passed (0.33 seconds)
+Test Case 'SearchTypingViewportTests.testScrollingDownAfterFilteringBuildsLaterRows' started at 2026-12-22 23:50:57.348
+Test Case 'SearchTypingViewportTests.testScrollingDownAfterFilteringBuildsLaterRows' passed (0.045 seconds)
+Test Case 'SearchTypingViewportTests.testScrollingThenFilteringKeepsTheWindowBounded' started at 2026-12-22 23:50:57.393
+Test Case 'SearchTypingViewportTests.testScrollingThenFilteringKeepsTheWindowBounded' passed (0.046 seconds)
+Test Case 'SearchTypingViewportTests.testVariableRowHeightsStayWindowed' started at 2026-12-22 23:50:57.439
+Test Case 'SearchTypingViewportTests.testVariableRowHeightsStayWindowed' passed (0.028 seconds)
+Test Case 'SearchTypingViewportTests.testViewportResizeKeepsVisibleRowsAndHeight' started at 2026-12-22 23:50:57.467
+Test Case 'SearchTypingViewportTests.testViewportResizeKeepsVisibleRowsAndHeight' passed (0.034 seconds)
+Test Case 'SearchTypingViewportTests.testVisibleRowsMatchAFullLayoutAfterFiltering' started at 2026-12-22 23:50:57.501
+Test Case 'SearchTypingViewportTests.testVisibleRowsMatchAFullLayoutAfterFiltering' passed (0.817 seconds)
+Test Suite 'SearchTypingViewportTests' failed at 2026-12-22 23:50:58.318
+	 Executed 12 tests, with 1 failure (0 unexpected) in 1.822 (1.822) seconds
+Test Suite 'ValueChangeTests' started at 2026-12-22 23:50:58.318
+Test Case 'ValueChangeTests.testAWatcherInALazyRowFollowsItsItem' started at 2026-12-22 23:50:58.318
+Test Case 'ValueChangeTests.testAWatcherInALazyRowFollowsItsItem' passed (0.002 seconds)
+Test Suite 'ValueChangeTests' passed at 2026-12-22 23:50:58.320
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'Selected tests' failed at 2026-12-22 23:50:58.320
+	 Executed 76 tests, with 1 failure (0 unexpected) in 6.727 (6.727) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
