@@ -1,0 +1,99 @@
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:21:24: error: cannot find 'LoomSwipeTracker' in scope
+    |                        `- error: cannot find 'LoomSwipeTracker' in scope
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:22:24: error: cannot find 'LoomSwipeTracker' in scope
+    |                        `- error: cannot find 'LoomSwipeTracker' in scope
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:23:23: error: cannot find 'LoomSwipeTracker' in scope
+    |                       `- error: cannot find 'LoomSwipeTracker' in scope
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:24:24: error: cannot find 'LoomSwipeTracker' in scope
+    |                        `- error: cannot find 'LoomSwipeTracker' in scope
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:25:24: error: cannot find 'LoomSwipeTracker' in scope
+    |                        `- error: cannot find 'LoomSwipeTracker' in scope
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:29:20: error: cannot find 'LoomSwipeTracker' in scope
+    |                    `- error: cannot find 'LoomSwipeTracker' in scope
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:30:41: error: type 'Equatable' has no member 'back'
+    |                                         `- error: type 'Equatable' has no member 'back'
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:38:23: error: cannot find 'LoomSwipeTracker' in scope
+    |                       `- error: cannot find 'LoomSwipeTracker' in scope
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:39:44: error: type 'Equatable' has no member 'forward'
+    |                                            `- error: type 'Equatable' has no member 'forward'
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:48:21: error: cannot find 'LoomSwipeTracker' in scope
+    |                     `- error: cannot find 'LoomSwipeTracker' in scope
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:49:38: error: type 'Equatable' has no member 'began'
+    |                                      `- error: type 'Equatable' has no member 'began'
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:52:38: error: type 'Equatable' has no member 'changed'
+    |                                      `- error: type 'Equatable' has no member 'changed'
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:54:41: error: type 'Equatable' has no member 'committed'
+    |                                         `- error: type 'Equatable' has no member 'committed'
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:60:103: error: type 'Equatable' has no member 'cancelled'
+    |                                                                                                       `- error: type 'Equatable' has no member 'cancelled'
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:61:98: error: type 'Equatable' has no member 'cancelled'
+    |                                                                                                  `- error: type 'Equatable' has no member 'cancelled'
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:65:21: error: cannot find 'LoomSwipeTracker' in scope
+    |                     `- error: cannot find 'LoomSwipeTracker' in scope
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:76:21: error: cannot find 'LoomSwipeTracker' in scope
+    |                     `- error: cannot find 'LoomSwipeTracker' in scope
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:81:46: error: cannot find 'LoomSwipeTracker' in scope
+    |                                              `- error: cannot find 'LoomSwipeTracker' in scope
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:89:25: error: cannot find 'LoomSwipeTracker' in scope
+    |                         `- error: cannot find 'LoomSwipeTracker' in scope
+/home/runner/work/Loom/Loom/Tests/LoomTests/SwipeTrackerTests.swift:100:21: error: cannot find 'LoomSwipeTracker' in scope
+    |                     `- error: cannot find 'LoomSwipeTracker' in scope
+[0/1] Planning build
+error: /home/runner/work/Loom/Loom/.build/x86_64-unknown-linux-gnu/debug/LoomPackageTests.xctest doesn't exist in file system
+RED build 1 test 1
+RESULT the new tests did not fail as tests without the fix
+Build complete! (60.40s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:37:25.440
+Test Suite 'LoomSwipeTrackerTests' started at 2026-12-22 23:37:25.446
+Test Case 'LoomSwipeTrackerTests.testAFastShortSwipeFlingsOnlyRightAfterItsLastMove' started at 2026-12-22 23:37:25.446
+Test Case 'LoomSwipeTrackerTests.testAFastShortSwipeFlingsOnlyRightAfterItsLastMove' passed (0.001 seconds)
+Test Case 'LoomSwipeTrackerTests.testAPauseResetsTheVelocity' started at 2026-12-22 23:37:25.446
+Test Case 'LoomSwipeTrackerTests.testAPauseResetsTheVelocity' passed (0.0 seconds)
+Test Case 'LoomSwipeTrackerTests.testDistancePastAQuarterCommitsAndACancelNeverFlings' started at 2026-12-22 23:37:25.447
+Test Case 'LoomSwipeTrackerTests.testDistancePastAQuarterCommitsAndACancelNeverFlings' passed (0.0 seconds)
+Test Case 'LoomSwipeTrackerTests.testFingerDeltaFollowsScrollDirectionAndLayoutDirection' started at 2026-12-22 23:37:25.447
+Test Case 'LoomSwipeTrackerTests.testFingerDeltaFollowsScrollDirectionAndLayoutDirection' passed (0.0 seconds)
+Test Case 'LoomSwipeTrackerTests.testFinishingPreservesTravelAndAbortingNeverCommits' started at 2026-12-22 23:37:25.447
+Test Case 'LoomSwipeTrackerTests.testFinishingPreservesTravelAndAbortingNeverCommits' passed (0.0 seconds)
+Test Case 'LoomSwipeTrackerTests.testFlingProjectsIntoTheRequestedDirectionAndRequiresAStage' started at 2026-12-22 23:37:25.447
+Test Case 'LoomSwipeTrackerTests.testFlingProjectsIntoTheRequestedDirectionAndRequiresAStage' passed (0.0 seconds)
+Test Case 'LoomSwipeTrackerTests.testOnlyAnActiveHorizontalAncestorConsumesTheSwipe' started at 2026-12-22 23:37:25.447
+Test Case 'LoomSwipeTrackerTests.testOnlyAnActiveHorizontalAncestorConsumesTheSwipe' passed (0.0 seconds)
+Test Case 'LoomSwipeTrackerTests.testTheFirstMoveStartsAtZeroAndLaterMovesAccumulateTowardTheDirection' started at 2026-12-22 23:37:25.447
+Test Case 'LoomSwipeTrackerTests.testTheFirstMoveStartsAtZeroAndLaterMovesAccumulateTowardTheDirection' passed (0.0 seconds)
+Test Suite 'LoomSwipeTrackerTests' passed at 2026-12-22 23:37:25.447
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'Selected tests' passed at 2026-12-22 23:37:25.447
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-22 23:37:26.481
+Test Suite 'LoomSwipeTrackerTests' started at 2026-12-22 23:37:26.483
+Test Case 'LoomSwipeTrackerTests.testAFastShortSwipeFlingsOnlyRightAfterItsLastMove' started at 2026-12-22 23:37:26.483
+Test Case 'LoomSwipeTrackerTests.testAFastShortSwipeFlingsOnlyRightAfterItsLastMove' passed (0.001 seconds)
+Test Case 'LoomSwipeTrackerTests.testAPauseResetsTheVelocity' started at 2026-12-22 23:37:26.483
+Test Case 'LoomSwipeTrackerTests.testAPauseResetsTheVelocity' passed (0.0 seconds)
+Test Case 'LoomSwipeTrackerTests.testDistancePastAQuarterCommitsAndACancelNeverFlings' started at 2026-12-22 23:37:26.483
+Test Case 'LoomSwipeTrackerTests.testDistancePastAQuarterCommitsAndACancelNeverFlings' passed (0.0 seconds)
+Test Case 'LoomSwipeTrackerTests.testFingerDeltaFollowsScrollDirectionAndLayoutDirection' started at 2026-12-22 23:37:26.483
+Test Case 'LoomSwipeTrackerTests.testFingerDeltaFollowsScrollDirectionAndLayoutDirection' passed (0.0 seconds)
+Test Case 'LoomSwipeTrackerTests.testFinishingPreservesTravelAndAbortingNeverCommits' started at 2026-12-22 23:37:26.483
+Test Case 'LoomSwipeTrackerTests.testFinishingPreservesTravelAndAbortingNeverCommits' passed (0.0 seconds)
+Test Case 'LoomSwipeTrackerTests.testFlingProjectsIntoTheRequestedDirectionAndRequiresAStage' started at 2026-12-22 23:37:26.484
+Test Case 'LoomSwipeTrackerTests.testFlingProjectsIntoTheRequestedDirectionAndRequiresAStage' passed (0.0 seconds)
+Test Case 'LoomSwipeTrackerTests.testOnlyAnActiveHorizontalAncestorConsumesTheSwipe' started at 2026-12-22 23:37:26.484
+Test Case 'LoomSwipeTrackerTests.testOnlyAnActiveHorizontalAncestorConsumesTheSwipe' passed (0.0 seconds)
+Test Case 'LoomSwipeTrackerTests.testTheFirstMoveStartsAtZeroAndLaterMovesAccumulateTowardTheDirection' started at 2026-12-22 23:37:26.484
+Test Case 'LoomSwipeTrackerTests.testTheFirstMoveStartsAtZeroAndLaterMovesAccumulateTowardTheDirection' passed (0.0 seconds)
+Test Suite 'LoomSwipeTrackerTests' passed at 2026-12-22 23:37:26.484
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'Selected tests' passed at 2026-12-22 23:37:26.484
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.3 (48a471ab313e858)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
