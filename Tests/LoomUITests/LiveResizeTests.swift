@@ -236,6 +236,40 @@ final class LiveResizeTests: XCTestCase {
         }
     }
 
+    func testStyledTextIsBuiltOncePerThemeAcrossWidths() throws {
+        let kept = TextSystem(theme: .light)
+        kept.sharedBoxes = nil
+        var spans = TextKey(text: "", font: FontSpec(size: 14), lineLimit: 0, align: .start, strike: false, underline: false)
+        spans.spans = .list([
+            .record(["text": .string("Styled runs with "), "weight": .string("bold")]),
+            .record(["text": .string("a link, "), "link": .string("https://example.com")]),
+            .record(["text": .string("code"), "code": .bool(true), "background": .string("accent")]),
+            .record(["text": .string(" and enough words to wrap over several lines of the bubble")])
+        ])
+        let markdown = TextKey(text: "A **bold** start, a [link](https://example.com) and enough words to wrap over several lines of the bubble", font: FontSpec(size: 14), lineLimit: 2, align: .start, strike: false, underline: false, markdown: "rich")
+        func builds() -> Int? { Mirror(reflecting: kept).descendant("styledBuilds") as? Int }
+        for (pass, theme) in [LoomTheme.light, .dark].enumerated() {
+            kept.theme = theme
+            for width: CGFloat in [320, 140, 260, 90] {
+                for key in [spans, markdown] {
+                    let cold = TextSystem(theme: theme)
+                    cold.sharedBoxes = nil
+                    let box = try XCTUnwrap(kept.layout(key, width: width, generation: nil))
+                    let expected = try XCTUnwrap(cold.layout(key, width: width, generation: nil))
+                    XCTAssertEqual(box.size, expected.size)
+                    XCTAssertEqual(box.origins, expected.origins)
+                    XCTAssertEqual(box.drawnGlyphs, expected.drawnGlyphs)
+                    XCTAssertEqual(box.drawnPositions, expected.drawnPositions)
+                    XCTAssertEqual(box.links.map { $0.target }, expected.links.map { $0.target })
+                    XCTAssertEqual(box.links.map { $0.range }, expected.links.map { $0.range })
+                    XCTAssertEqual(box.inks, expected.inks)
+                    XCTAssertEqual(box.backgroundFigures().map { $0.color }, expected.backgroundFigures().map { $0.color })
+                }
+            }
+            XCTAssertEqual(builds(), 2 * (pass + 1))
+        }
+    }
+
     func testLiveResizeKeepsBoxesAndStopsWarmStorm() throws {
         let source = """
         state count = 200
