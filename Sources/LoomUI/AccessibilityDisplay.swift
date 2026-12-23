@@ -10,7 +10,22 @@ public enum LoomAccessibilityDisplay {
     private static let runtimes = NSHashTable<LoomRuntime>.weakObjects()
     private static var observer: NSObjectProtocol?
 
+    private static let motionSource: Void = {
+        LoomStandardLibrary.reduceMotionSource = (
+            current: { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
+            observe: { changed in
+                let center = NSWorkspace.shared.notificationCenter
+                let token = center.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { _ in changed() }
+                return { center.removeObserver(token) }
+            })
+    }()
+
+    static func installMotionSource() {
+        _ = motionSource
+    }
+
     static func seeded(_ state: [String: Value], for document: Document) -> [String: Value] {
+        installMotionSource()
         var state = state
         for (slot, read) in [(motionSlot, reduceMotion), (transparencySlot, reduceTransparency)] where state[slot] == nil && document.slot(named: slot) != nil {
             state[slot] = .bool(read())
