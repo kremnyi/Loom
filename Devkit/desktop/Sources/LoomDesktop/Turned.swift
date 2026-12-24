@@ -1,5 +1,6 @@
 import CLoomHost
 import Foundation
+import LoomCore
 
 extension Canvas {
     var place: Affine { frame.map { t.then($0) } ?? t }
@@ -79,6 +80,15 @@ extension Canvas {
         (canvas.t, canvas.frame) = (.scale(size, size), frame.map { move.then($0) } ?? move)
         body(canvas, back.area(visible.rect).widened(to: 64))
         return loom_still_end(sigma, Float(move.a), Float(move.tx), Float(move.ty), Float(alpha))
+    }
+}
+
+extension Painter {
+    func turnsExactly(_ e: Element, _ look: Look, _ shown: Moving?) -> Bool {
+        look.turnsExactly && look.children == nil && shown?.rectMask == nil && shown?.revealMask == nil && shown?.shadow == nil && (shown?.blur ?? 0) == 0 && e.children.allSatisfy { child in
+            let look = self.look(child)
+            return look.skipped || turnsExactly(child, look, nil)
+        }
     }
 }
 
