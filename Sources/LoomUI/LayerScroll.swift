@@ -64,6 +64,13 @@ final class LoomLayerScrollMotion {
 
     private var framesTicking: Bool { stopFrames != nil && framesPrimed }
 
+    var course: (scroll: Element, path: LoomScrollCourse)? {
+        if glide.owned, let e = glide.element, let plan = glide.plan { return glideTime < plan.finish ? (e, .glide(plan)) : nil }
+        guard tracking, !trackpadGestureEnded, let e = trackpadElement, let velocity = trackpad?.releaseVelocity,
+              LoomHostClock.now - lastInput < LoomLayerScrolling.liveEndDelay else { return nil }
+        return (e, .drag(from: e.scrollOffset.y, velocity: CGFloat(velocity)))
+    }
+
     func state(_ e: Element) -> State {
         let id = ObjectIdentifier(e)
         if let s = states[id], s.element === e { return s }

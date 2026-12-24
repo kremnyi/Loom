@@ -2753,6 +2753,7 @@ final class ImageLayer: LoomLayer {
         deliveredNow = false
         let deliver: (CGImage?, Bool) -> Void = { [weak self] image, animated in
             guard let self = self, self.generation == g, let animated = self.picture.accept(hasImage: image != nil, animated: animated) else { return }
+            if image != nil { self.imageRenderer?.noteShown(imageNamed: name) }
             let loading = LoomImageLoad.loading === self
             if loading {
                 self.deliveredNow = true
@@ -2790,7 +2791,7 @@ final class ImageLayer: LoomLayer {
                 picture.borrow(previous.key, for: k)
                 sourceTint = tint
             } else {
-                guard renderer.distantImagesResize, renderer.handedOffImage(for: k, source: source) == nil else { return false }
+                guard renderer.distantImagesResize || renderer.fliesPastImages(named: k.name), renderer.handedOffImage(for: k, source: source) == nil else { return false }
             }
         }
         if picture.wait(for: k) { renderer.postpone(self) }
