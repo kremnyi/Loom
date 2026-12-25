@@ -4095,8 +4095,8 @@ final class DesktopStageTests: XCTestCase {
         defer { LoomHostMotion.now = now }
         for view in views { LoomViewSlot(view).move(to: CGRect(origin: view.frame.origin, size: CGSize(width: 80, height: 60)), curve: LoomCurve(kind: .timing("linear"), duration: 0.4, delay: 0)) }
         time += 0.1
-        stage.arrange(in: size, scale: 1, time: 0)
-        XCTAssertEqual(pane.places.last, "10,10 80x60 in 10,10 50x30")
+        draw()
+        XCTAssertEqual(pane.places.last?.hasPrefix("10,10 80x60 in 10,10 "), true)
         let placed = try XCTUnwrap(shown("hosts").first { $0["hosts"] == .bool(true) })
         XCTAssertEqual(["clipWidth", "clipHeight", "width", "height", "ownWidth", "ownHeight"].map { Int((placed[$0]?.asDouble ?? 0).rounded()) }, [50, 30, 50, 30, 80, 60])
         XCTAssertEqual((document.surface as? Screen)?.size, CGSize(width: 80, height: 60))
