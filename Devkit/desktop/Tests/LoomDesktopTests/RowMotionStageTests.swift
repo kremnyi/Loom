@@ -7,7 +7,7 @@ import LoomNavigation
 @testable import LoomUI
 import XCTest
 
-final class RowMotionStageTests: XCTestCase {
+class RowMotionStageTests: XCTestCase {
     private static var change: (() -> Void)?
     private let size = CGSize(width: 60, height: 160)
     private var stage: DesktopStage!

@@ -6,7 +6,7 @@ import LoomCore
 @testable import LoomUI
 import XCTest
 
-final class PortableSlotMotionTests: XCTestCase {
+class PortableSlotMotionTests: XCTestCase {
     private final class Clip: LoomHostProvider, LoomNativePlaybackControl, LoomNativeMotionControl, LoomNativeAnimatedControl {
         let nativeHost: LoomHost
         let appearanceSpringPivot: CGPoint?

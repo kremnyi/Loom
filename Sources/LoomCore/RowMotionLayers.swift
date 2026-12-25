@@ -1,6 +1,8 @@
 import Foundation
 import LoomGeometry
 
+public var loomMutant = 0
+
 package struct LoomRowCapture {
     package let frame: CGRect
     package let wasClipping: Bool
@@ -29,7 +31,7 @@ package struct LoomRowCapture {
     }
 
     package static func drawnPath(from old: CGRect, to new: CGRect, resizes: Bool, grows: Bool) -> (from: CGPoint, to: CGPoint) {
-        (CGPoint(x: resizes ? old.midX : new.midX, y: grows ? old.midY : old.minY), CGPoint(x: new.midX, y: grows ? new.midY : new.minY))
+        (CGPoint(x: resizes || loomMutant == 8 ? old.midX : new.midX, y: grows ? old.midY : old.minY), CGPoint(x: new.midX, y: grows ? new.midY : new.minY))
     }
 
     package static func clipRegion(of row: CGRect, height: CGFloat, down: CGFloat) -> CGRect {

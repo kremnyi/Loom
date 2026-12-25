@@ -765,7 +765,7 @@ final class DesktopStage: LoomWindowSystem {
         var masks: Int { mask == nil ? 0 : 1 + (members.lazy.map(\.masks).max() ?? 0) }
         var ownSize: CGSize {
             guard scale.width > 0, scale.height > 0 else { return .zero }
-            if presented == nil, let view = document ?? pane { return view.bounds.size }
+            if loomMutant != 35, presented == nil, let view = document ?? pane { return view.bounds.size }
             return CGSize(width: frame.width / scale.width, height: frame.height / scale.height)
         }
         var whole: CGRect { CGRect(origin: frame.origin, size: CGSize(width: ownSize.width * scale.width, height: ownSize.height * scale.height)) }
@@ -988,7 +988,7 @@ final class DesktopStage: LoomWindowSystem {
         inPlace = [:]
         collect(window.root, at: .zero, clip: CGRect(origin: .zero, size: size), opacity: 1, into: &placed)
         let all = placed.contains { $0.mask != nil } ? placed.flatMap(\.all) : placed
-        place(all.compactMap { item in item.pane.map { ($0, item.whole, item.clip) } }, scale: CGFloat(scale))
+        place(all.compactMap { item in item.pane.map { ($0, loomMutant == 36 ? item.frame : item.whole, item.clip) } }, scale: CGFloat(scale))
         hosted = [:]
         order = []
         (screen.raised, screen.lifted) = ([:], [:])

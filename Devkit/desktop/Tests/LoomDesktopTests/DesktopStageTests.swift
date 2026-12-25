@@ -12,7 +12,7 @@ import PlatformServices
 #endif
 import XCTest
 
-final class DesktopStageTests: XCTestCase {
+class DesktopStageTests: XCTestCase {
     private final class Page: LoomScreenHost {
         let document: LoomView
         var events: [String] = []

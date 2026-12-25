@@ -118,7 +118,7 @@ extension Painter {
         carriedRow = e
         defer { carriedRow = outer }
         again(1.0 / 60)
-        let moved = canvas.moved(Double(pose.shift.x), Double(pose.shift.y), opacity: pose.opacity)
+        let moved = canvas.moved(loomMutant == 31 ? 0 : Double(pose.shift.x), Double(pose.shift.y), opacity: pose.opacity)
         if let height = pose.height { moved.clipping(CGRect(x: e.frame.minX - e.frame.width, y: e.frame.minY, width: e.frame.width * 3, height: height), Radii(), draw) } else { draw(moved) }
         return true
     }
@@ -133,10 +133,10 @@ extension Screen {
     func rowShift(of element: Element) -> CGPoint {
         let moves = painter.rowMoves, now = clock.now
         guard !moves.isEmpty else { return .zero }
-        return sequence(first: element, next: \.parent).compactMap { moves.pose(of: $0, at: now)?.shift }.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
+        return sequence(first: element, next: \.parent).compactMap { moves.pose(of: $0, at: now)?.shift }.reduce(CGPoint.zero) { CGPoint(x: loomMutant == 32 ? 0 : $0.x + $1.x, y: $0.y + $1.y) }
     }
 
-    func drawsLayer(of element: Element) -> Bool { painter.layers[ObjectIdentifier(element)]?.element === element }
+    func drawsLayer(of element: Element) -> Bool { loomMutant == 33 ? true : loomMutant == 34 ? false : painter.layers[ObjectIdentifier(element)]?.element === element }
 
     func movesItself(_ element: Element) -> Bool { painter.animations.displaces(element) }
 

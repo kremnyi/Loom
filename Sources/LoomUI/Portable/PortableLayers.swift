@@ -279,7 +279,7 @@ open class SimpleLayer: LoomHostLayer {
     var runFrame: CGRect { mirrored(playedFrame) }
 
     private var restingPosition: CGPoint {
-        let size = restingFrame.size
+        let size = loomMutant == 19 ? bounds.size : restingFrame.size
         return CGPoint(x: position.x + anchorPoint.x * (size.width - bounds.width), y: position.y + anchorPoint.y * (size.height - bounds.height))
     }
 
@@ -341,7 +341,7 @@ open class SimpleLayer: LoomHostLayer {
     func modelValue(of property: String) -> LoomRunValue? {
         switch property {
         case "position": return .plain(.point(CGPoint(x: restingPosition.x + (slid?.x ?? 0), y: restingPosition.y + (slid?.y ?? 0))))
-        case "bounds": return .plain(.rect(CGRect(origin: bounds.origin, size: restingFrame.size)))
+        case "bounds": return .plain(.rect(CGRect(origin: bounds.origin, size: loomMutant == 20 ? bounds.size : restingFrame.size)))
         case "transform": return .plain(.transform(LoomTransform3D(affine: affineTransform)))
         case "backgroundColor": return .plain(.color(backgroundColor ?? .clear))
         case "borderColor": return .plain(.color(borderColor ?? .clear))

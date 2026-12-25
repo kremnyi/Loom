@@ -6,7 +6,7 @@ import LoomCore
 @_spi(LoomDesktop) @testable import LoomUI
 import XCTest
 
-final class PortableRowMotionTests: XCTestCase {
+class PortableRowMotionTests: XCTestCase {
     private final class Surface: LoomViewSurface {
         private struct Move {
             let start: Double

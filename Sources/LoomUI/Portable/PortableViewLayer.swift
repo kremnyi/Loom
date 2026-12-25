@@ -60,7 +60,7 @@ public final class LoomViewLayer: SimpleLayer {
     }
 
     override var slid: CGPoint? { view.slid }
-    override var restingFrame: CGRect { CGRect(origin: view.frame.origin, size: view.playedFrame.size) }
+    override var restingFrame: CGRect { CGRect(origin: view.frame.origin, size: loomMutant == 4 ? view.frame.size : view.playedFrame.size) }
     override var faded: Double? { view.isFading ? view.shownOpacity : nil }
 
     public override func animateAlpha(from: CGFloat, to: CGFloat, duration: Double, timingFunction: LoomStageCurve = .easeOut, removeOnCompletion: Bool = true, completion: ((Bool) -> Void)? = nil) {
@@ -79,7 +79,7 @@ public final class LoomViewLayer: SimpleLayer {
     override func stopOwnMotion(forKey key: String) {
         switch key {
         case "position": view.stopSliding()
-        case "bounds": view.stopGrowing()
+        case "bounds": if loomMutant != 18 { view.stopGrowing() }
         case "opacity": view.stopFading()
         default: break
         }

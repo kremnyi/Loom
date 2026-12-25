@@ -1264,7 +1264,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             case let .transition(duration): LoomNativeMotion.move(control.view, to: frame, curve: motion.map { .timed($0.timing, duration: duration, delay: 0) })
             case let .ease(duration): LoomNativeMotion.move(control.view, to: frame, curve: LoomCurve(kind: .timing("easeOut"), duration: duration, delay: 0))
             }
-            if control.view.travel != nil { clipSlot(element) }
+            if loomMutant == 6 ? control.view.isSliding : control.view.travel != nil { clipSlot(element) }
         }
     }
 

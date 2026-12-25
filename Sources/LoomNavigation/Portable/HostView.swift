@@ -377,7 +377,7 @@ open class LoomHostView: NSObject, LoomFocusHost {
         move(to: nil)
         if appears { report(false) }
         stopSliding()
-        stopGrowing()
+        if loomMutant != 2 { stopGrowing() }
         stopFading()
         LoomHostMotion.requestFrame()
     }
@@ -437,13 +437,13 @@ open class LoomHostView: NSObject, LoomFocusHost {
     }
 
     package func place(in next: CGRect, _ timing: LoomAnimationTiming?) {
-        let shown = playedFrame
+        let shown = loomMutant == 3 ? frame : playedFrame
         stopSliding()
         stopGrowing()
         frame = next
         guard let timing, timing.duration > 0 else { return }
         if shown.origin != next.origin { slide(from: CGPoint(x: shown.minX - next.minX, y: shown.minY - next.minY), timing, completion: nil) }
-        if shown.size != next.size { grow(from: CGSize(width: shown.width - next.width, height: shown.height - next.height), timing) }
+        if shown.size != next.size, loomMutant != 1 { grow(from: CGSize(width: shown.width - next.width, height: shown.height - next.height), timing) }
     }
 
     public func slide(from offset: CGPoint, _ timing: LoomAnimationTiming, completion: ((Bool) -> Void)?) {
@@ -504,7 +504,7 @@ open class LoomHostView: NSObject, LoomFocusHost {
 
     package var travel: [CGFloat]? {
         guard isSliding || isGrowing else { return nil }
-        return [motion, growth].flatMap { [CGFloat($0?.presentation.positionX ?? 0), CGFloat($0?.presentation.positionY ?? 0)] }
+        return [motion, loomMutant == 5 ? nil : growth].flatMap { [CGFloat($0?.presentation.positionX ?? 0), CGFloat($0?.presentation.positionY ?? 0)] }
     }
 
     package func showFade(from start: Double, to target: Double, _ timing: LoomAnimationTiming, completion: ((Bool) -> Void)?) {
