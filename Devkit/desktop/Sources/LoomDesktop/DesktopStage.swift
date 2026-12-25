@@ -729,7 +729,10 @@ final class DesktopStage: LoomWindowSystem {
         let source: LoomImageSource
         var picture: Picture?
         var request: LoomImageRequest?
+        var answered: Int?
         var turn = 0
+        var isOwed: Bool { answered == nil && request != nil }
+        var isLate: Bool { isOwed || answered == turn }
 
         init(_ source: LoomImageSource) { self.source = source }
 
@@ -1325,6 +1328,13 @@ final class DesktopStage: LoomWindowSystem {
     private var isExcluded = false
     private var resizeEnd: DispatchWorkItem?
 
+    func awaitsPictures(until end: Date) -> Bool {
+        let asked = loaded.values.filter { $0.turn == turn }
+        guard Date() < end, asked.contains(where: \.isLate) else { return false }
+        Desktop.deliver(until: end) { asked.contains(where: \.isOwed) }
+        return true
+    }
+
     func picture(_ name: String, _ size: CGSize, of view: LoomView) -> HostPicture? {
         guard let source = view.images, source.handles(name) else { return nil }
         let scale = window.backingScaleFactor
@@ -1334,11 +1344,11 @@ final class DesktopStage: LoomWindowSystem {
             return known.picture.map { HostPicture(id: $0.id, scale: Double(max(1, scale))) }
         }
         let entry = Loaded(source)
-        entry.turn = turn
         loaded[asked] = entry
         entry.request = source.loadImage(name, size: size, scale: scale) { [weak entry] image, _ in
             let show = {
                 guard let entry else { return }
+                entry.answered = entry.turn
                 entry.picture = image.map { image in
                     let picture = entry.picture ?? Picture()
                     picture.show(image)
@@ -1348,6 +1358,7 @@ final class DesktopStage: LoomWindowSystem {
             }
             if Thread.isMainThread { show() } else { DispatchQueue.main.async(execute: show) }
         }
+        entry.turn = turn
         return entry.picture.map { HostPicture(id: $0.id, scale: Double(max(1, scale))) }
     }
 
@@ -1725,6 +1736,7 @@ final class DesktopStage {
     func scrollsPane(at _: CGPoint, dx _: Double, dy _: Double, modifiers _: UInt32) -> Bool { false }
     func settlePress() {}
     var isTyping: Bool { false }
+    func awaitsPictures(until _: Date) -> Bool { false }
     func takesPaste() -> Bool { false }
     var takesTyping: Bool { false }
     func yieldTyping(to _: Screen, selected _: String?) {}

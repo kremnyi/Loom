@@ -22,6 +22,8 @@ enum Desktop {
     }
     static var tick: (() -> Double)?
     static var pause: ((Double) -> Void)?
+    static var picturePatience = 5.0
+    private static var picturesEnd = Date.distantPast
     static var problem: Error?
 
     static func now(at hostTime: Double) -> Double {
@@ -60,7 +62,9 @@ enum Desktop {
                                          { scroll($0, $1, $2, $3, $4) }, { key($0, $1, $2) }, { index in
                 deliverReplies()
                 guard Int(index) < Desktop.steps.count else {
-                    if Int(index) == Desktop.steps.count, index > 0 { return true }
+                    let isFirst = Int(index) == Desktop.steps.count
+                    if isFirst { Desktop.picturesEnd = Date().addingTimeInterval(Desktop.picturePatience) }
+                    if Desktop.stage?.awaitsPictures(until: Desktop.picturesEnd) == true || isFirst && index > 0 { return true }
                     saveTree()
                     cutPicture()
                     return false
@@ -89,6 +93,10 @@ enum Desktop {
                                      { scroll($0, $1, $2, $3, $4) }, { key($0, $1, $2) })
             }
         }
+    }
+
+    static func deliver(until end: Date, while isNeeded: () -> Bool = { true }) {
+        while isNeeded(), Date() < end { _ = RunLoop.main.run(mode: .default, before: min(end, Date().addingTimeInterval(0.02))) }
     }
 
     private static func keepPlace(in file: URL?) {

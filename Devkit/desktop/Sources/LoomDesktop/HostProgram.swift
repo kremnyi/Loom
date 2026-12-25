@@ -26,10 +26,7 @@ extension Desktop {
         #else
         if loom_host_watch_main_queue({ RunLoopAlarm.ring() }) { RunLoopAlarm.ring() }
         #endif
-        pause = { seconds in
-            let end = Date().addingTimeInterval(seconds)
-            while Date() < end { _ = RunLoop.main.run(mode: .default, before: min(end, Date().addingTimeInterval(0.02))) }
-        }
+        pause = { deliver(until: Date().addingTimeInterval($0)) }
     }
 }
 
