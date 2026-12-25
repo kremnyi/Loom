@@ -1244,6 +1244,7 @@ public struct UpdateResult {
     public var changed: [Element] = []
     public var removed: [Element] = []
     public var formerChildren: [(parent: Element, children: [Element])] = []
+    public var realizedRows: [Element] = []
     public var needsLayout = false
     public var animation: Double = 0
     public var animationCurve: LoomCurve?
@@ -2068,6 +2069,7 @@ public final class LoomRuntime {
         defer { meterLeave() }
         let row = reuseLazyRow(e, node: node, item: item, index: i) ?? makeRow(e, node: node, item: item, index: i, resources: lazyRowResources)
         if let span = e.insertedSpan, span.contains(i) { row.dirty.insert(.inserted) }
+        pending.realizedRows.append(row)
         e.setLazyRow(i, row)
         var children: [Element] = []
         swap(&children, &e.storedChildren)
@@ -2218,7 +2220,7 @@ public final class LoomRuntime {
     }
 
     private func parkLazyRow(_ row: Element, list: Element) {
-        let count = removeCounting(row)
+        let count = removeCounting(row, scrolledAway: true)
         dropGeometryTargets(in: row)
         guard !document.hasAppearanceHandlers || !(row.keepsScope || handlesAppearance(row)) else { return }
         guard !runsExclusiveAction(row) else { return }
@@ -6571,14 +6573,14 @@ public final class LoomRuntime {
         _ = removeCounting(e)
     }
 
-    private func removeCounting(_ e: Element) -> Int {
+    private func removeCounting(_ e: Element, scrolledAway: Bool = false) -> Int {
         let count = unregisterSubtree(e)
         liveElements -= count
         if let resources = lazyRowResources {
             resources.removed(e)
             if !resources.isActive { lazyRowResources = nil }
         }
-        if let parent = e.parent, !parent.isLazy { noteFormerChildren(of: parent) }
+        if let parent = e.parent, !scrolledAway { noteFormerChildren(of: parent) }
         e.parent = nil
         notePendingRemoved(e)
         return count

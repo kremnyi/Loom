@@ -21,11 +21,18 @@ final class Transitions {
         var offset: CGPoint
     }
 
+    private struct Held {
+        var scroll: Element?
+        var start = CGPoint.zero
+        var place = CGPoint.zero
+    }
+
     private struct Moving {
         let link: ElementLink
         var opacity = Track(1.0), scale = Track(1.0)
         var shifts: [Track<CGPoint>] = []
         var exit: Pace?
+        var held = Held()
 
         mutating func shift(from start: CGPoint, to end: CGPoint, _ pace: Pace, at time: Double) {
             var track = Track(start)
@@ -39,7 +46,7 @@ final class Transitions {
         }
 
         func pose(at time: Double) -> Pose {
-            var offset = CGPoint.zero
+            var offset = held.place
             for shift in shifts {
                 let value = shift.value(at: time)
                 offset = CGPoint(x: offset.x + value.x, y: offset.y + value.y)
@@ -51,6 +58,7 @@ final class Transitions {
     private struct Leaving {
         let element: Element
         let host: Element
+        let hostLink: ElementLink
         let followers: ArraySlice<Element>
     }
 
@@ -64,10 +72,10 @@ final class Transitions {
     private var hosts: Set<ObjectIdentifier> = []
     private var arrived: [Element] = []
     private var former: [ObjectIdentifier: (parent: Element, children: [Element])] = [:]
+    private var realized: [Element] = []
+    private var seen: [ObjectIdentifier: Held] = [:]
+    private var carried: [ObjectIdentifier: CGPoint] = [:]
     private var animation = 0.0
-    private var opening: (time: Double, animation: Double, enters: Bool)?
-    var awaitsRows = false
-    var laterRows = Set<ObjectIdentifier>()
     var quiet = false
     private var time = 0.0
     private var screen: (size: CGSize, scale: CGFloat)?
@@ -80,23 +88,48 @@ final class Transitions {
     var isEmpty: Bool { moving.isEmpty }
 
     func flushed(_ result: UpdateResult, animation: Double) {
-        guard isUsed || animation > 0 else { return }
+        realized += result.realizedRows
         self.animation = max(self.animation, animation)
+        guard isUsed || self.animation > 0 else { return }
         arrived += result.changed.filter { $0.dirty.contains(.created) }
-        for left in result.formerChildren where former[ObjectIdentifier(left.parent)] == nil { former[ObjectIdentifier(left.parent)] = left }
+        for left in result.formerChildren {
+            if former[ObjectIdentifier(left.parent)] == nil { former[ObjectIdentifier(left.parent)] = left }
+            let scroll = Self.scroll(around: left.parent), start = way(of: scroll), held = Held(scroll: scroll, start: start, place: CGPoint(x: -start.x, y: -start.y))
+            for e in left.children where e.parent == nil && (!left.parent.isLazy || left.parent.showsRow(e)) { seen[ObjectIdentifier(e)] = held }
+        }
+    }
+
+    func carry(_ scroll: Element, by distance: CGPoint) {
+        let way = way(of: scroll)
+        carried[ObjectIdentifier(scroll)] = CGPoint(x: way.x + distance.x, y: way.y + distance.y)
+    }
+
+    func carried(before e: Element) -> CGPoint { moving[ObjectIdentifier(e)]?.held.start ?? .zero }
+
+    private func way(of scroll: Element?) -> CGPoint { scroll.flatMap { carried[ObjectIdentifier($0)] } ?? .zero }
+
+    private static func scroll(around parent: Element) -> Element? {
+        let host = parent.kind.isTransparent ? parent.layoutParent : parent
+        let outer = host.flatMap { sequence(first: $0, next: \.parent).first { $0.isLazy || $0.kind.isScroll } }
+        return outer?.isLazy == true ? nil : outer
     }
 
     func begin(_ root: Element, size: CGSize, scale: CGFloat, at time: Double, rests: Bool, order: (Element) -> [Element]) {
         let still = rests || self.root !== root.link || screen.map { $0.size != size || $0.scale != scale } ?? true
         (self.root, self.time) = (root.link, time)
         screen = (size, scale)
-        if still { (arrived, former) = (opening == nil ? [] : arrived.filter(comesLater), [:]) }
-        if awaitsRows, opening == nil { opening = (time, animation, !still && !quiet) }
-        if !arrived.isEmpty || !former.isEmpty { change(root) }
-        (arrived, former, animation, quiet, laterRows) = ([], [:], 0, false, [])
-        if !awaitsRows { opening = nil }
+        if !still, !arrived.isEmpty || !former.isEmpty { change(root) }
+        for row in realized { row.dirty = [] }
+        (arrived, former, realized, seen, animation, quiet) = ([], [:], [], [:], 0, false)
         if !moving.isEmpty { moving = moving.filter { $0.value.moves(at: time) } }
-        leaving.removeAll { moving[ObjectIdentifier($0.element)] == nil }
+        leaving.removeAll { moving[ObjectIdentifier($0.element)] == nil || $0.hostLink !== $0.host.link }
+        for e in leaving.map(\.element) {
+            guard var held = moving[ObjectIdentifier(e)]?.held else { continue }
+            let way = way(of: held.scroll)
+            held.place = CGPoint(x: held.place.x + way.x, y: held.place.y + way.y)
+            moving[ObjectIdentifier(e)]?.held = held
+        }
+        carried = [:]
         if !leaving.isEmpty || !hosts.isEmpty { arrange(order) }
     }
 
@@ -138,10 +171,10 @@ final class Transitions {
     }
 
     private func change(_ root: Element) {
-        var known = [ObjectIdentifier(root): !root.style.hidden && !root.isLazy]
+        var known = [ObjectIdentifier(root): !root.style.hidden]
         func isShown(_ e: Element) -> Bool {
             if let shown = known[ObjectIdentifier(e)] { return shown }
-            let shown = !e.style.hidden && !e.isLazy && e.parent.map { $0.hostsChosenAlternative(e) && isShown($0) } == true
+            let shown = !e.style.hidden && e.parent.map { $0.hostsChosenAlternative(e) && (!$0.isLazy || $0.showsRow(e)) && isShown($0) } == true
             known[ObjectIdentifier(e)] = shown
             return shown
         }
@@ -151,18 +184,11 @@ final class Transitions {
             let host = (parent.kind.isTransparent ? parent.layoutParent : parent) ?? root
             if !swaps.contains(host.node), left.insert(ObjectIdentifier(host)).inserted, isShown(host) { leave(host) }
         }
-        for e in arrived {
-            let start = comesLater(e) ? opening : nil, animation = start?.animation ?? animation
-            guard start?.enters ?? !quiet, animation > 0 || !e.style.transition.isEmpty, e.needsLayer, isShown(e) else { continue }
-            enter(e, at: start?.time ?? time, animation: animation)
-        }
+        guard !quiet else { return }
+        for e in arrived where (animation > 0 || !e.style.transition.isEmpty) && e.needsLayer && !e.isRealizedRow && isShown(e) { enter(e) }
     }
 
-    private func comesLater(_ e: Element) -> Bool {
-        !laterRows.isEmpty && sequence(first: e, next: \.parent).contains { laterRows.contains(ObjectIdentifier($0)) }
-    }
-
-    private func enter(_ e: Element, at time: Double, animation: Double) {
+    private func enter(_ e: Element) {
         guard let side = LoomTransition.entering(e, holdsLayer: \.needsLayer), Self.plays(side) else { return }
         let own = e.style.animationCurve, sideMotion = LoomSideMotion(side, animation: e.style.animation, curve: own)
         var motion = Moving(link: e.link)
@@ -183,13 +209,13 @@ final class Transitions {
         for shift in LoomSideShift.entering(side, size: e.frame.size, duration: sideMotion.duration, curve: own) {
             motion.shift(from: shift.offset, to: .zero, Pace(shift.motion.curve(side: sideMotion.timing), from: time), at: time)
         }
-        if motion.moves(at: self.time) { moving[ObjectIdentifier(e)] = motion }
+        if motion.moves(at: time) { moving[ObjectIdentifier(e)] = motion }
     }
 
     private func siblings(in parent: Element) -> [Element] {
         var views: [Element] = []
         func gather(_ parent: Element) {
-            for e in former[ObjectIdentifier(parent)]?.children ?? parent.children where !e.style.hidden {
+            for e in former[ObjectIdentifier(parent)]?.children ?? parent.children where !e.style.hidden && (e.parent != nil || !parent.isLazy || seen[ObjectIdentifier(e)] != nil) {
                 if e.kind.isTransparent, e.style.zIndex == 0 { gather(e) } else { views.append(e) }
             }
         }
@@ -210,9 +236,10 @@ final class Transitions {
         let views = Self.drawn(in: host) { Element.stackedByDepth(siblings(in: $0)) }
         for (index, e) in views.enumerated() where e.renderObject != nil && (e.renderObject as? Look)?.skipped != true && (host.kind != .fits || e.frame.size != .zero) {
             let id = ObjectIdentifier(e)
-            guard let root = Self.removedRoot(of: e, in: host), let motion = departure(e, from: moving[id].flatMap { $0.link === e.link ? $0 : nil } ?? Moving(link: e.link), root: root) else { continue }
+            guard let root = Self.removedRoot(of: e, in: host), var motion = departure(e, from: moving[id].flatMap { $0.link === e.link ? $0 : nil } ?? Moving(link: e.link), root: root) else { continue }
+            motion.held = seen[ObjectIdentifier(root)] ?? Held()
             moving[id] = motion
-            leaving.append(Leaving(element: e, host: host, followers: views[(index + 1)...]))
+            leaving.append(Leaving(element: e, host: host, hostLink: host.link, followers: views[(index + 1)...]))
         }
     }
 
