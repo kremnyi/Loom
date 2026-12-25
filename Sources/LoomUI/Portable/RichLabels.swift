@@ -1,5 +1,93 @@
 import Foundation
 import LoomCore
+import LoomGeometry
+
+extension LoomCoreTextBackend.Label {
+    public init(input: NSAttributedString) { self.init(storage: LoomTextInk.placed(input)) }
+
+    public init(_ text: String, font: LoomFont, color: LoomColor? = nil, alignment: LoomLabelAlignment? = nil, lineBreak: LoomLabelLineBreak? = nil, kern: CGFloat? = nil) {
+        var fields: [NSAttributedString.Key: Any] = [.font: font]
+        if let color { fields[LoomTextInk.key] = LoomTextInk.value(color) }
+        if let alignment { fields[LoomCoreTextBackend.alignmentKey] = alignment.paragraphValue(lineBreak) }
+        if let kern { fields[.kern] = Double(kern) }
+        self.init(storage: NSAttributedString(string: text, attributes: fields))
+    }
+
+    public init(spans: [Span]) { self.init(spans: spans, ink: LoomTextInk.standard) }
+
+    public init(spans: [Span], color: LoomColor?) { self.init(spans: spans, ink: color.map(LoomTextInk.value)) }
+
+    private init(spans: [Span], ink: Any?) {
+        let result = NSMutableAttributedString(string: "")
+        for span in spans where !span.text.isEmpty { result.append(NSAttributedString(string: span.text, attributes: span.fields(ink))) }
+        self.init(storage: result)
+    }
+
+    public var line: LoomShapedLine { LoomTypesetter.line(storage) }
+
+    public func foreground(at index: Int) -> LoomColor? {
+        index >= 0 && index < length ? LoomTypesetter.color(storage.attribute(LoomTextInk.key, at: index, effectiveRange: nil)) : nil
+    }
+
+    public func replacingForeground(_ color: LoomColor) -> Self {
+        let result = NSMutableAttributedString(attributedString: storage)
+        result.recolor(LoomTextInk.value(color), NSRange(location: 0, length: result.length))
+        return Self(storage: result)
+    }
+}
+
+extension LoomCoreTextBackend.Label {
+    public struct Span {
+        public var text: String
+        public var font: LoomFont?
+        public var color: LoomColor?
+        public var background: LoomColor?
+        public var underline = false
+        public var strikethrough = false
+        public var baseline: Double?
+        public var link: String?
+        public var linkValue: Any?
+        public var attachment: LoomLabelAttachment?
+        public var spacer: Spacer?
+        public var alignment: LoomLabelAlignment?
+        public var underlineStyle: Int?
+        public var strikeStyle: Int?
+        public var inkFromContext = false
+        public var identity: Int?
+        public var kern: CGFloat?
+
+        public init(_ text: String, font: LoomFont?, color: LoomColor? = nil, underline: Bool = false) {
+            self.color = color
+            self.underline = underline
+            self.text = text
+            self.font = font
+        }
+
+        fileprivate func fields(_ ink: Any?) -> [NSAttributedString.Key: Any] {
+            var fields = inkFromContext ? LoomTextInk.fromContext : [:]
+            if !inkFromContext, let ink = color.map(LoomTextInk.value) ?? ink { fields[LoomTextInk.key] = ink }
+            if let font { fields[.font] = font }
+            if let identity { fields[.init("LoomSpanIdentity")] = identity }
+            if let alignment { fields[LoomCoreTextBackend.alignmentKey] = alignment.paragraphValue(nil) }
+            if let style = underline ? LoomTextInk.singleLine : underlineStyle { fields[.underlineStyle] = style }
+            if let style = strikethrough ? LoomTextInk.singleLine : strikeStyle { fields[.strikethroughStyle] = style }
+            if let background { fields[.backgroundColor] = LoomTextInk.value(background) }
+            if let baseline { fields[.baselineOffset] = baseline }
+            if let target = linkValue ?? link { fields[.link] = LoomAttributeValue.stored(target) }
+            if let attachment { fields[.attachment] = attachment }
+            if let spacer { fields[LoomTypesetter.spacerKey] = LoomTypesetter.field(spacer) }
+            if let kern { fields[.kern] = Double(kern) }
+            return fields
+        }
+    }
+}
+
+extension NSMutableAttributedString {
+    func recolor(_ ink: Any, _ range: NSRange) {
+        removeAttribute(LoomCoreTextBackend.colorKey, range: range)
+        addAttribute(LoomTextInk.key, value: ink, range: range)
+    }
+}
 
 extension LoomCoreTextBackend {
     static func markdown(_ md: LoomMarkdown, key k: TextKey, style: Style, theme: LoomTheme, inks: inout [TextInk]) -> Label {
