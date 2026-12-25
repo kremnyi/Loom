@@ -1,0 +1,55 @@
+// swift-tools-version:5.9
+
+import Foundation
+import PackageDescription
+
+#if os(macOS)
+let portableOnly = ProcessInfo.processInfo.environment["LOOM_PORTABLE"] == "1"
+#else
+let portableOnly = true
+#endif
+let linkage: Product.Library.LibraryType? = portableOnly ? nil : .dynamic
+
+let package = Package(
+    name: "PlatformServices",
+    platforms: [.macOS(.v10_13)],
+    products: [
+        .library(name: "PlatformServices", type: linkage, targets: ["PlatformServices"]),
+        .library(name: "PlatformLinux", targets: ["PlatformLinux"]),
+        .library(name: "PlatformWindows", targets: ["PlatformWindows"]),
+        .library(name: "IsolatedServiceFixtures", targets: ["IsolatedServiceFixtures"]),
+        .library(name: "SecurityKeyFixtures", targets: ["SecurityKeyFixtures"]),
+    ],
+    dependencies: [
+        .package(name: "BoundedInflate", path: "../BoundedInflate"),
+    ],
+    targets: [
+        .target(name: "PlatformServices", linkerSettings: [.linkedLibrary("_FoundationICU", .when(platforms: [.linux, .windows]))]),
+        .target(name: "PlatformLinux", dependencies: ["PlatformServices", .product(name: "ContentDigest", package: "BoundedInflate")]),
+        .target(name: "CWinHTTP", linkerSettings: [.linkedLibrary("winhttp", .when(platforms: [.windows]))]),
+        .target(name: "PlatformWindowsAudioNative", linkerSettings: ["winmm", "ole32"].map { .linkedLibrary($0, .when(platforms: [.windows])) }),
+        .target(name: "PlatformWindowsBlockCipherNative", linkerSettings: [.linkedLibrary("bcrypt", .when(platforms: [.windows]))]),
+        .target(name: "PlatformWindowsCodeSigningNative", linkerSettings: ["bcrypt", "crypt32", "version", "wintrust"].map { .linkedLibrary($0, .when(platforms: [.windows])) }),
+        .target(name: "PlatformWindowsTextNative", linkerSettings: ["ole32", "runtimeobject"].map { .linkedLibrary($0, .when(platforms: [.windows])) }),
+        .target(name: "PlatformWindows", dependencies: [
+            "PlatformServices",
+            .target(name: "CWinHTTP", condition: .when(platforms: [.windows])),
+            .target(name: "PlatformWindowsAudioNative", condition: .when(platforms: [.windows])),
+            .target(name: "PlatformWindowsBlockCipherNative", condition: .when(platforms: [.windows])),
+            .target(name: "PlatformWindowsCodeSigningNative", condition: .when(platforms: [.windows])),
+            .target(name: "PlatformWindowsTextNative", condition: .when(platforms: [.windows])),
+        ]),
+        .target(name: "IsolatedServiceFixtures", path: "Tests/IsolatedServiceFixtures"),
+        .target(name: "FontFixtures", path: "Tests/FontFixtures"),
+        .target(name: "SecurityKeyFixtures", dependencies: ["PlatformLinux", "PlatformServices", .product(name: "ContentDigest", package: "BoundedInflate")], path: "Tests/SecurityKeyFixtures"),
+        .testTarget(name: "PlatformServicesTests", dependencies: ["FontFixtures", "IsolatedServiceFixtures", "PlatformServices"]),
+        .testTarget(name: "PlatformLinuxTests", dependencies: ["FontFixtures", "PlatformLinux", "PlatformServices", "SecurityKeyFixtures", .product(name: "ContentDigest", package: "BoundedInflate")], exclude: ["Fixtures"]),
+        .testTarget(name: "PlatformWindowsTests", dependencies: ["FontFixtures", "PlatformServices", "PlatformWindows"]),
+    ]
+)
+
+#if os(Windows)
+package.dependencies = []
+package.products.removeAll { ["PlatformLinux", "SecurityKeyFixtures"].contains($0.name) }
+package.targets.removeAll { $0.name.hasPrefix("PlatformLinux") || $0.name == "SecurityKeyFixtures" }
+#endif

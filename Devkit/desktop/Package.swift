@@ -72,7 +72,7 @@ if !capture.isEmpty {
     ]
 }
 
-let services = Context.environment["LOOM_PLATFORM_SERVICES"] ?? Context.packageDirectory + "/../../../PlatformServices"
+let services = Context.environment["LOOM_PLATFORM_SERVICES"] ?? Context.packageDirectory + "/../proof/PlatformServices"
 if let rust = Context.environment["LOOM_ANDROID"] {
     package.products = [.library(name: "LoomAndroid", type: .dynamic, targets: ["LoomAndroid"])]
     package.targets = [

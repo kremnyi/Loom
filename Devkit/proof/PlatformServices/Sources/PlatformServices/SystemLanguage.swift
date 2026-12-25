@@ -1,0 +1,114 @@
+import Foundation
+#if os(Windows)
+import WinSDK
+#endif
+
+public struct SystemLanguage: Equatable {
+    public static let current: SystemLanguage = {
+        #if os(Windows)
+        SystemLanguage(preferred: preferredNames(), formats: formatsName(), hours: hoursName())
+        #elseif os(Linux)
+        SystemLanguage(environment: ProcessInfo.processInfo.environment)
+        #else
+        SystemLanguage(preferred: Locale.preferredLanguages, formats: Locale.current.identifier)
+        #endif
+    }()
+
+    public static var formats: Locale {
+        #if os(Windows) || os(Linux)
+        current.locale
+        #else
+        Locale.current
+        #endif
+    }
+
+    public static var preferredLanguages: [String] {
+        #if os(Windows) || os(Linux)
+        current.languages
+        #else
+        Locale.preferredLanguages
+        #endif
+    }
+
+    public let languages: [String]
+    public let identifier: String
+    public let formatsIdentifier: String
+    public let locale: Locale
+
+    public var code: String { String(identifier.prefix { $0 != "-" }) }
+
+    public init(preferred names: [String], formats: String = "", hours: String = "") {
+        let tags = names.compactMap(Self.tag), language = tags.first
+        languages = tags.isEmpty ? ["en"] : tags.enumerated().filter { tags.firstIndex(of: $1) == $0 }.map(\.element)
+        identifier = language ?? "en"
+        formatsIdentifier = Self.tag(formats).flatMap(Self.region).map { Self.language(language ?? "en", in: $0) } ?? identifier
+        locale = Locale(identifier: hours.isEmpty ? formatsIdentifier : formatsIdentifier + "@hours=" + hours)
+    }
+
+    public init(environment: [String: String]) {
+        func value(_ category: String) -> String { ["LC_ALL", category, "LANG"].lazy.compactMap { environment[$0] }.first { !$0.isEmpty } ?? "" }
+        let messages = value("LC_MESSAGES")
+        let wanted = Self.tag(messages) == nil ? [] : (environment["LANGUAGE"] ?? "").split(separator: ":").map(String.init)
+        self.init(preferred: wanted + [messages], formats: value("LC_TIME"))
+    }
+
+    public static func compare(_ first: String, _ second: String) -> ComparisonResult {
+        #if os(Windows) || os(Linux)
+        current.compare(first, second)
+        #else
+        first.localizedStandardCompare(second)
+        #endif
+    }
+
+    public func compare(_ first: String, _ second: String) -> ComparisonResult {
+        first.compare(second, options: [.caseInsensitive, .numeric, .widthInsensitive, .forcedOrdering], range: nil, locale: locale)
+    }
+
+    private static func tag(_ name: String) -> String? {
+        let parts = name.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)
+        let fields = (parts.first ?? "").prefix { $0 != "." }.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "_" || $0 == "-" }).map(String.init)
+        guard let language = fields.first?.lowercased(), 2 ... 3 ~= language.count,
+              fields.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }) else { return nil }
+        let script = parts.count > 1 ? ["latin": "Latn", "cyrillic": "Cyrl"][parts[1].lowercased()] : nil
+        return ([language, script].compactMap { $0 } + fields.dropFirst()).joined(separator: "-")
+    }
+
+    private static func region(_ tag: String) -> String? {
+        tag.split(separator: "-").dropFirst().first { $0.count == 2 && $0.allSatisfy(\.isLetter) || $0.count == 3 && $0.allSatisfy(\.isNumber) }?.uppercased()
+    }
+
+    private static func language(_ tag: String, in region: String) -> String {
+        guard region != self.region(tag) else { return tag }
+        let fields = tag.split(separator: "-").map(String.init), moved = fields[0] + "-" + region
+        let named = fields.dropFirst().first { $0.count == 4 && $0.allSatisfy(\.isLetter) }
+        guard let script = named ?? script(tag), named != nil || script != self.script(moved) else { return moved }
+        return [fields[0], script, region].joined(separator: "-")
+    }
+
+    private static func script(_ tag: String) -> String? {
+        guard #available(macOS 13, *) else { return nil }
+        return Locale.Language(identifier: tag).script?.identifier
+    }
+
+    #if os(Windows)
+    private static func preferredNames() -> [String] {
+        var count: ULONG = 0, length: ULONG = 0
+        guard GetUserPreferredUILanguages(DWORD(MUI_LANGUAGE_NAME), &count, nil, &length), length > 0 else { return [] }
+        var text = [WCHAR](repeating: 0, count: Int(length))
+        guard GetUserPreferredUILanguages(DWORD(MUI_LANGUAGE_NAME), &count, &text, &length) else { return [] }
+        return text.split(separator: 0).map { String(decoding: $0, as: UTF16.self) }
+    }
+
+    private static func formatsName() -> String {
+        var text = [WCHAR](repeating: 0, count: Int(LOCALE_NAME_MAX_LENGTH))
+        guard GetUserDefaultLocaleName(&text, LOCALE_NAME_MAX_LENGTH) > 0 else { return "" }
+        return String(decoding: text.prefix { $0 != 0 }, as: UTF16.self)
+    }
+
+    private static func hoursName() -> String {
+        var text = [WCHAR](repeating: 0, count: 80)
+        guard GetLocaleInfoEx(nil, LCTYPE(LOCALE_SSHORTTIME), &text, 80) > 1 else { return "" }
+        return text.contains(WCHAR(UInt8(ascii: "H"))) ? "h23" : "h12"
+    }
+    #endif
+}

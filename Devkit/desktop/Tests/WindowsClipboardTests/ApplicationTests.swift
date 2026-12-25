@@ -208,7 +208,6 @@ final class ApplicationTests: XCTestCase {
 
     #if os(Windows)
     func testAWindowOpensWithTheChosenIconAndGivesItBack() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["LOOM_ICON_SMOKE"] == "1")
         let saved = Platform.current, title = "Loom icon test"
         defer { Platform.install(saved) }
         WindowsPlatform.install()

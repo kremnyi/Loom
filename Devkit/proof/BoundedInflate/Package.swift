@@ -1,0 +1,57 @@
+// swift-tools-version:5.5
+import Foundation
+import PackageDescription
+
+#if os(macOS)
+let portableOnly = ProcessInfo.processInfo.environment["LOOM_PORTABLE"] == "1"
+#else
+let portableOnly = true
+#endif
+
+let memorySettings: [SwiftSetting] = portableOnly ? [] : [.define("BOUNDED_MEMORY_NATIVE", .when(platforms: [.macOS]))]
+
+let package = Package(
+    name: "BoundedInflate",
+    platforms: [.macOS(.v10_13)],
+    products: [
+        .library(name: "BoundedInflate", targets: ["BoundedInflate"]),
+        .library(name: "BoundedInflateNative", targets: ["BoundedInflateNative"]),
+        .library(name: "BoundedMemory", targets: ["BoundedMemory"]),
+        .library(name: "ContentDigest", targets: ["ContentDigest"]),
+        .library(name: "UpdateDelta", targets: ["UpdateDelta"]),
+        .library(name: "WalletBackupEnvelopes", targets: ["WalletBackupEnvelopes"]),
+        .library(name: "ZipArchive", targets: ["ZipArchive"]),
+    ],
+    targets: [
+        .target(name: "BoundedInflate"),
+        .target(name: "BoundedInflateNative", dependencies: [
+            .target(name: "Zlib", condition: .when(platforms: [.linux])),
+            .target(name: "BoundedInflate", condition: .when(platforms: [.windows])),
+        ]),
+        .target(name: "BoundedMemoryNative", linkerSettings: [.linkedFramework("Foundation"), .linkedFramework("CoreGraphics"), .linkedFramework("CoreVideo"), .linkedFramework("IOSurface")]),
+        .target(name: "BoundedMemory", dependencies: [.target(name: "BoundedMemoryNative", condition: .when(platforms: [.macOS]))], swiftSettings: memorySettings),
+        .target(name: "ContentDigest"),
+        .target(name: "UpdateDelta", dependencies: ["BoundedInflate"]),
+        .target(name: "WalletBackupEnvelopes", dependencies: ["ContentDigest"]),
+        .target(name: "ZipArchive", dependencies: ["ZipDeflate"]),
+        .target(name: "ZipDeflate", linkerSettings: [.linkedLibrary("z")]),
+        .testTarget(name: "BoundedInflateTests", dependencies: ["BoundedInflate", "BoundedInflateNative", .target(name: "Zlib", condition: .when(platforms: [.linux]))]),
+        .testTarget(name: "BoundedMemoryTests", dependencies: ["BoundedMemory"], swiftSettings: memorySettings),
+        .testTarget(name: "ContentDigestTests", dependencies: ["ContentDigest"]),
+        .testTarget(name: "UpdateDeltaTests", dependencies: ["UpdateDelta", "ContentDigest"]),
+        .testTarget(name: "WalletBackupEnvelopesTests", dependencies: ["ContentDigest", "WalletBackupEnvelopes"]),
+        .testTarget(name: "ZipArchiveTests", dependencies: ["ZipArchive", .target(name: "BoundedInflate")]),
+        .target(name: "Zlib", path: "Sources/zlib", publicHeadersPath: "include", linkerSettings: [.linkedLibrary("z", .when(platforms: [.linux]))]),
+    ]
+)
+
+if portableOnly {
+    package.targets.removeAll { $0.name == "BoundedMemoryNative" }
+    package.targets.first { $0.name == "BoundedMemory" }?.dependencies = []
+}
+
+#if os(Windows)
+package.dependencies = [.package(name: "PlatformServices", path: "../PlatformServices")]
+package.targets.removeAll { $0.name == "ZipDeflate" }
+package.targets.first { $0.name == "ZipArchive" }?.dependencies = [.product(name: "PlatformServices", package: "PlatformServices")]
+#endif
