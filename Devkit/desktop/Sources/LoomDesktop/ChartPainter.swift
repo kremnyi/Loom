@@ -25,10 +25,6 @@ extension Painter {
         c.text(block, x: Double(x), y: Double(y), width: Double(block.size.width), align: .start)
     }
 
-    private func put(_ block: TextBlock, _ c: Canvas, centered bounds: CGRect) {
-        put(block, c, x: bounds.midX - block.size.width / 2, y: bounds.midY - block.size.height / 2)
-    }
-
     private func put(_ block: TextBlock, _ c: Canvas, in frame: CGRect) {
         put(block, c, x: frame.minX + block.label.textX, y: frame.minY + 0.5)
     }
@@ -142,7 +138,7 @@ extension Painter {
         }
         for tick in plot.xTicks {
             let text = label(tick.label, 11, "regular", gray), layout = ChartAxisLabelLayout(textSize: text.size, hasIcon: false)
-            let frame = ChartAxisLayout.xTickLabelFrame(value: tick.x, plotXMin: plane.data.xMin - ChartPlane.leading(plane.data, plane.type), xMax: plane.data.xMax,
+            let frame = ChartAxisLayout.xTickLabelFrame(value: tick.x, plotXMin: plane.data.xMin - plane.data.leadingInterval(for: plane.type), xMax: plane.data.xMax,
                                                         visibleRange: plane.range, plotRect: area, labelSize: layout.size)
             put(text, c, x: frame.minX + layout.textX, y: frame.minY + 0.5)
         }
@@ -255,10 +251,10 @@ extension Painter {
                 inner.t = Affine.translation(Double(area.minX), Double(area.minY)).then(c.t)
                 for shape in miniature.shapes { self.paint(shape, miniature.plane, preview.outlines, inner) }
             }
-            let shade = self.palette.ink(nil, "track").opaque(glass ? Double(ChartPreviewChrome.glassTintAlpha) : 0.4)
+            let shade = self.palette.ink(nil, "track").opaque(Double(ChartPreviewChrome.tintAlpha(isGlass: glass)))
             for frame in [chrome.leftTintFrame, chrome.rightTintFrame] { c.fill(frame.offsetBy(dx: area.minX, dy: area.minY), radii, shade) }
         }
-        c.fill(chrome.frameRect, radii, nil, border: 1.5, borderInk: tint(\.previewFrame))
+        c.fill(chrome.frameRect, radii, nil, border: Double(ChartPreviewChrome.frameWidth), borderInk: tint(\.previewFrame))
         let handles = ChartPreviewChrome.handleAppearance(isGlass: glass, isDark: palette.isDark), round = Double(handles.cornerRadius), rim = handles.usesLightBorder ? 1.0 : 0
         for handle in [chrome.leftHandleFrame, chrome.rightHandleFrame] {
             let rect = handle.insetBy(dx: ChartPreviewLayout.handlePadding, dy: ChartPreviewLayout.handlePadding).offsetBy(dx: chrome.frameRect.minX, dy: chrome.frameRect.minY)
@@ -274,18 +270,14 @@ extension Painter {
         }
         for (i, chip) in chips.enumerated() {
             let ink = ink(state.series[i], i), frame = chip.frame.offsetBy(dx: legend.shift(i, at: time), dy: 0)
-            func shade(_ role: ChartLegendChip.Ink) -> Ink {
-                switch role {
-                case let .white(alpha): return Ink(1, 1, 1, alpha)
-                case let .series(alpha): return ink.faded(alpha)
-                }
-            }
+            func shade(_ role: ChartLegendChip.Ink) -> Ink { role.color(series: ink, white: { Ink(1, 1, 1, $0) }, faded: { $0.opaque($1) }) }
             c.fill(frame, Radii(Double(chip.cornerRadius)), chip.isFilled ? ink : nil, border: Double(chip.borderWidth), borderInk: shade(chip.border))
             if let sheen = chip.sheen {
                 let gradient = Gradient(stops: ChartLegendChip.Sheen.stops.map { ($0.at, Ink(1, 1, 1, $0.alpha)) }, angle: 180)
                 c.fill(sheen.frame.offsetBy(dx: frame.minX, dy: frame.minY), Radii(Double(sheen.cornerRadius)), nil, gradient: gradient)
             }
-            put(type.line(chip.title, Typesetter.chip, shade(chip.text)), c, centered: frame)
+            let text = type.line(chip.title, Typesetter.chip, shade(chip.text))
+            put(text, c, in: chip.labelFrame(size: text.label.size).offsetBy(dx: frame.minX, dy: frame.minY))
         }
         if legend.isShaking { again(1.0 / 60) }
     }

@@ -8,13 +8,7 @@ enum ChartTextCache {
     }
     private static let widths = ChartTextMemo<ChartTextWidthKey, CGFloat>(countLimit: 1024)
 
-    static func font(size: CGFloat, weight: LoomFontWeight, rounded: Bool = false) -> LoomFont {
-        let base = LoomFont.systemFont(ofSize: size, weight: weight)
-        if LoomChartTextCacheRuntimePlan.shouldRoundFont(rounded: rounded), let f = base.loomRounded(size: size) {
-            return f
-        }
-        return base
-    }
+    static func font(size: CGFloat, weight: LoomFontWeight) -> LoomFont { .systemFont(ofSize: size, weight: weight) }
 
     private static func textKey(_ text: String, size: CGFloat, weight: LoomFontWeight) -> ChartTextWidthKey {
         let code: ChartFontWeightCode
@@ -43,7 +37,7 @@ enum ChartTextCache {
         currencyIcon: String = "",
         maxWidth: CGFloat = .infinity
     ) -> (image: CGImage, size: CGSize)? {
-        guard LoomChartTextCacheRuntimePlan.shouldRenderLabel(text) else { return nil }
+        guard !text.isEmpty else { return nil }
         let key = ChartLabelKey(text: textKey(text, size: size, weight: weight), color: color, scale: scale, currencyIcon: currencyIcon, space: space, maxWidth: maxWidth)
         return labels.value(for: key) {
             let face = font(size: size, weight: weight)

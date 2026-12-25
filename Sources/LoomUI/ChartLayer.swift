@@ -94,7 +94,7 @@ final class ChartLayer: LoomLayer {
 
     private var targetRange: ClosedRange<Double> { state.targetRange }
     private var pieHover: ChartMotion.PieHover? { state.pieHover }
-    private var leadingInterval: Double { LoomChartLayerPlan.leadingInterval(usesTrailingBuckets: effectiveType.usesTrailingBuckets, stepInterval: data.stepInterval) }
+    private var leadingInterval: Double { data.leadingInterval(for: effectiveType) }
     private var plotXMin: Double { data.xMin - leadingInterval }
 
     func reset() {
