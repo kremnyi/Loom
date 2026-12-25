@@ -12,27 +12,19 @@ public struct MetalGlassLook: Equatable {
 
     public init() {}
 
-    public init(_ backdrop: Value, cornerRadius: CGFloat, dark: Bool, keyWindow: Bool, interacting: Bool, tint color: (Value, Double?) -> [Double]?) {
-        self.dark = dark
-        self.keyWindow = keyWindow
-        self.interacting = interacting
-        if cornerRadius > 0 { radius = cornerRadius }
-        guard case let .record(fields) = backdrop else { return }
-        clear = fields["style"]?.text == "clear"
-        if let named = fields["tint"], named != .null { tint = color(named, fields["tintAlpha"]?.asDouble) }
-        if let own = fields["radius"]?.asDouble ?? fields["cornerRadius"]?.asDouble { radius = CGFloat(own) }
-        clip = fields["clip"]?.isTruthy ?? false
-        contentLensing = fields["contentLensing"]?.isTruthy ?? false
+    public init(_ spec: LoomGlassSpecPolicy, keyWindow: Bool, interacting: Bool, tint: [Double]?) {
+        (dark, clear, radius, clip, contentLensing) = (spec.dark, spec.clear, spec.radius, spec.clip, spec.contentLensing)
+        (self.keyWindow, self.interacting, self.tint) = (keyWindow, interacting, tint)
     }
 
-    public static func isDark(_ backdrop: Value, darkTheme: Bool, backgroundLightness: () -> Double) -> Bool {
-        guard case let .record(fields) = backdrop else { return darkTheme }
-        switch fields["appearance"]?.text {
-        case "dark": return true
-        case "light": return false
-        case "chrome": return backgroundLightness() < 0.5
-        default: return darkTheme
-        }
+    public static func isGlass(_ backdrop: Value) -> Bool {
+        guard case let .record(fields) = backdrop, fields["material"]?.text == "glass" else { return false }
+        return fields["look"]?.text != "baked" && fields["forceBlur"]?.isTruthy != true
+    }
+
+    public static func isBaked(_ backdrop: Value) -> Bool {
+        guard case let .record(fields) = backdrop, fields["material"]?.text == "glass" else { return false }
+        return fields["look"]?.text == "baked"
     }
 
     public func recipe(smoothness: Double) -> MetalGlassRecipe {
