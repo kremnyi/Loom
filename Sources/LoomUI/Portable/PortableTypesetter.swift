@@ -1,51 +1,11 @@
-#if LOOM_PORTABLE
 import Foundation
 import LoomCore
-
 #if canImport(CoreText)
-extension LoomCoreTextBackend {
-    static func shaped(_ input: NSAttributedString) -> NSAttributedString {
-        let result = NSMutableAttributedString(attributedString: input)
-        input.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: input.length)) { value, range, _ in
-            guard let color = LoomColor.attribute(value) else { return }
-            result.removeAttribute(.foregroundColor, range: range)
-            result.addAttribute(colorKey, value: color, range: range)
-        }
-        return result
-    }
+import CoreText
+#endif
 
-    static func stacked(_ text: NSAttributedString, width: CGFloat, lineLimit: Int?, alignment: LoomTextAlignment, truncation: LoomLineTruncation, mode: LoomTextLineMode, wrapsBeforeTruncating: Bool = false) -> Shaped? {
-        let bounded = min(width, 1_000_000)
-        guard let shaped = LoomTypesetter.lines(text, maxWidth: bounded, lineLimit: lineLimit, truncation: truncation, mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating, token: { site in
-            let index: Int
-            switch site {
-            case let .attributes(at): index = at
-            case let .lastLine(start, breaker): index = min(text.length - 1, breaker.clusterEnd(at: start, width: bounded))
-            }
-            let fields = text.attributes(at: index, effectiveRange: nil).merging([truncationTokenKey: true]) { $1 }
-            return LoomTypesetter.line(NSAttributedString(string: "…", attributes: fields))
-        }) else { return nil }
-        let advance = shaped.lineHeight + shaped.spacing
-        let origins = shaped.lines.enumerated().map { index, line in
-            let flush = alignment.flush(startsRightToLeft: line.startsRightToLeft, containsRightToLeft: line.containsRightToLeft,
-                                        mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating, index: index, lineLimit: lineLimit)
-            return CGPoint(x: line.pen(flush: flush, width: shaped.width), y: CGFloat(index) * advance + shaped.lineHeight - shaped.spacing * 2)
-        }
-        return Shaped(lines: shaped.lines, origins: origins, size: CGSize(width: shaped.width, height: CGFloat(shaped.lines.count) * advance),
-                      lineHeight: shaped.lineHeight, truncated: shaped.truncated)
-    }
-}
-#else
-extension LoomCoreTextBackend {
-    static func shaped(_ input: NSAttributedString) -> NSAttributedString { NSAttributedString(attributedString: input) }
-
-    static func stacked(_ text: NSAttributedString, width: CGFloat, lineLimit: Int?, alignment: LoomTextAlignment, truncation: LoomLineTruncation, mode: LoomTextLineMode, wrapsBeforeTruncating: Bool = false) -> Shaped? {
-        LoomStackedLines(LoomTypesetter.clusters(text), maxWidth: width, alignment: alignment, lineLimit: lineLimit, truncation: truncation, mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating).map {
-            Shaped(lines: $0.lines, origins: $0.origins, size: $0.size, lineHeight: $0.lineHeight, truncated: $0.truncated)
-        }
-    }
-}
-
+#if LOOM_PORTABLE
+#if !canImport(CoreText)
 extension LoomTypesetter {
     static func line(_ text: NSAttributedString) -> LoomShapedLine { clusters(text).breaker().rest(at: 0) }
 
@@ -135,17 +95,9 @@ extension NSMutableAttributedString {
 }
 
 extension LoomCoreTextBackend.Label {
-    func paragraphStart(at index: Int) -> Int { (string as NSString).paragraphRange(for: NSRange(location: index, length: 0)).location }
-
-    func startsWithLetter(at index: Int) -> Bool {
-        let text = string as NSString
-        return index < text.length && text.substring(with: text.rangeOfComposedCharacterSequence(at: index)).first?.isLetter == true
-    }
-
+    var characters: NSString { string as NSString }
     var containsNewline: Bool { string.rangeOfCharacter(from: .newlines) != nil }
-    var isSingleParagraph: Bool { string.rangeOfCharacter(from: Self.paragraphChanges) == nil }
-    var keepsDirection: Bool { string.rangeOfCharacter(from: Self.directionChanges) == nil }
-    var breaker: LoomTypesetter.Breaker { LoomTypesetter.breaker(storage) }
+    func contains(_ set: CharacterSet) -> Bool { string.rangeOfCharacter(from: set) != nil }
 
     func tailBreaker(at start: Int, paragraphStart: (Int) -> Int) -> LoomTypesetter.Breaker? { nil }
 
@@ -162,13 +114,6 @@ extension LoomCoreTextBackend.Label {
         }
     }
 
-    func hidingGlyphs(in ranges: [NSRange]) -> Self {
-        guard !ranges.isEmpty else { return self }
-        let text = NSMutableAttributedString(attributedString: storage)
-        for range in ranges { text.addAttribute(LoomCoreTextBackend.colorKey, value: LoomColor.clear, range: range) }
-        return Self(storage: text)
-    }
-
     var decorationFlags: (strikethrough: Bool, underline: Bool) {
         func marks(_ key: NSAttributedString.Key) -> Bool {
             var range = NSRange()
@@ -178,37 +123,6 @@ extension LoomCoreTextBackend.Label {
             return false
         }
         return (marks(.strikethroughStyle), marks(.underlineStyle))
-    }
-}
-
-extension LoomCoreTextBackend.Label: LoomParagraphText {
-    public func lineBreaker(offset: Double) -> LoomLineBreaking { LoomTypesetter.breaker(storage, offset: offset) }
-
-    public func foregroundColor(at location: Int, effectiveRange: inout NSRange) -> LoomColor? {
-        LoomColor.attribute(storage.attribute(LoomCoreTextBackend.colorKey, at: location, effectiveRange: &effectiveRange))
-    }
-
-    public func forEachDecorationRun(in range: NSRange, _ body: (NSRange, LoomDecorationRun) -> Void) {
-        storage.enumerateAttributes(in: range, options: []) { fields, range, _ in
-            body(range, LoomDecorationRun(font: LoomFont.attribute(fields[.font]), color: LoomCoreTextBackend.foregroundColor(fields),
-                                          strikethrough: fields[.strikethroughStyle] != nil, underline: fields[.underlineStyle] != nil))
-        }
-    }
-}
-
-extension LoomCoreTextBackend.Label {
-    public func fitting(width: CGFloat) -> (label: Self, truncated: Bool) {
-        guard length > 0, width > 0 else { return (self, length > 0) }
-        guard line.metrics.width > width else { return (self, false) }
-        let tail = NSAttributedString(string: "\u{2026}", attributes: storage.attributes(at: length - 1, effectiveRange: nil))
-        let remaining = width - LoomTypesetter.line(tail).metrics.width
-        guard remaining > 0 else { return (Self(storage: tail), true) }
-        let last = min(breaker.clusterEnd(at: 0, width: remaining), length - 1)
-        let count = NSMaxRange((string as NSString).rangeOfComposedCharacterSequence(at: last))
-        let result = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: NSRange(location: 0, length: count)))
-        guard LoomTypesetter.line(result).metrics.width <= remaining else { return (Self(storage: tail), true) }
-        result.append(tail)
-        return (Self(storage: result), true)
     }
 }
 
@@ -228,3 +142,63 @@ extension LoomTypesetter {
     #endif
 }
 #endif
+
+extension LoomCoreTextBackend.Label: LoomParagraphText {
+    public func lineBreaker(offset: Double) -> LoomLineBreaking { LoomTypesetter.breaker(storage, offset: offset) }
+
+    public func foregroundColor(at location: Int, effectiveRange: inout NSRange) -> LoomColor? {
+        LoomTypesetter.color(storage.attribute(LoomTextInk.key, at: location, effectiveRange: &effectiveRange))
+    }
+
+    public func forEachDecorationRun(in range: NSRange, _ body: (NSRange, LoomDecorationRun) -> Void) {
+        storage.enumerateAttributes(in: range, options: []) { fields, range, _ in
+            body(range, LoomDecorationRun(font: LoomFont.attribute(fields[.font]), color: LoomTypesetter.color(fields[LoomTextInk.key]),
+                                          strikethrough: fields[.strikethroughStyle] != nil, underline: fields[.underlineStyle] != nil))
+        }
+    }
+}
+
+extension LoomCoreTextBackend.Label {
+    func paragraphStart(at index: Int) -> Int { characters.paragraphRange(for: NSRange(location: index, length: 0)).location }
+
+    func startsWithLetter(at index: Int) -> Bool {
+        guard index < length else { return false }
+        let text = characters
+        let first = text.character(at: index)
+        if first < 0x80 { return (65...90).contains(first) || (97...122).contains(first) }
+        return text.substring(with: text.rangeOfComposedCharacterSequence(at: index)).first?.isLetter == true
+    }
+
+    var isSingleParagraph: Bool { !contains(Self.paragraphChanges) }
+    var keepsDirection: Bool { !contains(Self.directionChanges) }
+
+    var breaker: LoomTypesetter.Breaker { LoomTypesetter.breaker(storage) }
+
+    func hidingGlyphs(in ranges: [NSRange]) -> Self {
+        guard !ranges.isEmpty else { return self }
+        let text = NSMutableAttributedString(attributedString: storage)
+        for range in ranges { text.recolor(LoomTextInk.value(.clear), range) }
+        return Self(storage: text)
+    }
+
+    public func fitting(width: CGFloat) -> (label: Self, truncated: Bool) {
+        guard length > 0, width > 0 else { return (self, length > 0) }
+        guard line.metrics.width > width else { return (self, false) }
+        let tail = NSAttributedString(string: "\u{2026}", attributes: storage.attributes(at: length - 1, effectiveRange: nil))
+        let remaining = width - LoomTypesetter.line(tail).metrics.width
+        guard remaining > 0 else { return (Self(storage: tail), true) }
+        #if canImport(CoreText)
+        let count = min(CTTypesetterSuggestClusterBreak(CTTypesetterCreateWithAttributedString(storage), 0, remaining), length)
+        guard count > 0 else { return (Self(storage: tail), true) }
+        #else
+        let last = min(breaker.clusterEnd(at: 0, width: remaining), length - 1)
+        let count = NSMaxRange((string as NSString).rangeOfComposedCharacterSequence(at: last))
+        #endif
+        let result = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: NSRange(location: 0, length: count)))
+        #if !canImport(CoreText)
+        guard LoomTypesetter.line(result).metrics.width <= remaining else { return (Self(storage: tail), true) }
+        #endif
+        result.append(tail)
+        return (Self(storage: result), true)
+    }
+}

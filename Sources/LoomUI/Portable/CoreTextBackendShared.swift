@@ -123,7 +123,7 @@ extension LoomCoreTextBackend {
         ) -> LoomHostTextLayout? {
             LoomHostTextLayout(lines: lines, origins: origins, size: size, lineHeight: lineHeight, string: storage,
                                paletteIdentity: paletteIdentity, supported: lines.count == origins.count,
-                               fills: fills, vouchedKeys: LoomCoreTextBackend.hostLayoutVouchedKeys, spoilers: spoilers,
+                               fills: fills, vouchedKeys: [LoomTypesetter.spacerKey.rawValue], spoilers: spoilers,
                                spoilerColor: spoilerColor, emojis: emojis, lineFills: lineFills, onSpoilerReveal: onSpoilerReveal)
         }
 
@@ -159,7 +159,7 @@ extension LoomCoreTextBackend {
             self.truncation = truncation
             self.width = width
             self.alignment = alignment
-            let shaped = label.shapeLayout(lineLimit: lineLimit, truncation: truncation, width: width, alignment: alignment)
+            let shaped = label.stacked(width: width, lineLimit: lineLimit, alignment: alignment, truncation: truncation)
             lines = shaped?.lines ?? []
             origins = shaped?.origins ?? []
             size = shaped?.size ?? .zero

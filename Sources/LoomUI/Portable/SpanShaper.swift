@@ -4,12 +4,20 @@ import LoomGeometry
 
 enum LoomTextInk {
     static let singleLine = 1
+    private static let moves = key != .foregroundColor
 
-    #if !LOOM_PORTABLE
-    static func value(_ color: LoomColor) -> Any { LoomNativeTextInk.value(color) }
-    #else
-    static func value(_ color: LoomColor) -> Any { color }
-    #endif
+    static func forLayout(_ input: NSAttributedString) -> NSAttributedString { moves ? placed(input) : input }
+
+    static func placed(_ input: NSAttributedString) -> NSAttributedString {
+        guard moves else { return NSAttributedString(attributedString: input) }
+        let result = NSMutableAttributedString(attributedString: input)
+        input.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: input.length)) { value, range, _ in
+            guard let color = LoomTypesetter.color(value) else { return }
+            result.removeAttribute(.foregroundColor, range: range)
+            result.addAttribute(key, value: LoomTextInk.value(color), range: range)
+        }
+        return result
+    }
 }
 
 extension LoomCoreTextBackend {
