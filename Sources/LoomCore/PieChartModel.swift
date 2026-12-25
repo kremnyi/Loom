@@ -54,18 +54,14 @@ public struct PieChartModel<Color: Equatable, Badge: Equatable, Particle: Equata
         counting[item.id]?.value ?? item.count
     }
 
-    public func counts(from previous: Self, counting: [String: Count], animated: Bool) -> [String: Count] {
+    public func counts(from previous: Self, counting: [String: Count]) -> [String: Count] {
         var updated = counting
         let old = Dictionary(previous.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for item in items {
             if let prev = old[item.id] {
                 guard prev != item else { continue }
-                if let c = updated[item.id] {
-                    updated[item.id] = Count(value: c.value, time: 0)
-                } else if animated {
-                    updated[item.id] = Count(value: prev.count, time: 0)
-                }
-            } else if animated {
+                updated[item.id] = Count(value: updated[item.id]?.value ?? prev.count, time: 0)
+            } else {
                 updated[item.id] = Count(value: 0, time: 0)
             }
         }
@@ -92,16 +88,6 @@ public struct PieChartModel<Color: Equatable, Badge: Equatable, Particle: Equata
                 counting[key] = Count(value: value.value + current, time: time)
             }
         }
-    }
-
-    public func item(at point: CGPoint, size: CGSize, slice: (String) -> LoomPieChartSimulation.SliceRange?) -> Item? {
-        guard let id = click(at: point, size: size, slice: slice) else { return nil }
-        return items.first { $0.id == id }
-    }
-
-    public func click(at point: CGPoint, size: CGSize, slice: (String) -> LoomPieChartSimulation.SliceRange?) -> String? {
-        let slices = items.compactMap { slice($0.id) }
-        return LoomPieChartSimulation.hitSliceId(point: point, size: size, strokeWidth: Double(strokeWidth), slices: slices)
     }
 }
 
@@ -136,8 +122,8 @@ public struct PieChartCountUp {
 
     public mutating func cancel() { counts = [:] }
 
-    public mutating func begin<Color, Badge, Particle>(_ model: PieChartModel<Color, Badge, Particle>, from previous: PieChartModel<Color, Badge, Particle>, animated: Bool, at time: Double) {
-        counts = model.counts(from: previous, counting: counts, animated: animated)
+    public mutating func begin<Color, Badge, Particle>(_ model: PieChartModel<Color, Badge, Particle>, from previous: PieChartModel<Color, Badge, Particle>, at time: Double) {
+        counts = model.counts(from: previous, counting: counts)
         guard isRunning else { return }
         start = time
         steps = 1
@@ -243,11 +229,17 @@ public struct PieChartLayout {
         return (fontSize, CGPoint(x: center.x + cos(middle) * offset, y: center.y + sin(middle) * offset))
     }
 
-    public func tooltipOrigin(_ slice: LoomPieChartSimulation.SliceRange) -> CGPoint {
+    public func sector(at point: CGPoint, in sectors: [PieChartSector]) -> PieChartSector? {
+        let dx = size.width / 2 - point.x, dy = size.height / 2 - point.y, distance = hypot(dx, dy)
+        guard distance >= innerRadius, distance <= baseRadius else { return nil }
+        let angle = atan2(dy, dx) + .pi, next = angle + 2 * .pi
+        return sectors.first { angle >= $0.start && angle <= $0.end || next >= $0.start && next <= $0.end }
+    }
+
+    public func tooltipOrigin(_ sector: PieChartSector) -> CGPoint {
         let offset = offset(baseRadius)
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        let angle = CGFloat((slice.start + slice.end) / 2)
-        let vector = CGPoint(x: cos(angle), y: sin(angle))
+        let vector = CGPoint(x: cos(sector.middle), y: sin(sector.middle))
         return CGPoint(x: floor(vector.x * offset + center.x + vector.x * 5), y: floor(vector.y * offset + center.y + vector.y * 5))
     }
 }

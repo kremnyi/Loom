@@ -38,8 +38,8 @@ final class PieChartTests: XCTestCase {
     func testSectionsFollowTheVisibleItems() throws {
         let v = try view()
         let l = try layer(v)
-        XCTAssertEqual(l.model.items.map { $0.id }, ["1", "2", "3", "4"])
-        XCTAssertEqual(l.model.text, "1.2 GB")
+        XCTAssertEqual(l.state.model.items.map { $0.id }, ["1", "2", "3", "4"])
+        XCTAssertEqual(l.state.model.text, "1.2 GB")
         let chart = try XCTUnwrap(l.sublayers?.first)
         XCTAssertEqual(chart.sublayers?.count, 3)
         let section = try XCTUnwrap(chart.sublayers?.first as? PieChartLayer.Section)
@@ -58,12 +58,12 @@ final class PieChartTests: XCTestCase {
         let v = try view()
         let l = try layer(v)
         let blue = CGPoint(x: 150 - 70, y: 100)
-        XCTAssertEqual(l.item(at: blue)?.id, "1")
-        XCTAssertNil(l.item(at: CGPoint(x: 150, y: 100)))
-        XCTAssertNil(l.item(at: CGPoint(x: 1, y: 1)))
+        for outside in [CGPoint(x: 150, y: 100), CGPoint(x: 1, y: 1)] {
+            l.hover(outside)
+            XCTAssertNil(l.state.hovered)
+        }
         l.hover(blue)
-        XCTAssertEqual(l.hovered, "1")
-        XCTAssertTrue(l.isHoverAnimating)
+        XCTAssertEqual(l.state.hovered, "1")
         XCTAssertTrue(l.isTicking)
         let chart = try XCTUnwrap(l.sublayers?.first)
         let sections = try XCTUnwrap(chart.sublayers as? [PieChartLayer.Section])
@@ -76,11 +76,34 @@ final class PieChartTests: XCTestCase {
         XCTAssertEqual(sections[1].state.outline?.sector.radius ?? 0, 86, accuracy: 0.0001)
         XCTAssertFalse(l.isTicking)
         XCTAssertTrue((sections[1].shape.animationKeys() ?? []).isEmpty)
-        let rest = PieChartLayer.HoverState(selection: ["1": 1], radius: ["2": 1, "3": 1, "4": 1])
-        XCTAssertEqual(l.simulateHover(from: rest).count, 1)
         l.hover(nil)
-        XCTAssertNil(l.hovered)
-        XCTAssertEqual(l.simulateHover(from: rest).count, 32)
+        XCTAssertNil(l.state.hovered)
+        l.tick(at: now + 2)
+        XCTAssertEqual(sections[1].state.outline?.sector.radius, 91)
+        XCTAssertFalse(l.isTicking)
+    }
+
+    func testAPieOutOfSightLandsItsHoverAtOnceAndDrawsACountUpOnlyAtItsEnd() throws {
+        let v = try view()
+        let l = try layer(v)
+        let sections = try XCTUnwrap(l.sublayers?.first?.sublayers as? [PieChartLayer.Section])
+        l.frame.origin.x = 10_000
+        XCTAssertFalse(l.isOnScreen)
+        l.hover(CGPoint(x: 80, y: 100))
+        XCTAssertEqual(sections[1].state.outline?.sector.radius ?? 0, 86, accuracy: 0.0001)
+        XCTAssertFalse(l.isTicking)
+        PieChartLayer.reduceMotion = { false }
+        v.runtime.set("items", .list([.record(["id": .int(1), "count": .int(30), "color": .string("#3478F6")]), .record(["id": .int(2), "count": .int(30), "color": .string("#FF9500")])]))
+        v.updateNow()
+        l.frame.origin.x = 10_000
+        XCTAssertTrue(l.isTicking)
+        let now = l.convertTime(CACurrentMediaTime(), from: nil), shown = sections[0].state.outline
+        l.tick(at: now + 0.2)
+        XCTAssertEqual(sections[0].state.outline, shown)
+        XCTAssertNotEqual(l.state.sectors.first, shown?.sector)
+        l.tick(at: now + 10)
+        XCTAssertEqual(sections[0].state.outline?.sector, l.state.sectors.first)
+        XCTAssertFalse(l.isTicking)
     }
 
     func testLabelsShowExactWholePercentages() throws {
@@ -101,9 +124,10 @@ final class PieChartTests: XCTestCase {
         let chart = try XCTUnwrap(l.sublayers?.first)
         let sections = try XCTUnwrap(chart.sublayers as? [PieChartLayer.Section])
         XCTAssertEqual(sections.compactMap { $0.state.label?.text }, ["50%", "50%"])
-        XCTAssertEqual(l.item(at: CGPoint(x: 80, y: 100))?.id, "1")
+        l.hover(CGPoint(x: 80, y: 100))
+        XCTAssertEqual(l.state.hovered, "1")
         l.hover(CGPoint(x: 220, y: 100))
-        XCTAssertEqual(l.hovered, "2")
+        XCTAssertEqual(l.state.hovered, "2")
     }
 
     func testCountUpSurvivesHugeAndNegativeCounts() throws {
@@ -116,8 +140,9 @@ final class PieChartTests: XCTestCase {
         v.runtime.set("items", .list([.record(["id": .int(1), "count": .double(1e19), "color": .string("#3478F6")])]))
         v.updateNow()
         l.tick(at: l.convertTime(CACurrentMediaTime(), from: nil) + 10)
-        XCTAssertFalse(l.isCounting)
-        XCTAssertEqual(l.model.items.map { $0.count }, [9_200_000_000_000_000_000])
+        XCTAssertFalse(l.isTicking)
+        XCTAssertEqual(l.state.sectors.map(\.count), [9_200_000_000_000_000_000])
+        XCTAssertEqual(l.state.model.items.map { $0.count }, [9_200_000_000_000_000_000])
     }
 
     func testClickReportsTheItemUnderThePointer() throws {
@@ -140,49 +165,51 @@ final class PieChartTests: XCTestCase {
         PieChartLayer.reduceMotion = { false }
         let v = try view()
         let l = try layer(v)
-        XCTAssertTrue(l.isCounting)
-        XCTAssertEqual(l.counting.count, 4)
-        let first = l.counting["1"]?.value ?? 0
+        XCTAssertTrue(l.isTicking)
+        XCTAssertEqual(l.state.sectors.count, 4)
+        let first = l.state.sectors[0].count
         XCTAssertGreaterThan(first, 25)
         XCTAssertLessThan(first, 60)
         let now = l.convertTime(CACurrentMediaTime(), from: nil)
         l.tick(at: now + 10.0 / 60)
-        XCTAssertGreaterThan(l.counting["1"]?.value ?? 60, first)
+        XCTAssertGreaterThan(l.state.sectors[0].count, first)
         l.tick(at: now + 10)
-        XCTAssertFalse(l.isCounting)
+        XCTAssertEqual(l.state.sectors.map(\.count), [60, 30, 10])
         XCTAssertFalse(l.isTicking)
         v.runtime.set("items", .list([
             .record(["id": .int(1), "count": .int(10), "color": .string("#3478F6"), "badge": .list([.record(["text": .string("First")])])]),
             .record(["id": .int(2), "count": .int(30), "color": .string("#FF9500"), "badge": .list([.record(["text": .string("Second")])])])
         ]))
         v.updateNow()
-        XCTAssertEqual(l.counting["1"]?.value, 59)
-        XCTAssertNil(l.counting["2"])
+        XCTAssertEqual(l.state.sectors.map(\.count), [59, 30])
         let left = CGPoint(x: 80, y: 100)
         XCTAssertEqual(l.click(at: left), "1")
-        let start = try XCTUnwrap(l.tooltipOrigin("1"))
-        XCTAssertLessThan(start.x, 100)
         l.hover(left)
-        XCTAssertEqual(l.hovered, "1")
-        XCTAssertEqual(l.tooltip?.position, start)
+        XCTAssertEqual(l.state.hovered, "1")
+        let start = try XCTUnwrap(l.tooltip).position
+        XCTAssertEqual(start, l.state.bubble?.origin)
+        XCTAssertLessThan(start.x, 100)
         l.tick(at: now + 20)
-        XCTAssertEqual(l.hovered, "2")
-        XCTAssertEqual(l.tooltip?.position, try XCTUnwrap(l.tooltipOrigin("2")))
+        XCTAssertEqual(l.state.hovered, "2")
+        XCTAssertEqual(l.tooltip?.position, l.state.bubble?.origin)
+        XCTAssertNotEqual(l.tooltip?.position, start)
         XCTAssertEqual(l.click(at: left), "2")
-        XCTAssertGreaterThan(try XCTUnwrap(l.tooltipOrigin("1")).x, start.x)
+        XCTAssertNil(l.tooltip)
+        l.hover(CGPoint(x: 81, y: 100))
+        XCTAssertNotNil(l.tooltip)
     }
 
     func testStationaryPointerFollowsTheVisibleSliceWithReducedMotion() throws {
         let v = try view()
         let l = try layer(v)
         l.hover(CGPoint(x: 80, y: 100))
-        XCTAssertEqual(l.hovered, "1")
+        XCTAssertEqual(l.state.hovered, "1")
         v.runtime.set("items", .list([
             .record(["id": .int(1), "count": .int(10), "color": .string("#3478F6")]),
             .record(["id": .int(2), "count": .int(30), "color": .string("#FF9500")])
         ]))
         v.updateNow()
-        XCTAssertEqual(l.hovered, "2")
+        XCTAssertEqual(l.state.hovered, "2")
     }
 
     func testTooltipShowsTheHoveredBadgeAndFades() throws {
@@ -194,11 +221,15 @@ final class PieChartTests: XCTestCase {
         l.hover(CGPoint(x: 80, y: 100))
         let tip = try XCTUnwrap(l.tooltip)
         XCTAssertNotNil(tip.text.contents)
-        XCTAssertNotNil(tip.animation(forKey: "opacity"))
+        let enter = try XCTUnwrap(tip.animation(forKey: "opacity") as? CABasicAnimation)
+        XCTAssertEqual(enter.duration, 0.2)
+        XCTAssertEqual(enter.fromValue as? Double, 0)
+        XCTAssertEqual(enter.toValue as? Double, 1)
         XCTAssertEqual(tip.cornerCurve, .continuous)
         l.hover(CGPoint(x: 220, y: 100))
         XCTAssertNil(l.tooltip)
         XCTAssertEqual(tip.opacity, 0)
+        XCTAssertEqual((tip.animation(forKey: "opacity") as? CABasicAnimation)?.toValue as? Double, 0)
         XCTAssertNil(l.click(at: CGPoint(x: 150, y: 100)))
     }
 

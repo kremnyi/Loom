@@ -28,27 +28,27 @@ final class PieChartTests: XCTestCase {
     }
 
     private func point(_ chart: PieChart, _ index: Int) -> CGPoint {
-        let angle = chart.sectors[index].middle
+        let angle = chart.state.sectors[index].middle
         return CGPoint(x: 150 + cos(angle) * 65, y: 100 + sin(angle) * 65)
     }
 
     func testSlicesCountUpFromTheirMean() throws {
         let (screen, element) = try open(), chart = PieChart.of(element)
-        XCTAssertEqual(chart.sectors.count, 3)
-        XCTAssertTrue(chart.sectors.allSatisfy { abs($0.count - 33) <= 1 })
+        XCTAssertEqual(chart.state.sectors.count, 3)
+        XCTAssertTrue(chart.state.sectors.allSatisfy { abs($0.count - 33) <= 1 })
         XCTAssertTrue(chart.isMoving(at: 0))
         settle(screen)
-        XCTAssertEqual(chart.sectors.map(\.count), [50, 30, 20])
-        XCTAssertEqual(chart.total, 100)
+        XCTAssertEqual(chart.state.sectors.map(\.count), [50, 30, 20])
+        XCTAssertEqual(chart.state.total, 100)
         XCTAssertFalse(chart.isMoving(at: 4))
         _ = screen.runtime.handle("more", [])
         screen.frame(size, scale: 2, time: 4)
-        let counts = chart.sectors.map(\.count)
+        let counts = chart.state.sectors.map(\.count)
         XCTAssertEqual(counts[1], 30)
         XCTAssertTrue((11..<50).contains(counts[0]))
         XCTAssertNotNil(chart.roll)
         settle(screen, from: 4, to: 8)
-        XCTAssertEqual(chart.sectors.map(\.count), [10, 30])
+        XCTAssertEqual(chart.state.sectors.map(\.count), [10, 30])
         XCTAssertNil(chart.roll)
     }
 
@@ -57,18 +57,18 @@ final class PieChartTests: XCTestCase {
         settle(screen)
         screen.move(point(chart, 0), held: false)
         settle(screen, from: 4, to: 5)
-        XCTAssertEqual(chart.hovered, "a")
-        XCTAssertEqual(chart.sectors.map(\.radius), [91, 86, 86])
-        XCTAssertEqual(chart.bubble?.badge, .string("Photos"))
-        XCTAssertEqual(chart.fade.value(at: 5), 1)
+        XCTAssertEqual(chart.state.hovered, "a")
+        XCTAssertEqual(chart.state.sectors.map(\.radius), [91, 86, 86])
+        XCTAssertEqual(chart.state.bubble?.badge, .string("Photos"))
+        XCTAssertEqual(chart.state.bubble?.opacity(at: 5), 1)
         screen.move(point(chart, 1), held: false)
         settle(screen, from: 5, to: 6)
-        XCTAssertEqual(chart.sectors.map(\.radius), [86, 91, 86])
-        XCTAssertNil(chart.bubble)
+        XCTAssertEqual(chart.state.sectors.map(\.radius), [86, 91, 86])
+        XCTAssertNil(chart.state.bubble)
         screen.move(CGPoint(x: 150, y: 100), held: false)
         settle(screen, from: 6, to: 7)
-        XCTAssertNil(chart.hovered)
-        XCTAssertEqual(chart.sectors.map(\.radius), [91, 91, 91])
+        XCTAssertNil(chart.state.hovered)
+        XCTAssertEqual(chart.state.sectors.map(\.radius), [91, 91, 91])
     }
 
     func testSlicesThatGrowUnderAStillPointerTakeOverTheHover() throws {
@@ -76,10 +76,10 @@ final class PieChartTests: XCTestCase {
         let angle = CGFloat.pi / 3 + 2 * .pi * 0.4
         screen.move(CGPoint(x: 150 + cos(angle) * 65, y: 100 + sin(angle) * 65), held: false)
         screen.frame(size, scale: 2, time: 0)
-        XCTAssertEqual(chart.hovered, "b")
+        XCTAssertEqual(chart.state.hovered, "b")
         settle(screen)
-        XCTAssertEqual(chart.hovered, "a")
-        XCTAssertEqual(chart.sectors.map(\.radius), [91, 86, 86])
+        XCTAssertEqual(chart.state.hovered, "a")
+        XCTAssertEqual(chart.state.sectors.map(\.radius), [91, 86, 86])
         XCTAssertFalse(chart.isMoving(at: 4))
     }
 
@@ -119,10 +119,10 @@ final class PieChartTests: XCTestCase {
         screen.up(p, button: 0, clicks: 1, modifiers: 0)
         settle(screen, from: 5, to: 6)
         XCTAssertEqual(picked, ["a"])
-        XCTAssertNil(chart.bubble)
+        XCTAssertNil(chart.state.bubble)
         screen.move(CGPoint(x: p.x + 1, y: p.y), held: false)
         settle(screen, from: 6, to: 7)
-        XCTAssertNotNil(chart.bubble)
+        XCTAssertNotNil(chart.state.bubble)
         let hole = CGPoint(x: 150, y: 100)
         screen.down(hole, button: 0, clicks: 1, modifiers: 0)
         screen.up(hole, button: 0, clicks: 1, modifiers: 0)
@@ -145,7 +145,7 @@ final class PieChartTests: XCTestCase {
         """), title: "", size: size, state: [:])
         screen.frame(size, scale: 2, time: 0)
         let chart = PieChart.of(try XCTUnwrap(screen.runtime.root.firstPie))
-        return (chart.fittedTotal(screen.type), chart.layout.innerRadius * 2)
+        return (chart.fittedTotal(screen.type), chart.state.layout.innerRadius * 2)
     }
 
     func testTheTotalFitsTheHoleOfTheRing() throws {
