@@ -63,8 +63,7 @@ extension LoomAccessibilityHost {
     }
 
     func localizedAction(_ key: String, _ fallback: String) -> String {
-        let text = runtime.environment?.localized(key) ?? key
-        return text == key ? fallback : text
+        LoomWord(key, fallback).text { runtime.environment?.localized($0) }
     }
 
     func chartSteps(for e: Element) -> [(name: String, step: ChartAccessibility.Step)] {
