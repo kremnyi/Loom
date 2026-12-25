@@ -123,7 +123,11 @@ public extension LoomHostView {
 
     var isAnimatingKeyframes: Bool { (backing as? LoomViewLayer)?.keyframes != nil }
 
-    var shownViewport: CGRect? { lagging((backing as? LoomViewLayer)?.runs?.pose.followed?.viewport ?? viewport) }
+    var shownViewport: CGRect? {
+        let posed = (backing as? LoomViewLayer)?.runs?.pose.followed?.viewport
+        guard posed == nil, clipLag == nil, let slid, let document = superview as? LoomView, let element = document.element(mounting: self) else { return lagging(posed ?? viewport) }
+        return document.viewport(of: element, inStrips: self is LoomLayerView || document.slots?.clipsToScrollViewport(element) == true, slid: slid)
+    }
 
     private func lagging(_ viewport: CGRect?) -> CGRect? {
         guard let viewport, let lag = clipLag, let slid else { return viewport }
