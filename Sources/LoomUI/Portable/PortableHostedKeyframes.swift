@@ -159,6 +159,8 @@ extension LoomNativeMotion {
         LoomLayerRuns.of(layer).add(end, forKey: Self.exitEnd)
     }
 
+    static func move(_ view: LoomHostView, to frame: CGRect, curve: LoomCurve?) { LoomViewSlot(view).move(to: frame, curve: curve) }
+
     static func stay(_ view: LoomHostView) {
         if view.wantsLayer { view.layer?.removeAnimation(forKey: exitEnd) }
     }

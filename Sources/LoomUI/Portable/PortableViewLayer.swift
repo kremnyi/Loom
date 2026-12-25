@@ -118,5 +118,23 @@ public extension LoomHostView {
     var contentsFade: LoomContentsFade? { (backing as? LoomViewLayer)?.contentsFade }
 
     var isAnimatingKeyframes: Bool { (backing as? LoomViewLayer)?.keyframes != nil }
+
+    var shownViewport: CGRect? {
+        guard let viewport, let lag = clipLag, let slid else { return viewport }
+        let along = abs(lag.slid.x) > abs(lag.slid.y) ? slid.x / lag.slid.x : slid.y / lag.slid.y, part = along.isFinite ? along : 0
+        return CGRect(x: viewport.minX + lag.offset.x * part, y: viewport.minY + lag.offset.y * part,
+                      width: max(0, viewport.width + lag.growth.width * part), height: max(0, viewport.height + lag.growth.height * part))
+    }
+}
+
+extension LoomHostView {
+    func glide(_ slides: Bool = true, _ move: () -> Void) {
+        let left = shownViewport, posed = pose
+        pose = nil
+        move()
+        pose = pose ?? posed
+        guard slides, clipLag == nil, let left, let viewport, let slid else { return }
+        clipLag = (CGPoint(x: left.minX - viewport.minX, y: left.minY - viewport.minY), CGSize(width: left.width - viewport.width, height: left.height - viewport.height), slid)
+    }
 }
 #endif
