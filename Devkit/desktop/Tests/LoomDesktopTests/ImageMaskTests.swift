@@ -27,12 +27,12 @@ final class ImageMaskTests: XCTestCase {
         try body(directory)
     }
 
-    private func shot(_ suffix: String, icons: URL, content: String? = nil, configure: (Screen) -> Void = { _ in }) throws -> Data {
+    private func shot(_ suffix: String, icons: URL, content: String? = nil, scale: String = "1", configure: (Screen) -> Void = { _ in }) throws -> Data {
         let document = icons.appendingPathComponent("mask.loom")
         let file = icons.appendingPathComponent(UUID().uuidString + ".png")
         let source = content ?? "ZStack { \(self.content)\(suffix) }.frame(width: 140, height: 110)"
         try source.write(to: document, atomically: true, encoding: .utf8)
-        let options = try Options([document.path, "--size", "140x110", "--scale", "1", "--icons", icons.path, "--shot", file.path])
+        let options = try Options([document.path, "--size", "140x110", "--scale", scale, "--icons", icons.path, "--shot", file.path])
         let screen = try Screen(options)
         configure(screen)
         XCTAssertTrue(try Desktop.run(screen, options))
@@ -89,6 +89,21 @@ final class ImageMaskTests: XCTestCase {
                     let pixel = grouped.rgb(x, 55)
                     XCTAssertTrue(abs(pixel.r - reference.r) <= 1 && abs(pixel.g - reference.g) <= 1 && abs(pixel.b - reference.b) <= 1)
                 }
+            }
+        }
+    }
+
+    func testThePartsOfASlicedMaskMeetWithoutALine() throws {
+        var theme = LoomTheme.light
+        let bitmap = try XCTUnwrap(LoomPixelImage.made(width: 20, height: 20, bytesPerRow: 80, pixels: [UInt8](repeating: 255, count: 1600)))
+        theme.images = { $0 == "theme:Plain" ? bitmap : nil }
+        try withIcon { icons in
+            for scale in ["1", "1.25", "1.5", "2"] {
+                func drawn(_ mode: String) throws -> Data {
+                    let source = "Rect().fill(\"#ff0000\").frame(width: 140, height: 110).mask(image: \"theme:Plain\", slice: \"\(mode)\")"
+                    return try shot("", icons: icons, content: source, scale: scale) { $0.wear(theme) }
+                }
+                XCTAssertEqual(try drawn("slice 3 4 2 5"), try drawn("stretch"), scale)
             }
         }
     }

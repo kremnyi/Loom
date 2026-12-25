@@ -82,6 +82,17 @@ final class ImageShotTests: XCTestCase {
         }
     }
 
+    func testThePartsOfASlicedImageMeetWithoutALine() throws {
+        for name in ["red", "plate"] {
+            for scale in ["1", "1.25", "1.5", "2"] {
+                func drawn(_ mode: String) throws -> Data {
+                    try shot("Image(\"\(name)\").tint(\"#ff0000\").contentMode(\"\(mode)\").frame(width: 60, height: 60)", steps: ["--scale", scale])
+                }
+                XCTAssertEqual(try drawn("slice 3 4 2 5"), try drawn("stretch"), "\(name) \(scale)")
+            }
+        }
+    }
+
     func testASlicedImageIsCutToItsFrame() throws {
         for name in ["tile", "plate"] {
             let small = "Image(\"\(name)\").contentMode(\"slice 4\").frame(width: 3, height: 3)"

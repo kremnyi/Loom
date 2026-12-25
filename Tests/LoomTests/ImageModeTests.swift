@@ -46,6 +46,12 @@ final class ImageModeTests: XCTestCase {
         XCTAssertEqual(parts[4].picture.height, 20 * 34 / 14, accuracy: 1e-9)
     }
 
+    func testOnlyTheInnerEdgesOfASlicedPictureAreSnapped() {
+        let frame = CGRect(x: 0.25, y: 0.25, width: 50, height: 50), insets = Insets(leading: 3, trailing: 3)
+        let parts = LoomImagePlacement.slice(insets).parts(of: CGSize(width: 20, height: 20), in: frame) { CGPoint(x: $0.x.rounded(), y: $0.y.rounded()) }
+        XCTAssertEqual(parts.map(\.target), [CGRect(x: 0.25, y: 0.25, width: 2.75, height: 50), CGRect(x: 3, y: 0.25, width: 44, height: 50), CGRect(x: 47, y: 0.25, width: 3.25, height: 50)])
+    }
+
     func testPartsWithoutRoomAreLeftOut() {
         func targets(_ insets: Insets, _ size: CGSize, _ frame: CGRect) -> [CGRect] { LoomImagePlacement.nine(insets).parts(of: size, in: frame).map(\.target) }
         let wide = CGRect(x: 0, y: 0, width: 12, height: 8), size = CGSize(width: 6, height: 8)
