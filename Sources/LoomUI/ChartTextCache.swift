@@ -48,9 +48,9 @@ enum ChartTextCache {
         return labels.value(for: key) {
             let face = font(size: size, weight: weight)
             var line = LoomCoreTextBackend.line(text, font: face, ink: color)
-            if line.metrics.inkWidth + 2 > maxWidth {
+            if line.metrics.inkWidth + ChartAxisLabelLayout.padding > maxWidth {
                 let token = LoomCoreTextBackend.line("\u{2026}", font: face, ink: color)
-                line = LoomCoreTextBackend.truncated(line, width: max(0, maxWidth - 2), 0, token: token) ?? token
+                line = LoomCoreTextBackend.truncated(line, width: max(0, maxWidth - ChartAxisLabelLayout.padding), 0, token: token) ?? token
             }
             guard let raster = ChartLabelRaster(text: line.metrics, hasIcon: !currencyIcon.isEmpty, scale: key.scale),
                   let bitmap = LoomBitmap(width: raster.width, height: raster.height, space: space) else { return nil }
