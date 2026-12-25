@@ -297,6 +297,7 @@ public extension LoomView {
 extension LoomView: LoomInteractionHost {
     var interactionRoot: Element { runtime.root }
     var interactionBounds: CGRect { bounds }
+    var interactionScale: CGFloat { max(1, window?.backingScaleFactor ?? 1) }
     func interactionElement(_ id: String) -> Element? { element(id: id) }
     func interactionFrame(_ element: Element) -> CGRect { renderedFrame(element) }
     func interactionRadius(_ element: Element) -> CGFloat { (element.renderObject as? SimpleLayer)?.cornerRadius ?? 0 }

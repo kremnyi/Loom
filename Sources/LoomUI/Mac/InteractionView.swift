@@ -10,28 +10,6 @@ final class LoomInteractionLayer: CALayer {
     }
 }
 
-public extension LoomView {
-    func setInteractionHidden(_ hidden: Bool, id: String) {
-        if hidden { holdInteraction(true, id: id) } else { releaseInteraction(id: id) }
-    }
-
-    func snapshot(id: String) -> CGImage? {
-        guard let e = element(id: id) else { return nil }
-        let own = e.renderObject as? CALayer
-        let source = (own as? LoomLayer)?.hosted as? LoomInteractionSnapshotSource
-        let picture = LoomInteractionPicture(supplied: source.map(\.interactionSnapshot), hasChildren: own?.sublayers?.isEmpty == false, contents: own?.interactionContents)
-        return picture.image { drawnSnapshot(of: e, layer: own) }
-    }
-
-    private func drawnSnapshot(of element: Element, layer own: CALayer?) -> CGImage? {
-        guard let canvas = LoomInteractionCanvas(rect(of: element), scale: window?.loomRasterScale ?? 2), let root = layer,
-              let context = CGContext(data: nil, width: canvas.width, height: canvas.height, bitsPerComponent: 8, bytesPerRow: LoomBitmap.rowBytes(canvas.width), space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: LoomBitmap.bgra) else { return nil }
-        context.concatenate(canvas.transform)
-        LoomInteractionRules.whileShown(own) { root.render(in: context) }
-        return context.makeImage()
-    }
-}
-
 private extension CALayer {
     var interactionContents: CGImage? {
         guard let contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return nil }
@@ -42,6 +20,7 @@ private extension CALayer {
 extension LoomView: LoomInteractionHost {
     var interactionRoot: Element { runtime.root }
     var interactionBounds: CGRect { bounds }
+    var interactionScale: CGFloat { window?.loomRasterScale ?? 2 }
 
     func interactionElement(_ id: String) -> Element? { element(id: id) }
     func interactionFrame(_ element: Element) -> CGRect { rect(of: element) }
@@ -56,6 +35,20 @@ extension LoomView: LoomInteractionHost {
     func concealElement(_ element: Element, _ hidden: Bool) {
         guard let layer = element.renderObject as? CALayer, layer.isHidden != hidden else { return }
         LoomLayerTransaction.still { layer.isHidden = hidden }
+    }
+
+    func interactionPicture(of element: Element) -> LoomInteractionPicture<LoomPixelImage> {
+        let own = element.renderObject as? CALayer, source = (own as? LoomLayer)?.hosted as? LoomInteractionSnapshotSource
+        return LoomInteractionPicture(supplied: source.map(\.interactionSnapshot), hasChildren: own?.sublayers?.isEmpty == false, contents: own?.interactionContents)
+    }
+
+    func drawnPicture(of element: Element, on canvas: LoomInteractionCanvas) -> LoomPixelImage? {
+        let own = element.renderObject as? CALayer
+        guard let root = layer, let context = CGContext(data: nil, width: canvas.width, height: canvas.height, bitsPerComponent: 8, bytesPerRow: LoomBitmap.rowBytes(canvas.width),
+                                                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: LoomBitmap.bgra) else { return nil }
+        context.concatenate(canvas.transform)
+        LoomInteractionRules.whileShown(own?.isHidden == true, { own?.isHidden = $0 }) { root.render(in: context) }
+        return context.makeImage()
     }
 }
 
