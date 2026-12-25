@@ -7,12 +7,14 @@ public final class LoomNativeSlotRegistry {
         var control: LoomNativeControl?
         var host: LoomHost?
         var frame = CGRect.zero
+        private(set) var isAdopted = false
         private var playing: Bool? = false
 
         init(_ element: Element) { self.element = element }
 
         func adopt(_ control: LoomNativeControl) {
             self.control = control
+            isAdopted = true
             playing = nil
         }
 
@@ -167,6 +169,13 @@ public final class LoomNativeSlotRegistry {
         slot.host = nil
         owners.removeValue(forKey: ObjectIdentifier(host))
         return host
+    }
+
+    func wasAdopted(_ element: Element) -> Bool { slots[ObjectIdentifier(element)]?.isAdopted == true }
+
+    func retire(_ element: Element) -> LoomHost? {
+        slots[ObjectIdentifier(element)]?.setPlaying(false)
+        return release(element)
     }
 
     func hitPolicy(for host: LoomHost) -> LoomNativeHitPolicy {

@@ -786,7 +786,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     public func updateNow(quietAppears: Bool) {
-        if quietAppears { surface.skipNextAppearances() }
+        if quietAppears {
+            surface.skipNextAppearances()
+            quietSlots = true
+        }
         updateNow()
     }
 
@@ -1016,10 +1019,12 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         for element in mounted { slots?.host(of: element)?.hostView.map { round($0, 0); resetOpacity(of: $0) } }
         slots = nil
         mounted = []
+        (quietSlots, nativeExits) = (true, [:])
         adoptControls()
         guard hasControls else { return }
         slots = LoomNativeSlotRegistry(host: self, factory: { [weak self] element, changed in self?.makeControl(element, changed) }, attach: { parent, child in
             guard let parent = parent.hostView, let child = child.hostView else { return }
+            LoomNativeMotion.stay(child)
             parent.addSubview(child)
         }, onChange: { [weak self] element, value in
             guard let self else { return }
@@ -1177,9 +1182,59 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             }
         }
         if count < live.count { live.removeLast(live.count - count) }
-        if let slots { mountSlots(live, in: slots) }
+        if let slots { playSlots(live, in: slots) }
         stackHostedViews()
         if hasLayers { syncHostedPlayback() } else { syncNativePlayback() }
+    }
+
+    private var quietSlots = true
+    private var nativeExits: [ObjectIdentifier: LoomNativeMotion] = [:]
+
+    private func playSlots(_ live: [Element], in slots: LoomNativeSlotRegistry) {
+        let entrance = LoomHostedEntrance(isCommitted: isUpdating, isSuppressed: false, isQuiet: quietSlots, holdsStill: isLiveResizing || Self.isReplacingAppearance)
+        quietSlots = false
+        guard runtime.hasTransitions else { return mountSlots(live, in: slots) }
+        let changes = !mounted.elementsEqual(live, by: ===)
+        let entered = changes ? elements(of: live, missingIn: mounted) : []
+        let shared = Set(entered.isEmpty ? [] : mounted.compactMap { slots.host(of: $0).map { ObjectIdentifier($0) } })
+        let leaving = (changes ? elements(of: mounted, missingIn: live) : []).filter {
+            nativeExits[ObjectIdentifier($0)] != nil && entrance.leaves(isShown: isShown && nativeView(for: $0)?.superview === self)
+        }
+        if !leaving.isEmpty { mounted = elements(of: mounted, missingIn: leaving) }
+        mountSlots(live, in: slots)
+        for element in leaving {
+            controlTimelines[ObjectIdentifier(element)] = nil
+            guard let view = slots.retire(element)?.hostView else { continue }
+            nativeExits[ObjectIdentifier(element)]?.leave(view) { [weak self, weak view] in
+                if let view { self?.dismiss(view) }
+            }
+        }
+        for element in entered {
+            guard let control = slots.control(of: element), let view = nativeView(for: element), let motion = nativeMotion(of: element, control),
+                  entrance.plays(created: true, wasAdopted: slots.wasAdopted(element), isShown: isShown, wasLive: false, isShared: shared.contains(ObjectIdentifier(view))) else { continue }
+            motion.appear(view) { (control as? LoomNativeMotionControl)?.appearanceSpringPivot }
+        }
+        nativeExits = live.reduce(into: [:]) { exits, element in
+            guard let control = slots.control(of: element), let motion = nativeMotion(of: element, control), motion.exit != nil else { return }
+            exits[ObjectIdentifier(element)] = motion
+        }
+    }
+
+    private func elements(of list: [Element], missingIn other: [Element]) -> [Element] {
+        let known = Set(other.lazy.map(ObjectIdentifier.init))
+        return list.filter { !known.contains(ObjectIdentifier($0)) }
+    }
+
+    private func nativeMotion(of element: Element, _ control: LoomNativeControl) -> LoomNativeMotion? {
+        guard !(control is LoomHostFramedControl), let motion = LoomNativeMotion.owner(element, longest: LoomLimits.of(trust).duration) else { return nil }
+        let scroll = LoomMediaScrollPolicy.container(for: element, mediaFollowsScroll: mediaFollowsScroll, hostedViewsFollowScroll: hostedViewsFollowScroll) { _ in ((), false, true) }
+        return scroll == nil ? motion : nil
+    }
+
+    private func dismiss(_ view: LoomHostView) {
+        round(view, 0)
+        resetOpacity(of: view)
+        if view.superview === self, slots?.element(of: view) == nil { view.removeFromSuperview() }
     }
 
     private func mountSlots(_ live: [Element], in slots: LoomNativeSlotRegistry) {
