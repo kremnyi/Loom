@@ -5200,7 +5200,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 l.extendTrail(s.scrollOffset.y, target, until: paused.end + LoomScrollNavigationPlan.trailPadding)
                 navigate(s, to: target)
                 installScrollFlight(l, bottom: paused.endsAtBottom, target: s.scrollOffset.y, from: from, to: -target,
-                                    duration: duration, timing: .named("easeOut"), deadline: paused.end)
+                                    duration: duration, timing: LoomPausedScroll.timing, deadline: paused.end)
             }
         }
     }
