@@ -11,7 +11,7 @@ final class PortableRowMotionTests: XCTestCase {
         private struct Move {
             let start: Double
             let duration: Double
-            let offset: CGFloat
+            let offset: CGPoint
             let curve: LoomTimingCurve
         }
 
@@ -28,18 +28,19 @@ final class PortableRowMotionTests: XCTestCase {
         func wear(_ theme: LoomTheme) {}
 
         func shownFrame(of row: Element) -> (frame: CGRect, isClipped: Bool) {
-            (RenderedInspection.frame(row) { _ in nil }.offsetBy(dx: 0, dy: rowShift(of: row)), cuts.contains { $0.row == ObjectIdentifier(row) })
+            (RenderedInspection.frame(row) { _ in nil }.offsetBy(dx: rowShift(of: row).x, dy: rowShift(of: row).y), cuts.contains { $0.row == ObjectIdentifier(row) })
         }
 
-        func rowShift(of element: Element) -> CGFloat {
-            sequence(first: element, next: \.parent).compactMap { moves[ObjectIdentifier($0)] }.reduce(0) { shift, move in
-                shift + move.offset * CGFloat(1 - move.curve.value(at: (LoomHostMotion.now() - move.start) / move.duration))
+        func rowShift(of element: Element) -> CGPoint {
+            sequence(first: element, next: \.parent).compactMap { moves[ObjectIdentifier($0)] }.reduce(.zero) { shift, move in
+                let rest = CGFloat(1 - move.curve.value(at: (LoomHostMotion.now() - move.start) / move.duration))
+                return CGPoint(x: shift.x + move.offset.x * rest, y: shift.y + move.offset.y * rest)
             }
         }
 
         func movesItself(_ element: Element) -> Bool { moving.contains(element.style.id) }
 
-        func moveRow(_ row: Element, by offset: CGFloat?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {
+        func moveRow(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {
             if let offset { moves[ObjectIdentifier(row)] = Move(start: LoomHostMotion.now(), duration: duration, offset: offset, curve: LoomTimingCurve(.named(curve))) }
             if let height { cuts.append((ObjectIdentifier(row), height)) }
         }
@@ -142,10 +143,20 @@ final class PortableRowMotionTests: XCTestCase {
         }
     }
 
+    private func shown(_ id: String, in view: LoomView, line: UInt = #line) throws -> CGRect {
+        let element = try XCTUnwrap(view.element(id: id), id, line: line)
+        return view.nativeView(for: element)?.shownFrame ?? view.surface.shownFrame(of: element).frame
+    }
+
     private func check(_ tops: [String: CGFloat], in view: LoomView, line: UInt = #line) throws {
-        for (id, top) in tops {
-            let element = try XCTUnwrap(view.element(id: id), id, line: line), shown = view.nativeView(for: element)?.shownFrame ?? view.surface.shownFrame(of: element).frame
-            XCTAssertEqual(shown.minY, top, accuracy: 0.01, id, line: line)
+        for (id, top) in tops { XCTAssertEqual(try shown(id, in: view, line: line).minY, top, accuracy: 0.01, id, line: line) }
+    }
+
+    private func check(_ places: [String: CGPoint], in view: LoomView, line: UInt = #line) throws {
+        for (id, place) in places {
+            let shown = try shown(id, in: view, line: line)
+            XCTAssertEqual(shown.minX, place.x, accuracy: 0.01, id, line: line)
+            XCTAssertEqual(shown.minY, place.y, accuracy: 0.01, id, line: line)
         }
     }
 
@@ -308,15 +319,102 @@ final class PortableRowMotionTests: XCTestCase {
     }
 
     func testOnlyTheTopmostPartsOfAPlainRowSlideWhenItsHostDoesNotReshapeIt() throws {
-        for (box, foot) in [(".background(\"#3366ff\")", 50), ("", 20)] as [(String, CGFloat)] {
+        for (box, time) in [(".background(\"#3366ff\")", 50), ("", 20)] as [(String, CGFloat)] {
             let view = try view(Self.message.replacingOccurrences(of: ".background(\"#3366ff\")", with: box)), motion = try motion()
             reshape(["lines": 2], in: view, motion, reshaping: [])
-            try check(["row-1": 0, "text": 0, "more": 20, "foot": foot, "time": foot], in: view)
+            try check(["row-1": 0, "text": 0, "more": 20, "time": time], in: view)
             view.removeFromSuperview()
         }
         let view = try view(Self.message.replacingOccurrences(of: ".background(\"#3366ff\")", with: "").replacingOccurrences(of: ".id(\"foot\")", with: ".padding(top: lines).background(\"#ffffff\").id(\"foot\")")), motion = try motion()
         reshape(["lines": 9], in: view, motion, reshaping: [])
         try check(["foot": 20, "time": 29], in: view)
+    }
+
+    private static let bubble = """
+    state head = 0
+    state side = 0
+    state low = 0
+    VStack(alignment: .leading, spacing: 0) {
+        Rect().frame(width: 10, height: head)
+        HStack(alignment: .top, spacing: 0) {
+            Rect().frame(width: side, height: 40).id("avatar")
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Rect().frame(width: 40, height: 10).id("text")
+                    Media("view").frame(width: 20, height: 10).id("check")
+                }.background("#3366ff").margin(top: low).id("bubble")
+            }
+        }.id("row-1")
+        Spacer()
+    }.frame(width: 200, height: 100)
+    """
+
+    private func place(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+
+    func testTheBubbleOfAMessageAndItsViewsSlideSidewaysWithTheRow() throws {
+        let view = try view(Self.bubble), motion = try motion()
+        reshape(["head": 10, "side": 40], in: view, motion)
+        try check(["row-1": place(0, 0), "bubble": place(0, 0), "text": place(0, 0), "check": place(0, 10)], in: view)
+        pass(0.2)
+        try check(["row-1": place(0, 5), "bubble": place(20, 5), "text": place(20, 5), "check": place(20, 15)], in: view)
+        reshape(["side": 0], in: view, motion)
+        try check(["row-1": place(0, 5), "bubble": place(20, 5), "text": place(20, 5), "check": place(20, 15)], in: view)
+        pass(0.2)
+        try check(["row-1": place(0, 7.5), "bubble": place(10, 7.5), "check": place(10, 17.5)], in: view)
+        pass(0.21)
+        try check(["row-1": place(0, 10), "bubble": place(0, 10), "check": place(0, 20)], in: view)
+        XCTAssertFalse(LoomHostMotion.isRunning)
+    }
+
+    func testTheBubbleOfAMessageSlidesInARowThatKeepsItsPlaceAndItsHeight() throws {
+        let view = try view(Self.bubble), motion = try motion()
+        reshape(["side": 40, "low": 20], in: view, motion)
+        try check(["row-1": place(0, 0), "bubble": place(0, 0), "text": place(0, 0), "check": place(0, 10)], in: view)
+        pass(0.1)
+        try check(["row-1": place(0, 0), "bubble": place(10, 5), "text": place(10, 5), "check": place(10, 15)], in: view)
+        pass(0.31)
+        try check(["bubble": place(40, 20), "text": place(40, 20), "check": place(40, 30)], in: view)
+    }
+
+    func testOnlyAChangeThatResizesRowsSlidesTheirPartsSideways() throws {
+        let view = try view(Self.bubble), motion = try motion()
+        change(view, motion, LoomRowMotionPlan(slides: true)) {
+            view.runtime.set("side", .int(40))
+            view.runtime.set("low", .int(20))
+            view.updateNow()
+        }
+        try check(["bubble": place(40, 0), "text": place(40, 0), "check": place(0, 10)], in: view)
+    }
+
+    func testAMotionThatEntersAViewStillLetsItGoOnSideways() throws {
+        let view = try view(), motion = try motion(), hosted = try hosted(3, in: view)[0]
+        hosted.slide(from: CGPoint(x: 40, y: 0), LoomCurve(kind: .timing("linear"), duration: 0.4, delay: 0), completion: nil)
+        pass(0.1)
+        change(view, motion, LoomRowMotionPlan(fadeIn: [3], enterOffset: [3: 30])) {}
+        XCTAssertEqual(hosted.shownFrame.minX, hosted.frame.minX + 30, accuracy: 0.01)
+    }
+
+    func testThePictureOfAViewInARemovedRowIsCutByItsCard() throws {
+        let view = try view("""
+        state rows = [1, 2]
+        VStack(alignment: .leading, spacing: 0) {
+            for row in rows key row {
+                HStack(spacing: 0) {
+                    ZStack(alignment: .topLeading) { Media("view").frame(width: 40, height: 40).margin(top: -10) }.frame(width: 30, height: 20).clip()
+                    Media("plain").frame(width: 20, height: 30).margin(bottom: -10)
+                    Media("whole").frame(width: 20, height: 20)
+                }.id("row-\\(row)")
+            }
+            Spacer()
+        }.frame(width: 200, height: 100)
+        """), motion = try motion(), layer = try XCTUnwrap(view.layer)
+        change(view, motion, LoomRowMotionPlan(slides: true, fadeOut: [2])) { show([1], in: view) }
+        let pictures = try XCTUnwrap(layer.sublayers?.last?.sublayers)
+        XCTAssertEqual(pictures.map(\.frame), [CGRect(x: 0, y: 20, width: 30, height: 20), CGRect(x: 30, y: 20, width: 20, height: 20), CGRect(x: 50, y: 20, width: 20, height: 20)])
+        XCTAssertEqual(pictures.map(\.masksToBounds), [true, true, true])
+        XCTAssertEqual(pictures.map { $0.sublayers?.map(\.frame) ?? [] }, [[CGRect(x: 0, y: -10, width: 40, height: 40)], [CGRect(x: 0, y: 0, width: 20, height: 30)], []])
+        XCTAssertFalse(pictures.prefix(2).contains { $0.sublayers?.first?.picture == nil })
+        XCTAssertNotNil(pictures[2].picture)
     }
 
     func testAPartThatMovesItselfIsNotHeldASecondTime() throws {
@@ -395,7 +493,7 @@ final class PortableRowMotionTests: XCTestCase {
         try check(0, in: view, at: -30)
     }
 
-    func testAViewInARowThatGrowsGlidesFromItsOldPlaceButNotSideways() throws {
+    func testAViewInARowThatGrowsGlidesFromItsOldPlaceAlongBothAxes() throws {
         let view = try view("""
         state head = 0
         state line = 10
@@ -414,9 +512,9 @@ final class PortableRowMotionTests: XCTestCase {
             view.runtime.set("line", .int(30))
             view.updateNow()
         }
-        for (passed, top) in [(0, 10), (0.2, 25), (0.3, 40)] as [(Double, CGFloat)] {
+        for (passed, left, top) in [(0, 10, 10), (0.2, 20, 25), (0.3, 30, 40)] as [(Double, CGFloat, CGFloat)] {
             pass(passed)
-            XCTAssertEqual(hosted.shownFrame.minX, 30, accuracy: 0.01)
+            XCTAssertEqual(hosted.shownFrame.minX, left, accuracy: 0.01)
             XCTAssertEqual(hosted.shownFrame.minY, top, accuracy: 0.01)
         }
     }

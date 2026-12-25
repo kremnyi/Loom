@@ -73,8 +73,8 @@ final class RowMotionStageTests: XCTestCase {
         for clock in [screen.clock, stage.screen.clock] { clock.uptime = { 0 } }
     }
 
-    private func showMessage() throws -> LoomRowMotion {
-        try showList("""
+    private func showMessage(_ source: String? = nil) throws -> LoomRowMotion {
+        try showList(source ?? """
         state head = 0
         state lines = 1
         VStack(alignment: .leading, spacing: 0) {
@@ -207,6 +207,30 @@ final class RowMotionStageTests: XCTestCase {
         check(["text": 0, "more": 20, "time": 50, "mark": 60], at: 0.5)
     }
 
+    func testTheBubbleOfAMessageIsDrawnWhereItWasAndSlidesSideways() throws {
+        let motion = try showMessage("""
+        state side = 0
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                Rect().frame(width: side, height: 30)
+                VStack(alignment: .leading, spacing: 0) { Image("text").frame(width: 20, height: 10) }.background("#ffffff").margin(top: side)
+            }.id("row-1")
+            Spacer()
+        }.frame(width: 60, height: 160)
+        """)
+        var place = CGPoint.zero
+        screen?.painter.art = { _, canvas, rect in
+            place = canvas.t.bounds(rect).origin
+            return true
+        }
+        change(["side": 20], motion)
+        for (time, passed) in [(0, 0), (0.1, 5), (0.2, 10), (0.4, 20)] as [(Double, CGFloat)] {
+            show(at: time)
+            XCTAssertEqual(place.x, passed, accuracy: 0.01, "\(time)")
+            XCTAssertEqual(place.y, passed, accuracy: 0.01, "\(time)")
+        }
+    }
+
     func testARunningFadeAndClipOfARowGoOnInTheNextChange() throws {
         let motion = try showMessage(), row = try XCTUnwrap(view.element(id: "row-1")), screen = try XCTUnwrap(screen)
         change(["lines": 2], motion, LoomRowMotionPlan(slides: true, resizes: true, fadeIn: [1], clips: [1]))
@@ -215,13 +239,13 @@ final class RowMotionStageTests: XCTestCase {
         for (time, shift) in [(0.1, -10), (0.2, -7.5)] as [(Double, CGFloat)] {
             show(at: time)
             let pose = try XCTUnwrap(screen.painter.rowMoves.pose(of: row, at: screen.clock.now))
-            XCTAssertEqual(pose.shift, shift, accuracy: 0.01)
+            XCTAssertEqual(pose.shift.y, shift, accuracy: 0.01)
             XCTAssertEqual(pose.opacity, LoomTimingCurve(.named("easeOut")).value(at: time / 0.4), accuracy: 0.001)
             XCTAssertEqual(pose.height ?? 0, 40 + 30 * CGFloat(time / 0.4), accuracy: 0.01)
         }
         show(at: 0.45)
         let pose = try XCTUnwrap(screen.painter.rowMoves.pose(of: row, at: screen.clock.now))
-        XCTAssertEqual(pose.shift, -1.25, accuracy: 0.01)
+        XCTAssertEqual(pose.shift.y, -1.25, accuracy: 0.01)
         XCTAssertEqual(pose.opacity, 1)
         XCTAssertNil(pose.height)
     }
