@@ -274,7 +274,7 @@ extension Screen: LoomViewSurface {
         loom_host_redraw()
     }
 
-    var swipedRow: LoomSurfaceSwipe? { painter.swipes.open.map { LoomSurfaceSwipe($0.id, isOpen: $0.motion.wantsOpen, isTracked: painter.swipes.tracksRow) } }
+    var swipedRow: LoomSurfaceSwipe? { painter.swipes.open.map { LoomSurfaceSwipe($0.id, element: $0.element, isOpen: $0.motion.wantsOpen, isTracked: painter.swipes.tracksRow) } }
     var onSwipedRowChange: ((String?) -> Void)? {
         get { painter.swipes.onChange }
         set { painter.swipes.onChange = newValue }
@@ -309,6 +309,7 @@ extension Screen: LoomViewSurface {
     func textLink(at point: CGPoint) -> (element: Element, target: String)? { link(at: point).map { ($0.0, $0.1) } }
 
     func stopGlide(of element: Element) {
+        slides[ObjectIdentifier(element)] = nil
         guard glideOwner?.element === element else { return }
         endGlide()
         endLiveScroll()
