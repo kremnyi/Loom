@@ -1,15 +1,14 @@
-use super::{
-    still::{LoomMovieFormat, upright},
-    video::to_new_file,
-};
+use super::still::{LoomMovieFormat, upright};
+use loom_win32_shell::hello::ensure_apartment;
 use safer_ffi::prelude::*;
 use std::{
     collections::{HashMap, VecDeque},
+    fs,
     sync::{LazyLock, Mutex, MutexGuard, PoisonError},
     thread,
 };
 use windows::{
-    Foundation::{PropertyValue, TimeSpan, TypedEventHandler},
+    Foundation::{IClosable, PropertyValue, TimeSpan, TypedEventHandler},
     Media::{
         Core::{
             AudioStreamDescriptor, MediaStreamSample, MediaStreamSource, MediaStreamSourceErrorStatus,
@@ -22,7 +21,10 @@ use windows::{
         },
         Transcoding::{MediaTranscoder, PrepareTranscodeResult},
     },
-    Storage::Streams::{DataWriter, IRandomAccessStream},
+    Storage::{
+        FileAccessMode, StorageOpenOptions,
+        Streams::{DataWriter, FileOpenDisposition, FileRandomAccessStream, IRandomAccessStream},
+    },
     Win32::{
         Foundation::{E_ABORT, E_FAIL},
         Media::MediaFoundation::{
@@ -32,7 +34,7 @@ use windows::{
             MFVideoTransferMatrix_BT709,
         },
     },
-    core::{Interface, Ref, Result},
+    core::{HSTRING, Interface, Ref, Result},
 };
 
 const WRITTEN: u32 = 0;
@@ -203,6 +205,24 @@ fn record(id: u32, stream: &IRandomAccessStream, format: LoomMovieFormat) -> Res
     if movies().get(&id).is_none_or(|movie| movie.is_cancelled) { Err(E_ABORT.into()) } else { Ok(()) }
 }
 
+fn to_new_file(path: &str, fill: impl FnOnce(&IRandomAccessStream) -> Result<()>) -> Result<()> {
+    ensure_apartment();
+    let stream = FileRandomAccessStream::OpenWithOptionsAsync(
+        &HSTRING::from(path),
+        FileAccessMode::ReadWrite,
+        StorageOpenOptions::None,
+        FileOpenDisposition::CreateNew,
+    )?
+    .join()?;
+    let result = fill(&stream);
+    let closed = stream.cast::<IClosable>().and_then(|stream| stream.Close());
+    let result = result.and(closed);
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
 fn sample(bytes: &[u8], time: i64, duration: i64) -> Result<MediaStreamSample> {
     let writer = DataWriter::new()?;
     writer.WriteBytes(bytes)?;
@@ -340,7 +360,6 @@ pub fn loom_movie_cancel(id: u32) {
 }
 
 mod join;
-mod play;
 
 #[cfg(test)]
 mod tests;

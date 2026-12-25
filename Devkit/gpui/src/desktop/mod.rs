@@ -154,8 +154,6 @@ mod turn;
 #[cfg(target_os = "windows")]
 mod transport;
 #[cfg(target_os = "windows")]
-mod video;
-#[cfg(target_os = "windows")]
 mod web;
 #[cfg(target_os = "linux")]
 mod webkit;

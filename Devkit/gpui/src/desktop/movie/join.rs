@@ -1,4 +1,4 @@
-use super::{super::video::to_new_file, LoomMovieFormat};
+use super::{LoomMovieFormat, to_new_file};
 use loom_win32_shell::hello::ensure_apartment;
 use safer_ffi::prelude::*;
 use std::{
