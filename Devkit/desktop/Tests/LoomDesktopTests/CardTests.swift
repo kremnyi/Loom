@@ -76,7 +76,7 @@ final class CardTests: XCTestCase {
         return count
     }
 
-    private func openModal(_ source: String, _ state: String = "[:]") throws -> CGRect {
+    private func openModal(_ source: String, _ state: String = "[:]", _ options: String...) throws -> CGRect {
         try write("page", """
         state clicks = 0
         state keys = 0
@@ -87,7 +87,8 @@ final class CardTests: XCTestCase {
         }
         """)
         try write("modal", "meta presentation = \"modal\"\n" + source)
-        try start()
+        Desktop.screen = try Desktop.start(with: Screen(Options([path("page")] + options)))
+        draw()
         try tap("open")
         return try XCTUnwrap(Desktop.card).frame
     }
@@ -335,6 +336,195 @@ final class CardTests: XCTestCase {
         XCTAssertNil(Desktop.card)
         click(CGPoint(x: frame.midX, y: frame.maxY + 40))
         XCTAssertEqual(page?.runtime.value(of: "clicks"), .int(1))
+    }
+
+    private func spot(_ id: String) throws -> CGPoint {
+        let button = try XCTUnwrap(Desktop.card?.window.elementFrame(id), id)
+        return CGPoint(x: button.midX, y: button.midY)
+    }
+
+    func testTheHeaderOfAModalFollowsItsSlots() throws {
+        let frame = try openModal("""
+        meta titleState = "heading"
+        meta subtitleState = "note"
+        meta closeButtonState = "closes"
+        meta rightButton = "more"
+        state heading = "Members"
+        state note = ""
+        state closes = false
+        state more = ["title": "Edit", "hidden": true]
+        state edits = 0
+        on rightButton() { edits = edits + 1 }
+        VStack(spacing: 0) { Rect().frame(width: 100, height: 80).id("body") }
+        """)
+        XCTAssertEqual(try place("body").minY, frame.minY + 56)
+        XCTAssertEqual([look("title"), look("subtitle"), look("closes"), look("right")], [.string("Members"), .string(""), .bool(false), .null])
+        top?.show(["heading": .record(["text": .string("Anna")]), "note": .string("2 of 10"), "closes": .bool(true), "more": .record(["title": .string("Edit")])])
+        draw()
+        XCTAssertEqual([look("title"), look("subtitle"), look("closes")], [.string("Anna"), .string("2 of 10"), .bool(true)])
+        let button = try XCTUnwrap(Desktop.card?.window.elementFrame("modal.right"))
+        XCTAssertEqual(button.maxX, frame.maxX - 10)
+        XCTAssertEqual(try spot("modal.title").x, frame.midX, accuracy: 1)
+        click(try spot("modal.right"))
+        XCTAssertEqual(top?.runtime.value(of: "edits"), .int(1))
+        _ = try openModal("title \"Name\"\nmeta headerState = \"headed\"\nstate headed = false\nRect().frame(height: 80)")
+        XCTAssertEqual([look("header"), look("top")], [.bool(false), .double(0)])
+    }
+
+    func testTheListOfAModalStartsAtItsHeaderInset() throws {
+        let rows = "ScrollView { VStack(spacing: 0) { for i in range(0, 3) { Rect().frame(height: 30).fillWidth().id(\"row \\(i)\") } } }"
+        for (meta, inset) in [("", 46), ("meta headerContentInset = 56\n", 56), ("meta headerContentInset = 0\n", 0), ("meta header = false\nmeta headerContentInset = 56\n", 0)] as [(String, CGFloat)] {
+            let frame = try openModal("title \"Rows\"\n" + meta + rows)
+            XCTAssertEqual(try place("row 0").minY, frame.minY + inset, meta)
+        }
+    }
+
+    func testAModalClosesOnlyWhenItMay() throws {
+        for (meta, state) in [("meta closable = false\n", false), ("meta closable = \"open\"\n", true)] {
+            let frame = try openModal(meta + "meta closeButton = true\nstate open = false\nRect().frame(height: 60)")
+            try press("escape")
+            click(CGPoint(x: frame.midX, y: frame.maxY + 40))
+            click(CGPoint(x: frame.minX + 28, y: frame.minY + 28))
+            XCTAssertNotNil(Desktop.card, meta)
+            XCTAssertEqual([page?.runtime.value(of: "keys"), page?.runtime.value(of: "clicks")], [.int(0), .int(0)], meta)
+            guard state else { continue }
+            top?.show(["open": .bool(true)])
+            draw()
+            try press("escape")
+            XCTAssertNil(Desktop.card, meta)
+        }
+        _ = try openModal("meta closable = false\nmeta button = \"Save\"\nmeta cancelButton = \"Back\"\nRect().frame(height: 60)")
+        click(try spot("modal.cancel"))
+        XCTAssertNil(Desktop.card)
+    }
+
+    func testAModalIsAskedBeforeItCloses() throws {
+        let source = """
+        meta closeButton = true
+        meta button = "Save"
+        meta cancelButton = "Back"
+        state asked = []
+        on close() { asked = asked + ["close"] }
+        Rect().frame(height: 60)
+        """
+        let frame = try openModal(source)
+        try press("escape")
+        click(CGPoint(x: frame.midX, y: frame.maxY + 40))
+        click(CGPoint(x: frame.minX + 28, y: frame.minY + 28))
+        click(try spot("modal.cancel"))
+        XCTAssertEqual(top?.runtime.value(of: "asked"), .list(Array(repeating: .string("close"), count: 4)))
+        let next = try openModal(source.replacingOccurrences(of: "on close()", with: "on closeButton()") + "\non cancel() { emit(\"close\") }")
+        click(CGPoint(x: next.minX + 28, y: next.minY + 28))
+        XCTAssertEqual(top?.runtime.value(of: "asked"), .list([.string("close")]))
+        click(try spot("modal.cancel"))
+        XCTAssertNil(Desktop.card)
+    }
+
+    func testDoneClosesTheModalThatCallsIt() throws {
+        try Data().write(to: folder.appendingPathComponent("prelude.loom"))
+        let library = #"[{"name":"ui","summary":"","functions":[{"name":"done","summary":"","kind":"action","access":"user","parameters":["value"],"optional":1}]}]"#
+        try Data(library.utf8).write(to: folder.appendingPathComponent("TelegramLibraries.json"))
+        try write("page", "Rect().fillWidth().frame(height: 100).id(\"open\").onTap { emit(\"open\", \"card\") }")
+        try write("card", "import ui\nmeta presentation = \"modal\"\nstate sure = false\non close() { if sure { ui.done() } else { sure = true } }\nRect().frame(height: 60).id(\"save\").onTap { ui.done() }")
+        try start("page", "--prelude", path("prelude"))
+        try tap("open")
+        try press("escape")
+        XCTAssertNotNil(Desktop.card)
+        try press("escape")
+        XCTAssertNil(Desktop.card)
+        try tap("open")
+        try tap("save")
+        XCTAssertNil(Desktop.card)
+    }
+
+    func testAModalClosesWhenNobodyAnswersIt() throws {
+        try Data().write(to: folder.appendingPathComponent("prelude.loom"))
+        let functions = [("ui", "publish", "action", 1), ("ui", "beep", "action", 0), ("ui", "confirm", "action", 6), ("ui", "ask", "async", 1), ("app", "closeModal", "action", 1)]
+        let libraries = ["ui", "app"].map { library in
+            let entries = functions.filter { $0.0 == library }.map { function in
+                let parameters = (0..<function.3).map { "\"p\($0)\"" }.joined(separator: ",")
+                return "{\"name\":\"\(function.1)\",\"summary\":\"\",\"kind\":\"\(function.2)\",\"access\":\"user\",\"parameters\":[\(parameters)],\"optional\":\(function.3)}"
+            }
+            return "{\"name\":\"\(library)\",\"summary\":\"\",\"functions\":[\(entries.joined(separator: ","))]}"
+        }
+        try Data("[\(libraries.joined(separator: ","))]".utf8).write(to: folder.appendingPathComponent("TelegramLibraries.json"))
+        try write("other", "meta presentation = \"modal\"\nRect().frame(height: 60)")
+        for (body, stays) in [("emit(\"finish\")", false), ("ui.publish(\"close\")", false), ("let answer = await ui.ask([\"title\": \"Discard?\"])\nif answer.ok { step = 5 }", false),
+                              ("step = 0\nemit(\"finish\")", false), ("step = 1\napp.closeModal(true)", false), ("step = step + 1\nemit(\"back\")", true), ("if step > 0 { emit(\"finish\") }", true),
+                              ("ui.publish(1)\nui.confirm(\"discard\", nil, \"Discard?\")", true), ("emit(\"open\", \"other\")\nemit(\"finish\")", true), ("ui.beep()", true)] {
+            _ = try openModal("import ui\nimport app\nstate step = 0\non close() {\n\(body)\n}\nRect().frame(height: 60)", "[:]", "--prelude", path("prelude"))
+            let card = Desktop.card
+            try press("escape")
+            XCTAssertEqual(Desktop.layers.contains { $0.card === card }, stays, body)
+        }
+        _ = try openModal("meta button = \"Save\"\nmeta cancelButton = \"Back\"\non cancel() { emit(\"finish\") }\nRect().frame(height: 60)")
+        click(try spot("modal.cancel"))
+        XCTAssertNil(Desktop.card)
+    }
+
+    func testTheButtonsOfAModalStandAsItAsks() throws {
+        let body = "meta button = \"Save\"\nmeta buttonState = \"button\"\nstate button = nil\nstate saved = 0\non primary() { saved = saved + 1 }\nRect().frame(height: 60)"
+        let plain = try openModal("meta cancelButton = \"Cancel\"\nmeta buttonHeight = 50\n" + body)
+        XCTAssertEqual(plain.height, 110)
+        XCTAssertEqual(try spot("modal.primary").y, plain.maxY - 25)
+        XCTAssertLessThan(try spot("modal.cancel").x, try spot("modal.primary").x)
+        click(try spot("modal.primary"))
+        XCTAssertEqual(top?.runtime.value(of: "saved"), .int(1))
+        let leading = try openModal("meta cancelButton = \"Cancel\"\nmeta cancelAlign = \"leading\"\n" + body)
+        XCTAssertLessThan(try spot("modal.cancel").x, leading.midX - 100)
+        let glass = try openModal("meta cancelButton = \"Cancel\"\nmeta buttonLayout = \"glass\"\nmeta cancelButtonState = \"asks\"\nstate asks = true\n" + body)
+        XCTAssertEqual([try spot("modal.cancel"), try spot("modal.primary")], [CGPoint(x: glass.midX - 77.5, y: glass.maxY - 30), CGPoint(x: glass.midX + 77.5, y: glass.maxY - 30)])
+        top?.show(["asks": .bool(false), "button": .record(["loading": .bool(true)])])
+        draw()
+        XCTAssertNil(Desktop.card?.window.elementFrame("modal.cancel"))
+        XCTAssertEqual(try spot("modal.primary"), CGPoint(x: glass.midX, y: glass.maxY - 40))
+        click(try spot("modal.primary"))
+        XCTAssertEqual(top?.runtime.value(of: "saved"), .int(0))
+        top?.show(["button": .record(["hidden": .bool(true)])])
+        draw()
+        XCTAssertNil(Desktop.card?.window.elementFrame("modal.primary"))
+        XCTAssertEqual(Desktop.card?.frame, glass)
+        top?.show(["button": .record(["collapsed": .bool(true)])])
+        draw()
+        XCTAssertEqual(Desktop.card?.frame.height, 60)
+    }
+
+    func testAModalHasTheSizeItAsksFor() throws {
+        let rows = "ScrollView { VStack(spacing: 0) { for i in range(0, 3) { Rect().frame(height: 30).fillWidth() } } }"
+        for (meta, width, height) in [("meta width = 200\nmeta height = 120\nmeta size = \"fixed\"\n", 200, 120), ("title \"Rows\"\nmeta width = 200\nmeta height = 120\nmeta size = \"fixed\"\n", 200, 176),
+                                      ("meta fixedHeight = 300\n", 340, 300), ("title \"Rows\"\nmeta fixedHeight = 300\nmeta button = \"Save\"\n", 340, 416), ("meta minHeight = 200\n", 340, 200),
+                                      ("meta maxHeight = 70\n", 340, 70), ("meta windowHeightInset = 580\n", 340, 60)] as [(String, CGFloat, CGFloat)] {
+            XCTAssertEqual(try openModal(meta + rows).size, CGSize(width: width, height: height), meta)
+        }
+        _ = try openModal("meta modalWidthState = \"wide\"\nstate wide = 0\n" + rows)
+        for (wide, width) in [(0, 340), (400, 400), (100, 280)] as [(Int, CGFloat)] {
+            top?.show(["wide": .int(wide)])
+            draw()
+            XCTAssertEqual(Desktop.card?.frame.width, width)
+        }
+    }
+
+    func testAModalHasTheSurfaceItAsksFor() throws {
+        for (meta, surface, shadow) in [("", "background", 0.24), ("meta background = \"clear\"\n", "background", 0.24), ("meta background = \"clear\"\nmeta modalBackground = \"card\"\n", "card", 0.24),
+                                        ("meta background = \"red\"\nmeta modalBackground = \"card\"\n", "red", 0.24), ("meta background = \"clear\"\nmeta modalBackground = \"clear\"\n", "clear", 0),
+                                        ("meta background = \"clear\"\nmeta modalBackground = \"card\"\nmeta modalBackgroundState = \"fill\"\n", "#102030", 0.24)] {
+            _ = try openModal(meta + "meta border = true\nstate fill = \"#102030\"\nRect().frame(height: 60)")
+            let ink = top?.type.palette.ink(ColorRef(string: surface)) ?? .clear
+            XCTAssertEqual([look("surface"), look("shadow"), look("line")], [Card.hex(ink), .double(shadow), .double(shadow > 0 ? 1 : 0)], meta)
+        }
+        _ = try openModal("meta dim = false\nRect().frame(height: 60)")
+        XCTAssertEqual(look("dims"), .bool(false))
+    }
+
+    func testADocumentFadesOutBehindTheButtonsOfItsModal() throws {
+        let card = "meta modalBackground = \"card\"\n"
+        for (meta, colors) in [("", nil), (card, ["background", "card"]), ("meta background = \"red\"\n", ["red", "background"]), ("meta background = \"clear\"\n" + card, nil), ("meta background = \"card\"\n" + card, nil),
+                               (card + "meta contentFlowsBehind = false\n", ["card", "card"]), (card + "meta footerFade = false\n", nil), (card + "meta buttonShadow = true\n", nil)] as [(String, [String]?)] {
+            let frame = try openModal(meta + "meta button = \"Save\"\nRect().frame(height: 60)")
+            let palette = try XCTUnwrap(top).type.palette
+            XCTAssertEqual(look("row"), colors.map { .list($0.map { Card.hex(palette.ink(.token($0), "background")) }) } ?? .null, meta)
+            XCTAssertEqual(Desktop.card?.window.elementFrame("modal.row"), colors.map { _ in CGRect(x: frame.minX, y: frame.maxY - 60, width: frame.width, height: 60) }, meta)
+        }
     }
 
     func testAPopoverOpensAtItsControlInsideTheWindow() throws {

@@ -541,6 +541,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) {
         if let emitted, emitted(name, args) { return }
+        mock.unanswered += 1
         Log.note("event \(name)(\(args.map(\.text).joined(separator: ", ")))")
     }
 
@@ -868,7 +869,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var isHeldFromCapture: () -> Bool = { false }
     var showsGuarded: Bool { isShielded || painter.showsGuarded || nested.values.contains(where: \.showsGuarded) || painter.departures.contains(where: \.window.showsGuarded) }
 
-    private func takeUpdates() {
+    func takeUpdates() {
         for (name, value) in updates { runtime.set(name, value) }
         updates = [:]
     }
@@ -3798,6 +3799,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     @discardableResult
     func send(_ name: String, _ arguments: [Value] = []) -> Bool { runtime.handle(name, arguments) }
+
+    var unanswered: Int { mock.unanswered }
 
     func meta(_ key: String) -> Value? { openingMeta[key] ?? document.meta[key] }
 

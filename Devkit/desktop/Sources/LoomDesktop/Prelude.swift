@@ -201,6 +201,10 @@ struct Prelude {
         if registry.function("ui.pass", kind: .action) != nil {
             registry.implementAction("ui.pass") { _, call in (call.renderer as? Screen)?.passEvent() }
         }
+        for name in ["ui.done", "app.closeModal"] where registry.function(name, kind: .action) != nil {
+            registry.implementAction(name) { _, call in _ = (call.renderer as? Screen)?.emitted?("close", []) }
+        }
+        if registry.function("ui.beep", kind: .action) != nil { registry.implementAction("ui.beep") { _, _ in } }
         Screen.implementMenu(in: registry)
         Screen.implementConfirm(in: registry)
         if registry.function("ui.focus", kind: .action) != nil {

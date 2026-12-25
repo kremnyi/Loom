@@ -227,6 +227,7 @@ final class Mock: ScreenLibraries {
     private let scripts: [String: Value]
     private let clock: Clock
     private var cursors: [String: Int] = [:]
+    var unanswered = 0
 
     init(_ scripts: [String: Value], clock: Clock) {
         self.scripts = scripts
@@ -259,7 +260,11 @@ final class Mock: ScreenLibraries {
                     result.implement(name) { [weak self] in self?.respond(name, $0)?.value ?? .null }
                 case .action:
                     result.implementAction(name) { [weak self] arguments, call in
-                        guard let self, let response = self.respond(name, arguments) else { return }
+                        guard let self else { return }
+                        guard let response = self.respond(name, arguments) else {
+                            self.unanswered += 1
+                            return
+                        }
                         for reply in response.replies {
                             guard let handler = reply["handler"]?.asString else { continue }
                             self.clock.schedule((reply["delayMs"]?.asDouble ?? 0) / 1000) {
@@ -280,6 +285,7 @@ final class Mock: ScreenLibraries {
                     result.implementAsync(name) { [weak self] arguments, call in
                         guard let self else { return }
                         let response = self.respond(name, arguments)
+                        if response == nil { self.unanswered += 1 }
                         self.clock.schedule(response?.delay ?? 0) {
                             if let failure = response?.failure { call.fail(failure) } else { call.reply(response?.value ?? .null) }
                         }

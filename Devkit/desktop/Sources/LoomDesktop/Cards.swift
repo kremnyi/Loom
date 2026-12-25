@@ -5,9 +5,6 @@ import LoomCore
 import LoomLayoutPlans
 
 final class Card {
-    static let header: CGFloat = 56
-    static let inset: CGFloat = 46
-    static let footer: CGFloat = 60
     static let gap: CGFloat = 4
     static let margin: CGFloat = 12
     static let reach: CGFloat = 20
@@ -23,6 +20,50 @@ final class Card {
     state focuses = false
     state card = nil
 
+    component CardRightButton(right) {
+        ZStack(alignment: .center) {
+            if right.image != "" { Image(right.image) } else { Text(right.title).font(size: 13, weight: .medium).color(.text).lineLimit(1).padding(h: 14) }
+        }.frame(minWidth: 36, height: 36).cornerRadius(18)
+    }
+    component CardHeaderSide(card) {
+        HStack(spacing: 0) {
+            Rect().frame(width: card.closes || card.right == nil ? 56 : 20, height: 1)
+            if card.right != nil { CardRightButton(card.right) }
+        }.opacity(0).accessibility(role: "none")
+    }
+    component CardTextButton(title, ink, height) {
+        ZStack(alignment: .center) { Text(title).font(size: 13, weight: .medium).color(ink).lineLimit(1) }.frame(height: height).accessibility(title, role: "button")
+    }
+    component CardFooter(card) {
+        if card.layout == "plain" {
+            HStack(spacing: 30, alignment: .center) {
+                if card.leading { CardTextButton(card.cancel, card.cancelInk, card.footer - 10).onTap { emit("cancel") }.id("modal.cancel") }
+                Spacer()
+                if !card.leading { CardTextButton(card.cancel, card.cancelInk, card.footer - 10).onTap { emit("cancel") }.id("modal.cancel") }
+                if !card.hidden {
+                    ZStack(alignment: .center) {
+                        CardTextButton(card.button, "accent", card.footer - 10).opacity(card.loading ? 0 : card.enabled ? 1 : 0.5)
+                        if card.loading { InfiniteProgress(nil, lineWidth: 2).color(.accent).frame(width: 18, height: 18) }
+                    }.disabled(!card.enabled).onTap { emit("primary") }.id("modal.primary")
+                }
+            }.padding(leading: card.leading ? 20 : 0, trailing: 30).fillWidth().frame(height: card.footer)
+        } else {
+            HStack(spacing: 10, alignment: .center) {
+                if card.layout == "glass" {
+                    if card.filled { CardTextButton(card.cancel, "text", 40).grow().background("text@0.1").cornerRadius(20).onTap { emit("cancel") }.id("modal.cancel") }
+                    else { CardTextButton(card.cancel, "text", 40).grow().glass(radius: 20, interactive: true).onTap { emit("cancel") }.id("modal.cancel") }
+                }
+                if card.hidden { Spacer() } else {
+                    ZStack(alignment: .center) {
+                        Button(card.loading ? "" : card.button) { emit("primary") }.fontSize(14).fillWidth().frame(height: 40).cornerRadius(20)
+                            .background(card.destructive ? "red" : "accent").disabled(!card.enabled).accessibility(card.button, role: "button").id("modal.primary")
+                        if card.loading { InfiniteProgress(nil, lineWidth: 2).color("white").frame(width: 18, height: 18) }
+                    }.grow().frame(height: 40)
+                }
+            }.padding(h: 20).fillWidth().frame(height: card.layout == "glass" ? card.footer : 40)
+        }
+    }
+
     ZStack(alignment: .topLeading) {
         if covers { Media("below").fillWidth().fillHeight().accessibility(role: modal ? "none" : "") }
         ZStack(alignment: .topLeading) {
@@ -33,22 +74,35 @@ final class Card {
                     ZStack(alignment: .topLeading) {
                         Rect().fill("clear").fillWidth().fillHeight().accessibility(role: "none").onTap {}
                         if card.edge { Rect().gradient(colors: [card.surface, card.fade], stops: [0.82, 1], angle: 90).fillWidth().fillHeight() }
-                        VStack(spacing: 0, alignment: .center) {
-                            Text(card.title).font(size: 14, weight: .medium).color(.text).lineLimit(2).textAlign(.center)
-                        }.justify(.center).padding(h: 56).fillWidth().fillHeight()
+                        HStack(spacing: 0, alignment: .center) {
+                            CardHeaderSide(card)
+                            VStack(spacing: 2, alignment: .center) {
+                                Text(card.title).font(size: 14, weight: .medium).color(.text).lineLimit(card.subtitle == "" ? 2 : 1).textAlign(.center).id("modal.title")
+                                if card.subtitle != "" { Text(card.subtitle).font(size: 13).color(.secondary).lineLimit(1).id("modal.subtitle") }
+                            }.justify(.center).fillWidth().fillHeight()
+                            CardHeaderSide(card)
+                        }.fillWidth().fillHeight()
                         if card.closes {
                             ZStack(alignment: .center) {
                                 Path("M0 0L11 11M11 0L0 11").frame(width: 11, height: 11).border(.grayIcon, width: 1.6).lineCap("round")
-                            }.frame(width: 36, height: 36).cornerRadius(18).hoverColor(.highlight).accessibility("Close").onTap { emit("close") }.margin(leading: 10, top: 10)
+                            }.frame(width: 36, height: 36).cornerRadius(18).hoverColor(.highlight).accessibility("Close").onTap { emit("closeButton") }.margin(leading: 10, top: 10)
+                        }
+                        if card.right != nil {
+                            HStack(spacing: 0) {
+                                Spacer()
+                                CardRightButton(card.right).hoverColor(.highlight).onTap { emit("rightButton") }.accessibility(card.right.label, role: "button").id("modal.right")
+                            }.padding(h: 10, v: 10).fillWidth()
                         }
                     }.fillWidth().frame(height: 56).zIndex(1)
                 }
                 Media("content").fillWidth().frame(height: card.room).margin(top: card.top).takesFocus(focuses)
                 if card.button != nil {
-                    Button(card.button) { emit("primary") }.fontSize(14).frame(width: card.width - 40, height: 40).cornerRadius(20)
-                        .background(card.destructive ? "red" : "accent").disabled(!card.enabled).margin(leading: 20, top: card.height - 60)
+                    ZStack(alignment: .topLeading) {
+                        if card.row != nil { Rect().gradient(colors: card.row, angle: 90).fillWidth().frame(height: card.footer).accessibility(role: "none").id("modal.row") }
+                        CardFooter(card)
+                    }.fillWidth().margin(top: card.height - card.footer)
                 }
-            }.frame(width: card.width, height: card.height).background(card.surface).cornerRadius(card.radius).clip()
+            }.frame(width: card.width, height: card.height).background(card.surface).cornerRadius(card.radius).border("secondary@0.1", width: card.line ?? 0).clip()
                 .shadow(color: .black, radius: card.blur, y: 0, opacity: card.shadow).margin(leading: card.x, top: card.y).id("card")
         }.fillWidth().fillHeight().id("whole")
     }.fillWidth().fillHeight()
@@ -115,19 +169,36 @@ final class Card {
         motion = below == nil || PressFades.areInstant ? CardMotion() : CardMotion(isModal ? .bottomToCenter : .alpha, still: content.reducesMotion)
         content.paintsBackground = false
         window = try Screen(document: Self.chrome.get(), title: content.title, size: below?.viewport ?? Self.windowSize(for: content),
-                            state: ["modal": .bool(isModal), "covers": .bool(below != nil), "focuses": .bool(takesFocus)], rightToLeft: content.rightToLeft)
+                            state: ["modal": .bool(isModal), "covers": .bool(below != nil), "focuses": .bool(takesFocus)], rightToLeft: content.rightToLeft, images: content.images)
         window.takeTheme(of: content)
         window.embedded = { [weak self] in $0 == "content" ? content : self.flatMap(Desktop.screen(under:)) }
         window.keyScreen = { [weak self, weak content] in self.flatMap { $0.hasKeys ? nil : Desktop.screen(under: $0) } ?? content }
-        window.emitted = { [weak content] name, _ in
-            guard let content else { return false }
-            return name == "primary" ? content.send(name) : Desktop.close(content)
+        window.emitted = { [weak self] name, _ in self?.perform(name) == true }
+    }
+
+    private func perform(_ name: String) -> Bool {
+        switch name {
+        case "primary": return content.send(name)
+        case "rightButton": return window.elementFrame("modal.right").map { button in content.openMenus(under: button) { content.send(name) } } != nil
+        case "cancel": return ask(name, "close")
+        case "closeButton": return !ModalChrome(content: content).closable || ask(name, "close")
+        default: return dismiss()
         }
     }
 
     func goOn(from old: Card) { (motion, dim) = (old.motion, old.dim) }
 
     func moveAnchor(from old: Screen, to next: Screen) { anchor = anchor?.moved(from: old, to: next) }
+
+    func dismiss() -> Bool { isModal ? !ModalChrome(content: content).closable || ask("close") : Desktop.close(content) }
+
+    private func ask(_ handlers: String...) -> Bool {
+        guard let handler = handlers.first(where: content.runtime.hasHandler) else { return Desktop.close(content) }
+        let unanswered = content.unanswered, state = content.runtime.slots
+        content.send(handler)
+        let stays = content.unanswered == unanswered || Desktop.card !== self || window.showsMenu || content.runtime.slots != state
+        return stays || Desktop.close(content)
+    }
 
     var closesItself: Bool { !isModal && content.meta("autoclose")?.isTruthy != false }
     var followsAnchor: Bool { anchor != nil }
@@ -183,7 +254,7 @@ final class Card {
 
     func moves(under light: inout Double, at time: Double) -> Bool {
         motion.advance(to: time)
-        if isModal, !motion.leaves { dim = Double(ModalDimHandover.alpha(of: CGFloat(Self.dimming), under: CGFloat(light))) }
+        if isModal, !motion.leaves { dim = !ModalChrome(content: content).dims ? 0 : Double(ModalDimHandover.alpha(of: CGFloat(Self.dimming), under: CGFloat(light))) }
         light *= 1 - dim * motion.whole.opacity
         window.painter.poses = motion.poses(dimmed: dim / Self.dimming)
         return motion.isRunning
@@ -205,39 +276,33 @@ final class Card {
 
     private static func length(_ key: String, _ content: Screen) -> CGFloat? { content.meta(key)?.asFiniteDouble.flatMap { $0 > 0 ? CGFloat($0) : nil } }
 
-    private static func width(_ content: Screen) -> CGFloat { max(280, length("width", content) ?? 340) }
-
     private static func windowSize(for content: Screen) -> CGSize {
         let usual = content.initialSize
-        return content.options?.size ?? CGSize(width: max(usual.width, width(content) + 80), height: max(usual.height, 700))
+        return content.options?.size ?? CGSize(width: max(usual.width, ModalChrome(content: content).size.width + 80), height: max(usual.height, 700))
     }
 
     static func hex(_ ink: Ink) -> Value { .string("#" + String(UInt64(ink.packed) + 0x1_0000_0000, radix: 16).dropFirst()) }
 
     private func modal(in size: CGSize, scale: Double, time: Double) -> [String: Value] {
-        let title = content.document.title, closes = content.meta("closeButton")?.isTruthy == true, button = content.meta("button")?.asString
-        let hasHeader = content.meta("header")?.isTruthy ?? (!title.isEmpty || closes), edged = content.meta("headerEdge")?.isTruthy != false
-        let footer = button == nil ? 0 : Self.footer, width = max(1, min(Self.width(content), size.width - 2 * Self.margin))
-        let limit = min(900, max(100, size.height - 130 - footer))
-        let natural = content.measure(width: width, limit: limit, inset: hasHeader ? Self.inset : 0, scale: scale, time: time)
-        let top = hasHeader && natural.list == nil ? Self.header : 0
-        let height = min(limit, natural.list == nil ? Self.length("height", content) ?? natural.height + top : natural.height) + footer
-        frame = ModalContainerLayout.centered(CGSize(width: width, height: min(height.rounded(.up), size.height)), in: size)
-        let isScrolled = natural.list.map { $0.scrollOffset.y > 0 } == true
+        content.takeUpdates()
+        let chrome = ModalChrome(content: content), hasHeader = chrome.hasHeader, inset = chrome.inset, asked = chrome.size
+        let width = max(1, min(asked.width, size.width - 2 * Self.margin)), room = size.height - 130 - (chrome.footer?.height ?? 0)
+        let limit = asked.isFixed ? (asked.height ?? 0) + (hasHeader ? ModalChrome.header : 0) : min(900, max(100, room))
+        let natural = content.measure(width: width, limit: limit, inset: inset, scale: scale, time: time)
+        let top = hasHeader && natural.list == nil ? ModalChrome.header : 0, footer = chrome.footer, bottom = footer?.height ?? 0
+        var height = min(limit, natural.list == nil ? Self.length("height", content) ?? natural.height + top : natural.height)
+        if let body = asked.body(natural.height - (natural.list == nil ? 0 : inset), in: size.height, room: room) { height = body + (hasHeader ? ModalChrome.header : 0) }
+        frame = ModalContainerLayout.centered(CGSize(width: width, height: min((height + bottom).rounded(.up), size.height)), in: size)
+        let isScrolled = natural.list.map { $0.scrollOffset.y > 0 } == true, edged = content.meta("headerEdge")?.isTruthy != false
         let edge = edged && (isScrolled || content.meta("headerActive")?.isTruthy == true)
-        var look: [String: Value] = [
-            "header": .bool(hasHeader && (!title.isEmpty || closes || edge)), "title": .string(content.localized(title)), "closes": .bool(closes),
-            "edge": .bool(edge), "top": .double(Double(top)), "room": .double(Double(max(0, frame.height - top - footer))),
-            "surface": Self.hex(content.background), "fade": Self.hex(content.background.opaque(0)), "radius": .int(20), "blur": .int(14), "shadow": .double(0.24),
+        let title = chrome.title, subtitle = chrome.subtitle, closes = chrome.closes, right = chrome.right, surface = chrome.surface
+        let look: [String: Value] = [
+            "header": .bool(hasHeader && (!title.isEmpty || !subtitle.isEmpty || closes || right != .null || edge)), "title": .string(title), "subtitle": .string(subtitle),
+            "closes": .bool(closes), "right": right, "edge": .bool(edge), "top": .double(Double(top)), "room": .double(Double(max(0, frame.height - top - bottom))),
+            "surface": Self.hex(surface), "fade": Self.hex(surface.opaque(0)), "radius": .int(20), "blur": .int(14), "shadow": .double(surface.a > 0 ? 0.24 : 0),
+            "line": .double(chrome.isBordered ? 1 / scale : 0),
         ]
-        if let button {
-            func slot(_ name: String) -> Value? { content.meta(name)?.asString.flatMap { content.runtime.value(of: $0) } }
-            let state = slot("buttonState")?.fields ?? [:]
-            look["button"] = .string(content.localized(state["title"]?.asString ?? button))
-            look["enabled"] = .bool((slot("buttonEnabled") ?? state["enabled"])?.isTruthy ?? true)
-            look["destructive"] = .bool(state["destructive"]?.isTruthy ?? (content.meta("buttonStyle")?.asString == "destructive"))
-        }
-        return look
+        return look.merging(footer?.look ?? [:]) { $1 }
     }
 
     private func popoverFrame(in size: CGSize) -> CGRect {

@@ -271,7 +271,7 @@ extension Desktop {
         for page in pages.dropFirst().prefix(while: \.isMoving) { page.rest() }
     }
 
-    static func goBack() -> Bool { isTurning || close() }
+    static func goBack() -> Bool { isTurning || (card?.dismiss() ?? close()) }
 
     static func endSearch() -> Bool { layers.last?.page?.endSearch() == true }
 
