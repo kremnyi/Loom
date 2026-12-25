@@ -3714,7 +3714,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     static let editKeys = ["enter", "backspace", "delete", "left", "right", "up", "down", "home", "end", "tab", "escape", "pageup", "pagedown", "a", "c", "x", "z", "space"]
-    static let keys = editKeys + "bdefghijklmnopqrstuwy0123456789".map(String.init) + ["menu"]
+    static let keys = editKeys + "bdefghijklmnopqrstuwy0123456789".map(String.init) + ["menu"] + LoomKeyNames.signs
     static let documented = ["enter": "return", "backspace": "delete", "delete": "forwardDelete", "left": "left", "right": "right", "up": "up", "down": "down",
                                      "home": "home", "end": "end", "escape": "escape", "pageup": "pageUp", "pagedown": "pageDown", "space": "space"]
 
