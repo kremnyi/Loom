@@ -476,6 +476,7 @@ struct LoomShapeCoverage {
     }
 
     static func joined(_ areas: [LoomShapeCoverage], evenOdd: Bool, width: Int, height: Int) -> [Float] {
+        let areas = areas.filter { $0.visible(in: width, height) != nil }
         var whole = [Int32](repeating: 0, count: width * height), parts = whole, values = [Float](repeating: 0, count: whole.count)
         for area in areas {
             let columns = area.columns(in: width)
@@ -492,9 +493,10 @@ struct LoomShapeCoverage {
             if parts[index] == 0 || covers && !evenOdd {
                 values[index] = covers ? 1 : 0
             } else if parts[index] > 1 {
-                let corner = CGPoint(x: CGFloat(index % width), y: CGFloat(index / width))
+                let corner = CGPoint(x: CGFloat(index % width), y: CGFloat(index / width)), pixel = CGRect(origin: corner, size: CGSize(width: 1, height: 1))
+                let near = areas.filter { $0.frame.intersects(pixel) }
                 values[index] = share { spot in
-                    let count = areas.filter { $0.shape.contains(CGPoint(x: corner.x + spot.x, y: corner.y + spot.y).applying($0.place)) }.count
+                    let count = near.filter { $0.shape.contains(CGPoint(x: corner.x + spot.x, y: corner.y + spot.y).applying($0.place)) }.count
                     return evenOdd ? count % 2 == 1 : count > 0
                 }
             } else if covers {
