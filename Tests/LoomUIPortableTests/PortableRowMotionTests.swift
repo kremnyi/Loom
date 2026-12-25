@@ -3,7 +3,7 @@ import Foundation
 import LoomCompiler
 import LoomCore
 @testable import LoomNavigation
-@testable import LoomUI
+@_spi(LoomDesktop) @testable import LoomUI
 import XCTest
 
 final class PortableRowMotionTests: XCTestCase {
@@ -428,11 +428,11 @@ final class PortableRowMotionTests: XCTestCase {
             show([1, 2, 3, 4], in: view)
             (try? hosted(4, in: view))?.first?.slide(from: CGPoint(x: 40, y: 0), LoomCurve(kind: .timing("linear"), duration: 0.2, delay: 0), completion: nil)
         }
-        let hosted = try hosted(4, in: view)[0]
+        let entering = try hosted(4, in: view)[0]
         for (passed, left, top) in [(0, 50, 90), (0.2, 30, 75), (0.21, 10, 60)] as [(Double, CGFloat, CGFloat)] {
             pass(passed)
-            XCTAssertEqual(hosted.shownFrame.minX, left, accuracy: 0.01)
-            XCTAssertEqual(hosted.shownFrame.minY, top, accuracy: 0.01)
+            XCTAssertEqual(entering.shownFrame.minX, left, accuracy: 0.01)
+            XCTAssertEqual(entering.shownFrame.minY, top, accuracy: 0.01)
         }
     }
 

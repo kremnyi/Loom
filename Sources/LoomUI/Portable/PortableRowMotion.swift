@@ -29,7 +29,9 @@ public final class LoomRowMotion {
         guard !removing.isEmpty else { return }
         let raised = view.raisedLayers(in: rows)
         for id in removing {
-            ghosts[id] = rows[id].map { (view.surface.ghost(of: $0), view.hostedGhost(of: view.hostedViews(in: $0) + (raised[ObjectIdentifier($0)] ?? []).map(\.view), in: view.surface.shownFrame(of: $0).frame)) }
+            guard let row = rows[id] else { continue }
+            let hosted = view.hostedViews(in: row) + (raised[ObjectIdentifier(row)] ?? []).map { $0.view }
+            ghosts[id] = (view.surface.ghost(of: row), view.hostedGhost(of: hosted, in: view.surface.shownFrame(of: row).frame))
         }
     }
 
@@ -102,11 +104,11 @@ private extension LoomView {
 
     func settledFrame(of hosted: LoomHostView) -> CGRect { element(mounting: hosted).map(rect) ?? hosted.frame }
 
-    func raisedLayers(in rows: [AnyHashable: Element]) -> [ObjectIdentifier: [(element: Element, view: LoomLayerView)]] {
+    func raisedLayers(in rows: [AnyHashable: Element]) -> [ObjectIdentifier: [(element: Element, view: LoomHostView)]] {
         let ids = Set(rows.values.map { ObjectIdentifier($0) })
         return hostedLayersInPlace.filter { !surface.drawsLayer(of: $0.element) }.reduce(into: [:]) { raised, layer in
             guard let row = sequence(first: layer.element, next: \.parent).first(where: { ids.contains(ObjectIdentifier($0)) }) else { return }
-            raised[ObjectIdentifier(row), default: []].append(layer)
+            raised[ObjectIdentifier(row), default: []].append((layer.element, layer.view))
         }
     }
 
