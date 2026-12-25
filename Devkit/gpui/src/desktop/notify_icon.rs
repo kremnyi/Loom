@@ -1,4 +1,4 @@
-use super::stay;
+use super::{stay, window_icon::fit};
 use gpui::App;
 use image::{RgbaImage, imageops};
 use safer_ffi::prelude::*;
@@ -50,7 +50,7 @@ const ENTRY_LIMIT: usize = 512;
 const DEPTH_LIMIT: u32 = 8;
 const FILE_LIMIT: u64 = 4 << 20;
 const SIDE_LIMIT: u32 = 1024;
-const BASE_ICON: i32 = 16;
+const BASE_ICON: u32 = 16;
 const BASE_DPI: u32 = 96;
 
 static HOST: Mutex<Option<WindowMain>> = Mutex::new(None);
@@ -239,10 +239,18 @@ impl Debounce {
     }
 }
 
+fn side(metric: co::SM, base: u32, dpi: u32) -> u32 {
+    let dpi = dpi.max(BASE_DPI);
+    let from_system = GetSystemMetricsForDpi(metric, dpi).ok().and_then(|side| u32::try_from(side).ok()).filter(|side| *side > 0);
+    from_system.unwrap_or((base * dpi).div_ceil(BASE_DPI))
+}
+
 pub(super) fn icon_side(dpi: u32) -> u32 {
-    let side = (BASE_ICON as u32 * dpi.max(BASE_DPI)).div_ceil(BASE_DPI).max(BASE_ICON as u32);
-    let from_system = GetSystemMetricsForDpi(co::SM::CXSMICON, dpi.max(BASE_DPI)).ok().and_then(|side| u32::try_from(side).ok()).filter(|side| *side > 0);
-    from_system.unwrap_or(side)
+    side(co::SM::CXSMICON, BASE_ICON, dpi)
+}
+
+pub(super) fn large_icon_side(dpi: u32) -> u32 {
+    side(co::SM::CXICON, 2 * BASE_ICON, dpi)
 }
 
 fn resolve(name: &str, base: Option<&Path>) -> Option<PathBuf> {
@@ -271,16 +279,6 @@ fn load(path: &Path) -> Option<RgbaImage> {
         return None;
     }
     decode_image(&std::fs::read(path).ok()?)
-}
-
-fn fit(width: u32, height: u32, side: u32) -> Option<(u32, u32, u32, u32)> {
-    if width == 0 || height == 0 || side == 0 {
-        return None;
-    }
-    let long = width.max(height) as u64;
-    let scaled = |value: u32| ((value as u64 * side as u64 + long / 2) / long).clamp(1, side as u64) as u32;
-    let (w, h) = (scaled(width), scaled(height));
-    Some((w, h, (side - w) / 2, (side - h) / 2))
 }
 
 pub(super) fn pixels(image: &RgbaImage, side: u32) -> Option<Vec<u8>> {
@@ -743,6 +741,7 @@ mod tests {
         assert!(icon_side(96) >= 16);
         assert!(icon_side(192) >= 32);
         assert!(icon_side(144) > icon_side(96));
+        assert!(large_icon_side(96) > icon_side(96));
         assert_eq!(fit(64, 64, 16), Some((16, 16, 0, 0)));
         assert_eq!(fit(64, 32, 16), Some((16, 8, 0, 4)));
         assert_eq!(fit(32, 64, 16), Some((8, 16, 4, 0)));

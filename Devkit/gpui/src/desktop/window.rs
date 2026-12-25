@@ -388,6 +388,8 @@ fn selected(_: &App) -> Option<String> {
 
 pub fn settle(window: &mut Window, cx: &mut App) {
     panes::enter(window);
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    super::window_icon::show(panes::current(), window);
     if PENDING.with_borrow_mut(|p| std::mem::take(&mut p.paste)) {
         paste(cx);
     }
@@ -861,6 +863,8 @@ pub fn screen_view(window: &mut Window, cx: &mut Context<Screen>) -> Screen {
 
 pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>) -> Screen {
     panes::opened(pane, window);
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    super::window_icon::show(pane, window);
     surface::opened();
     surface::set_visible(window.is_visible());
     if let Some(id) = IDENTITY.with_borrow(Option::clone) {
@@ -897,11 +901,13 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
         window.refresh();
     });
     window.on_window_should_close(cx, move |window, _| !stay::takes_close(pane, window));
-    let bounds = cx.observe_window_bounds(window, |_, window, _| {
+    let bounds = cx.observe_window_bounds(window, move |_, window, _| {
         panes::enter(window);
         place::report(window);
         #[cfg(target_os = "windows")]
         super::web::moved();
+        #[cfg(target_os = "windows")]
+        super::window_icon::show(pane, window);
     });
     report_presence(window);
     Screen { pane, focus, _visibility: visibility, _activation: activation, _bounds: bounds }
