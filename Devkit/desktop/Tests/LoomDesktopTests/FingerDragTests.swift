@@ -60,10 +60,10 @@ final class FingerDragTests: XCTestCase {
         HostWindow.glidesAfterLift = true
         defer { HostWindow.glidesAfterLift = kept }
         for touches in [false, true] {
-            var now = 0.0
             let screen = try open("ScrollView { Rect().frame(width: 200, height: 9000) }.id(\"list\")")
+            var now = time
             screen.clock.uptime = { now }
-            screen.frame(size, scale: 1, time: 0)
+            screen.frame(size, scale: 1, time: now)
             for _ in 0..<12 {
                 now += 0.008
                 Desktop.window.scrolled(point, dx: 0, dy: -16, precise: true)
