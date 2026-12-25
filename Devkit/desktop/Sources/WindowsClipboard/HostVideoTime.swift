@@ -2,9 +2,7 @@
 import PlatformServices
 
 enum HostVideoTime {
-    static let second: Int64 = 10_000_000
-
-    static func seconds(_ ticks: Int64) -> Double { Double(ticks) / Double(second) }
+    private static let second: Int64 = 10_000_000
 
     static func ticks(_ time: PlatformVideoTime) -> Int64? {
         let scale = Int64(time.timescale)

@@ -22,7 +22,6 @@ final class CameraLayer: SimpleLayer, PlatformVideoSurface {
     }
 
     func clear() { present(nil) }
-    func setAspectFill(_ fill: Bool) { contentsGravity = fill ? .resizeAspectFill : .resizeAspect }
 
     private func present(_ picture: LoomPixelImage?) {
         let isFirst: Bool = lock.withLock {
