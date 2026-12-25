@@ -94,7 +94,7 @@ final class ChartLayer: LoomLayer, ChartDisplaying {
 
     private var targetRange: ClosedRange<Double> { state.targetRange }
     private var pieHover: ChartMotion.PieHover? { state.pieHover }
-    private var leadingInterval: Double { LoomChartLayerPlan.leadingInterval(usesTrailingBuckets: effectiveType.usesTrailingBuckets, stepInterval: data.stepInterval) }
+    private var leadingInterval: Double { data.leadingInterval(for: effectiveType) }
     private var plotXMin: Double { data.xMin - leadingInterval }
 
     func reset() {
@@ -304,44 +304,41 @@ final class ChartLayer: LoomLayer, ChartDisplaying {
     }
 
     private func renderNow() {
-        guard ChartPresentationLayout.canRender(bounds: bounds) else { return }
+        guard bounds.width > 1, bounds.height > 1 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
 
-        let stage = ChartStage(error: options.error, loading: options.loading, skeletonSeries: options.skeletonSeries, header: options.header)
-        show(stage)
-        switch stage {
+        show(options.stage)
+        switch options.stage {
         case .error: return showErrorState()
-        case let .skeleton(series): return showSkeletonState(series: series)
+        case .skeleton: return showSkeletonState()
         case .plot: break
         }
 
         let pr = plotRect()
-        if ChartPresentationLayout.needsAxisResync(axisScaleHeight: state.scaleHeight, plotHeight: pr.height) { syncTargets(animate: false) }
-        headerLayer.frame = ChartPresentationLayout.headerFrame(bounds: bounds, headerHeight: ChartHeaderLayout.height)
+        if state.scaleHeight != pr.height { syncTargets(animate: false) }
+        headerLayer.frame = CGRect(x: 0, y: 0, width: bounds.width, height: ChartHeaderLayout.height)
         axesLayer.frame = bounds
-        let plotClip = ChartPresentationLayout.plotClip(plotRect: pr, sideInset: ChartHoverState.sideInset)
-        plotLayer.frame = plotClip.frame
-        plotLayer.bounds.origin = plotClip.boundsOrigin
+        let plotClip = ChartHoverState.plotClip(pr)
+        plotLayer.frame = plotClip
+        plotLayer.bounds.origin = CGPoint(x: plotClip.minX - pr.minX, y: plotClip.minY - pr.minY)
         overlayLayer?.frame = pr
 
         renderPlot(plotRect: pr)
-        if ChartPresentationLayout.shouldRenderChrome(isRenderingCurrentEpoch: plot.isRenderingCurrentEpoch) {
-            renderChrome(plotRect: pr, viewport: viewport)
-        }
+        if !plot.isRenderingCurrentEpoch { renderChrome(plotRect: pr, viewport: viewport) }
         state.markRendered()
     }
 
     private func show(_ stage: ChartStage) {
-        headerLayer.isHidden = !stage.showsHeader
-        axesLayer.isHidden = !stage.showsPlot
-        plotLayer.isHidden = !stage.showsPlot
-        overlayLayer?.isHidden = !stage.showsPlot
-        errorLayer?.isHidden = !stage.showsError
-        skeletonLayer?.isHidden = !stage.showsSkeleton
-        if !stage.showsSkeleton { skeletonLayer?.stop() }
-        guard !stage.showsPlot else { return }
+        headerLayer.isHidden = stage != .plot || !options.header
+        axesLayer.isHidden = stage != .plot
+        plotLayer.isHidden = stage != .plot
+        overlayLayer?.isHidden = stage != .plot
+        errorLayer?.isHidden = stage != .error
+        skeletonLayer?.isHidden = stage != .skeleton
+        if stage != .skeleton { skeletonLayer?.stop() }
+        guard stage != .plot else { return }
         plot.forget()
         tooltipLayer?.isHidden = true
     }
@@ -355,14 +352,14 @@ final class ChartLayer: LoomLayer, ChartDisplaying {
             return l
         }()
         let scale = max(1, contentsScale)
-        if let rendered = ChartTextCache.label(options.error, size: 13, weight: .regular, color: palette.secondary, scale: scale, space: rasterSpace, maxWidth: ChartPresentationLayout.errorLabelWidth(bounds: bounds)) {
+        if let rendered = ChartTextCache.label(options.error, size: 13, weight: .regular, color: palette.secondary, scale: scale, space: rasterSpace, maxWidth: ChartErrorLayout.maxWidth(in: bounds)) {
             layer.contents = rendered.image
             layer.contentsScale = scale
-            layer.frame = ChartPresentationLayout.errorLabelFrame(bounds: bounds, labelSize: rendered.size)
+            layer.frame = ChartErrorLayout.labelFrame(in: bounds, size: rendered.size)
         }
     }
 
-    private func showSkeletonState(series: Int) {
+    private func showSkeletonState() {
         let skel = skeletonLayer ?? {
             let s = ChartSkeletonLayer()
             addSublayer(s)
@@ -371,8 +368,7 @@ final class ChartLayer: LoomLayer, ChartDisplaying {
         }()
         skel.frame = bounds
         skel.contentsScale = max(1, contentsScale)
-        skel.configure(seriesCount: series, palette: palette,
-                       animated: ChartPresentationLayout.skeletonAnimated(optionsAnimated: options.animated, reduceMotion: ChartLayer.reduceMotion()))
+        skel.configure(options, palette: palette, reduceMotion: ChartLayer.reduceMotion())
     }
 
     private func renderHeaderTitle(range: ClosedRange<Double>, scale: CGFloat) {
@@ -398,20 +394,17 @@ final class ChartLayer: LoomLayer, ChartDisplaying {
 
     private func renderHeader(range: ClosedRange<Double>) {
         let header = ChartHeaderLayout(options: options)
-        let action = ChartHeaderZoomPolicy.headerRenderAction(header: options.header, titleLaidOut: titleLaidOut)
         let scale = max(1, contentsScale)
-        switch action {
-        case .hideAndClearDeferred:
-            headerLayer.isHidden = true
+        headerLayer.isHidden = !options.header
+        guard options.header else {
             headerLayer.layoutTitle = nil
             return
-        case .renderImmediate:
-            headerLayer.isHidden = false
+        }
+        if titleLaidOut {
             renderHeaderTitle(range: range, scale: scale)
-        case .scheduleDeferred:
-            headerLayer.isHidden = false
+        } else {
             headerLayer.layoutTitle = { [weak self] in
-                guard let self, ChartHeaderZoomPolicy.canRunDeferredTitle(error: self.options.error, loading: self.options.loading) else { return }
+                guard let self, self.options.stage == .plot else { return }
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 self.renderHeaderTitle(range: range, scale: scale)
@@ -419,24 +412,21 @@ final class ChartLayer: LoomLayer, ChartDisplaying {
             }
             headerLayer.setNeedsLayout()
         }
-        let zoom = ChartHeaderZoomPolicy.zoomOut(isEffectivelyZoomed: isEffectivelyZoomed, glass: header.glass, buttonHeight: ChartHeaderLayout.buttonHeight)
-        if zoom.visible {
-            let label = header.zoomLabel
-            let textColor = zoom.textRole == .text ? palette.text : palette.accent
-            if let rendered = ChartTextCache.label(label, size: 12, weight: .semibold, color: textColor, scale: scale, space: rasterSpace) {
+        if isEffectivelyZoomed {
+            if let rendered = ChartTextCache.label(header.zoomLabel, size: 12, weight: .semibold, color: theme.color(nil, default: header.zoomInk), scale: scale, space: rasterSpace) {
                 let (zoomOutLayer, zoomOutTextLayer) = zoomOutLayers ?? makeZoomOutLayers()
                 zoomOutLayer.isHidden = false
                 let frames = ChartHeaderLayout.zoomFrames(size: rendered.size)
                 zoomOutButtonFrame = frames.button
                 zoomOutLayer.frame = frames.button
-                zoomOutLayer.backgroundColor = zoom.glass ? palette.zoomOutBackground : nil
-                zoomOutLayer.borderColor = zoom.glass ? palette.zoomOutBorder : nil
+                zoomOutLayer.backgroundColor = header.glass ? palette.zoomOutBackground : nil
+                zoomOutLayer.borderColor = header.glass ? palette.zoomOutBorder : nil
                 zoomOutLayer.borderWidth = header.borderWidth
                 zoomOutTextLayer.contents = rendered.image
                 zoomOutTextLayer.contentsScale = scale
                 zoomOutTextLayer.frame = frames.label
             }
-        } else if zoom.resetFrame {
+        } else {
             zoomOutLayers?.button.isHidden = true
             zoomOutButtonFrame = .zero
         }
@@ -445,7 +435,7 @@ final class ChartLayer: LoomLayer, ChartDisplaying {
     private func makeZoomOutLayers() -> (button: CALayer, label: CALayer) {
         let button = CALayer()
         button.delegate = LoomActionlessDelegate.shared
-        button.cornerRadius = ChartHeaderZoomPolicy.zoomOutCornerRadius(buttonHeight: ChartHeaderLayout.buttonHeight)
+        button.cornerRadius = ChartHeaderLayout.buttonRadius
         let label = CALayer()
         label.delegate = LoomActionlessDelegate.shared
         button.addSublayer(label)
@@ -834,6 +824,8 @@ extension CALayer {
 }
 
 final class ChartSkeletonLayer: CALayer {
+    private static let motionKey = "chartShimmer"
+
     private let shimmer = CAGradientLayer()
     private let maskShape = CAShapeLayer()
     private var lastKey: ChartSkeletonLayout?
@@ -845,7 +837,7 @@ final class ChartSkeletonLayer: CALayer {
         maskShape.delegate = LoomActionlessDelegate.shared
         shimmer.startPoint = CGPoint(x: 0, y: 0.5)
         shimmer.endPoint = CGPoint(x: 1, y: 0.5)
-        shimmer.locations = [0, 0.5, 1]
+        shimmer.locations = ChartSkeletonGradient.still.bends.map(NSNumber.init(value:))
         shimmer.mask = maskShape
         addSublayer(shimmer)
     }
@@ -856,8 +848,8 @@ final class ChartSkeletonLayer: CALayer {
 
     required init?(coder: NSCoder) { nil }
 
-    func configure(seriesCount: Int, palette: ChartPalette, animated: Bool) {
-        let key = ChartSkeletonLayout(size: bounds.size, seriesCount: seriesCount, isDark: palette.isDark, animated: animated)
+    func configure(_ options: ChartOptions, palette: ChartPalette, reduceMotion: Bool) {
+        let key = ChartSkeletonLayout(size: bounds.size, options: options, isDark: palette.isDark, reduceMotion: reduceMotion)
         guard lastKey != key else { return }
         lastKey = key
 
@@ -870,23 +862,23 @@ final class ChartSkeletonLayer: CALayer {
             path.addRoundedRect(in: rect, cornerWidth: radius, cornerHeight: radius)
         }
         maskShape.path = path
-        maskShape.fillColor = LoomTheme.rgb(ChartSkeletonShimmerSpec.maskFillRGB)
+        maskShape.fillColor = LoomTheme.rgb(0xFFFFFF)
 
-        shimmer.removeAnimation(forKey: ChartSkeletonShimmerSpec.animationKey)
-        if animated {
+        shimmer.removeAnimation(forKey: Self.motionKey)
+        if key.animated {
             let anim = CABasicAnimation(keyPath: "locations")
-            anim.fromValue = ChartSkeletonShimmerSpec.fromLocations
-            anim.toValue = ChartSkeletonShimmerSpec.toLocations
-            anim.duration = ChartSkeletonShimmerSpec.duration
+            anim.fromValue = ChartSkeletonGradient.start.bends
+            anim.toValue = ChartSkeletonGradient.end.bends
+            anim.duration = ChartSkeletonGradient.duration
             anim.repeatCount = .infinity
             anim.isRemovedOnCompletion = false
-            shimmer.add(anim, forKey: ChartSkeletonShimmerSpec.animationKey)
+            shimmer.add(anim, forKey: Self.motionKey)
         }
     }
 
     func stop() {
         lastKey = nil
-        shimmer.removeAnimation(forKey: ChartSkeletonShimmerSpec.animationKey)
+        shimmer.removeAnimation(forKey: Self.motionKey)
     }
 }
 
