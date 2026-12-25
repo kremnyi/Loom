@@ -23,24 +23,121 @@ final class GlassWaveTests: XCTestCase {
         }
     }
 
+    private final class Window: LoomRenderWindow {
+        let id: UInt32
+        var isActive = false
+        var isOccluded = false
+        var screen: Screen?
+        var wake: Double?
+        private(set) var redraws = 0
+        var shown: [Screen] { [screen].compactMap { $0 } }
+        var stage: DesktopStage? { nil }
+
+        init(_ id: UInt32) { self.id = id }
+
+        func perform<T>(_ work: () throws -> T) rethrows -> T {
+            let current = RenderWindows.current
+            RenderWindows.current = self
+            defer { RenderWindows.current = current }
+            return try work()
+        }
+
+        func redraw() { redraws += 1 }
+        func wake(after seconds: Double) { wake = seconds }
+        func retitle(_ title: String) {}
+        func dragFiles(_ paths: [String], from screen: Screen) -> Bool { false }
+    }
+
+    private let main = Window(0), call = Window(1)
+
+    override func setUp() {
+        super.setUp()
+        Desktop.window = Desktop.main
+        RenderWindows.all = [main, call]
+    }
+
+    override func tearDown() {
+        (Desktop.window, Desktop.main.screen) = (Desktop.main, nil)
+        RenderWindows.all = Array(Desktop.windows.values)
+        super.tearDown()
+    }
+
     private func spec(_ fields: [String: Value]) -> LoomGlassWaveSpec { LoomGlassWaveSpec(.record(fields)) }
 
+    private func update(_ wave: GlassWave, _ spec: LoomGlassWaveSpec, _ ends: [Ink] = [Ink(0, 0, 0), Ink(1, 1, 1)], active: Bool = true, still: Bool = false, at time: Double) {
+        wave.update(spec, level: 1, ends, active: active, still: still, at: time)
+    }
+
+    private func wake(of window: Window, at time: Double) -> Double? {
+        window.wake = nil
+        (Desktop.window, RenderWindows.current) = (window === main ? Desktop.main : HostWindow(id: 1), window)
+        frame(400, 100, 1, time)
+        return window.wake
+    }
+
+    func testABarMovesWhileAnyWindowOfTheProgramHasTheFocus() throws {
+        main.screen = try Screen(document: LoomCompiler.compile("GlassWave(level: 1, seed: 7)"), title: "", size: CGSize(width: 400, height: 100), state: [:])
+        Desktop.main.screen = main.screen
+        XCTAssertNil(wake(of: main, at: 1), "no window has the focus")
+        main.isActive = true
+        XCTAssertEqual(wake(of: main, at: 2), 1.0 / 60)
+        (main.isActive, call.isActive) = (false, true)
+        XCTAssertEqual(wake(of: main, at: 3), 1.0 / 60, "the other window has the focus")
+        call.isOccluded = true
+        XCTAssertNil(wake(of: main, at: 4), "a window that went out of sight with the focus has lost it")
+        (call.isActive, call.isOccluded) = (false, false)
+        XCTAssertNil(wake(of: main, at: 5), "another program has the focus")
+    }
+
+    func testAWindowBehindIsDrawnAgainWhenTheProgramComesBack() {
+        _ = wake(of: main, at: 1)
+        call.isActive = true
+        _ = wake(of: call, at: 2)
+        XCTAssertEqual([main.redraws, call.redraws], [1, 0])
+        _ = wake(of: call, at: 3)
+        (main.isActive, call.isActive) = (true, false)
+        _ = wake(of: main, at: 4)
+        XCTAssertEqual([main.redraws, call.redraws], [1, 0], "the focus stayed in the program")
+        main.isActive = false
+        _ = wake(of: main, at: 5)
+        XCTAssertEqual([main.redraws, call.redraws], [1, 0], "nothing is drawn for a program that rests")
+        main.isActive = true
+        _ = wake(of: main, at: 6)
+        XCTAssertEqual([main.redraws, call.redraws], [1, 1])
+    }
+
     func testABarMovesOnlyInAnActiveWindow() {
-        let ends = [Ink(0, 0, 0), Ink(1, 1, 1)], bar = GlassWave(spec(["seed": .int(7)]))
-        bar.update(1, ends, active: false, still: false, at: 0)
+        let spec = spec(["seed": .int(7)]), bar = GlassWave()
+        update(bar, spec, active: false, at: 0)
         XCTAssertFalse(bar.isMoving)
-        bar.update(1, ends, active: true, still: false, at: 1)
+        update(bar, spec, at: 1)
         XCTAssertTrue(bar.isMoving)
-        bar.update(1, ends, active: true, still: false, at: 9)
+        update(bar, spec, at: 9)
         XCTAssertTrue(bar.isMoving)
-        bar.update(1, ends, active: false, still: false, at: 10)
+        update(bar, spec, active: false, at: 10)
         XCTAssertFalse(bar.isMoving)
+    }
+
+    func testABarThatRestsKeepsItsShape() {
+        let spec = spec(["seed": .int(7)]), bar = GlassWave()
+        func shape(active: Bool, at time: Double) -> [Float]? {
+            update(bar, spec, active: active, at: time)
+            return bar.shapes.parameters(width: 400, spec: spec)
+        }
+        let first = shape(active: true, at: 0), moved = shape(active: true, at: 0.05)
+        XCTAssertNotEqual(moved, first)
+        XCTAssertEqual(shape(active: true, at: 0.05), moved, "a frame that is drawn twice moves it once")
+        let last = shape(active: false, at: 0.1)
+        XCTAssertNotEqual(last, moved)
+        for time in [0.15, 5] { XCTAssertEqual(shape(active: false, at: time), last) }
+        XCTAssertEqual(shape(active: true, at: 9), last, "it goes on where it stopped")
+        XCTAssertNotEqual(shape(active: true, at: 9.05), last)
     }
 
     func testAFlatOrStillBarRests() {
         for fields in [["flat": Value.bool(true)], ["animated": Value.bool(false)]] {
-            let bar = GlassWave(spec(fields))
-            bar.update(1, [Ink(0, 0, 0), Ink(1, 1, 1)], active: true, still: false, at: 0)
+            let bar = GlassWave()
+            update(bar, spec(fields), at: 0)
             XCTAssertFalse(bar.isMoving)
         }
     }
@@ -48,12 +145,12 @@ final class GlassWaveTests: XCTestCase {
     func testReducedMotionStopsTheWaveAndTheColorFade() {
         let black = Ink(0, 0, 0), white = Ink(1, 1, 1)
         for fields in [["seed": Value.int(7)], ["seed": Value.int(7), "disc": Value.int(40)]] {
-            let wave = GlassWave(spec(fields))
-            wave.update(1, [black, black], active: true, still: false, at: 0)
+            let wave = GlassWave()
+            update(wave, spec(fields), [black, black], at: 0)
             XCTAssertTrue(wave.isMoving)
-            wave.update(1, [white, white], active: true, still: true, at: 1)
+            update(wave, spec(fields), [white, white], still: true, at: 1)
             XCTAssertFalse(wave.isMoving)
-            XCTAssertEqual(wave.colors(at: 1), [white, white])
+            XCTAssertEqual(wave.colors.shown, [white, white])
         }
     }
 
@@ -94,16 +191,20 @@ final class GlassWaveTests: XCTestCase {
     }
 
     func testAColorChangeFadesAndThenRests() {
-        let wave = GlassWave(spec(["animated": .bool(false), "seed": .int(7)])), black = Ink(0, 0, 0), white = Ink(1, 1, 1)
-        wave.update(0, [black, black], active: true, still: false, at: 0)
+        let wave = GlassWave(), spec = spec(["animated": .bool(false), "seed": .int(7)]), black = Ink(0, 0, 0), white = Ink(1, 1, 1)
+        update(wave, spec, [black, black], at: 0)
         XCTAssertFalse(wave.isMoving)
-        wave.update(0, [white, white], active: true, still: false, at: 1)
+        update(wave, spec, [white, white], at: 1)
         XCTAssertTrue(wave.isMoving)
-        XCTAssertEqual(wave.colors(at: 1)[0].r, 0, accuracy: 1e-9)
-        XCTAssertEqual(wave.colors(at: 1.15)[0].r, 0.5, accuracy: 1e-9)
-        wave.update(0, [white, white], active: true, still: false, at: 1.3)
+        XCTAssertEqual(wave.colors.shown[0].r, 0)
+        for time in [1.03, 1.06, 1.09, 1.12, 1.15] { update(wave, spec, [white, white], at: time) }
+        XCTAssertTrue(wave.isMoving)
+        XCTAssertEqual(wave.colors.shown[0].r, 0.5, accuracy: 1e-9)
+        update(wave, spec, [white, white], at: 9)
+        XCTAssertEqual(wave.colors.shown[0].r, 2.0 / 3, accuracy: 1e-9, "a late frame counts for 50 ms")
+        for time in [9.05, 9.11, 9.2] { update(wave, spec, [white, white], at: time) }
         XCTAssertFalse(wave.isMoving)
-        XCTAssertEqual(wave.colors(at: 1.3), [white, white])
+        XCTAssertEqual(wave.colors.shown, [white, white])
     }
 
     func testCrestsJoinTheEndsOfTheBar() {

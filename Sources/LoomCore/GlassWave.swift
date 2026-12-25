@@ -20,6 +20,9 @@ public struct LoomGlassWaveSpec: Equatable {
     public static let shadowBlur = 6.0
     public static let shadowDrop = 2.0
     public static let rimWidth = 1.0
+    public static let shade = 0.07
+
+    public static func strengths(disc: Bool) -> [Double] { disc ? [0.15, 0.3, 1] : [0.35, 0.55, 1] }
 
     public var rest: CGFloat = 35
     public var maxLevel: CGFloat = 1.5
@@ -58,6 +61,13 @@ public struct LoomGlassWaveSpec: Equatable {
     }
 
     public var height: CGFloat { disc.map(LoomGlassDiscModel.side) ?? rest + overflow }
+
+    public func ends(foreground: @autoclosure () -> ColorRef?) -> [ColorRef?] {
+        (0 ..< 2).map { index in
+            let value = index < colors.count ? colors[index] : colors.first ?? .null
+            return value == .null ? foreground() : ColorRef(value)
+        }
+    }
 
     public func edgeInset(width: CGFloat) -> CGFloat {
         width > 0 ? min(min(rest, width) / 2 / width, 0.25) : 0

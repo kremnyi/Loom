@@ -39,64 +39,36 @@ final class GlassWave {
         }
     }
 
-    static let barAlphas = [0.35, 0.55, 1], discAlphas = [0.15, 0.3, 1]
-    private static let recolor = 0.3
-    private static let shade = 0.07
     private static let steps = [-1.593, -0.967, -0.589, -0.282, 0, 0.282, 0.589, 0.967, 1.593]
 
-    private(set) var spec: LoomGlassWaveSpec
-    private var model: LoomGlassWaveModel
-    private var disc: LoomGlassDiscModel
-    private var active = false
-    private var still = false
-    private var heard: Double?
+    private var spec = LoomGlassWaveSpec()
+    private(set) var shapes = LoomGlassWaveShapes()
+    private(set) var colors = LoomGlassWaveColors<Ink, Ink>()
     private var drawn: Double?
-    private var inks: [Ink] = []
-    private var fade: (from: [Ink], since: Double)?
-
-    init(_ spec: LoomGlassWaveSpec) {
-        self.spec = spec
-        model = LoomGlassWaveModel(crests: spec.crests, seed: spec.seed)
-        disc = LoomGlassDiscModel(seed: spec.seed)
-    }
+    private var moves = false
 
     static func of(_ e: Element) -> GlassWave {
-        let spec = LoomGlassWaveSpec(e.style.glassWave)
-        if let known = e.renderObject as? GlassWave, known.spec.seed == spec.seed, known.spec.crests == spec.crests, (known.spec.disc == nil) == (spec.disc == nil) {
-            known.spec = spec
-            return known
-        }
-        let made = GlassWave(spec)
+        if let known = e.renderObject as? GlassWave { return known }
+        let made = GlassWave()
         e.renderObject = made
         return made
     }
 
-    private var flows: Bool { !spec.flat && !still && (spec.disc == nil ? spec.animated && active : !disc.settled) }
-    var isMoving: Bool { flows || fade != nil }
+    var isMoving: Bool { moves || colors.isFading }
 
-    func update(_ level: Double, _ ends: [Ink], active: Bool, still: Bool, at time: Double) {
-        self.active = active
-        self.still = still
-        if level != heard {
-            heard = level
-            model.setLevel(CGFloat(level) / spec.maxLevel)
-            disc.setLevel(CGFloat(level) / spec.maxLevel)
+    func update(_ next: LoomGlassWaveSpec, level: Double, _ ends: [Ink], active: @autoclosure () -> Bool, still: Bool, at time: Double) {
+        if let drawn, time > drawn {
+            let seconds = LoomGlassWaveShapes.step(time - drawn)
+            if moves { shapes.advance(by: seconds) }
+            colors.advance(by: seconds)
         }
-        disc.setActive(spec.animated)
-        if ends != inks {
-            fade = inks.isEmpty || still ? nil : (colors(at: time), time)
-            inks = ends
-        }
-        if let since = fade?.since, time - since >= Self.recolor { fade = nil }
-        let step = CGFloat(max(0, min(0.05, time - (drawn ?? time))))
         drawn = time
-        guard flows, step > 0 else { return }
-        if spec.disc == nil { model.advance(by: step) } else { disc.advance(by: step) }
-    }
-
-    func colors(at time: Double) -> [Ink] {
-        guard let fade else { return inks }
-        return zip(fade.from, inks).map { $0.mixed($1, min(1, (time - fade.since) / Self.recolor)) }
+        shapes.configure(next, after: spec)
+        spec = next
+        shapes.hear(level, of: spec)
+        colors.change(to: ends, fades: !still)
+        colors.show(ends) { $0.mixed($1, $2) }
+        moves = shapes.moves(spec, reducesMotion: still, appActive: active())
     }
 
     static func arcs(_ values: [Float], _ shape: Int, corners count: Int, handle: CGFloat, closed: Bool, place: (CGPoint) -> CGPoint) -> [Arc] {
@@ -117,12 +89,12 @@ final class GlassWave {
         return zip(outline(0), outline(count * 2)).map { $0.mixed($1, CGFloat(values[base + count * 4])) }
     }
 
-    func paint(_ c: Canvas, _ bounds: CGRect, at time: Double) {
-        if c.alpha < 1, c.faded({ self.paint($0, bounds, at: time); return true }) { return }
-        let ends = colors(at: time)
+    func paint(_ c: Canvas, _ bounds: CGRect) {
+        if c.alpha < 1, c.faded({ self.paint($0, bounds); return true }) { return }
+        let ends = colors.shown, strengths = LoomGlassWaveSpec.strengths(disc: spec.disc != nil)
         let angle = atan2(c.t.b, c.t.a) * 180 / .pi + 90
-        func fill(_ from: CGFloat, _ to: CGFloat, _ alpha: Double) {
-            let span = max(0.001, Double(to - from))
+        func fill(_ from: CGFloat, _ to: CGFloat, _ shape: Int) {
+            let span = max(0.001, Double(to - from)), alpha = strengths[shape]
             loom_gradient(Float(angle))
             loom_gradient_stop(Float(-Double(from) / span), ends[0].opaque(alpha * c.alpha).packed)
             loom_gradient_stop(Float((Double(bounds.width) * 2 - Double(from)) / span), ends[1].opaque(alpha * c.alpha).packed)
@@ -132,13 +104,14 @@ final class GlassWave {
             let bar = CGRect(x: 0, y: 0, width: bounds.width, height: min(spec.rest, bounds.height))
             return c.fill(bar, Radii(Double(spec.rest) / 2).clamped(bar.size), nil, gradient: Gradient(stops: [(0, ends[0].opaque(1)), (1, ends[0].mixed(ends[1], 0.5).opaque(1))], angle: angle))
         }
+        guard let values = shapes.parameters(width: bounds.width, spec: spec) else { return }
         c.clipping(bounds, Radii()) { c in
-            if let side = spec.disc { ring(c, bounds, side, fill) } else { bar(c, bounds, fill) }
+            if spec.disc == nil { bar(c, bounds, values, fill) } else { ring(c, bounds, values, fill) }
         }
     }
 
-    private func ring(_ c: Canvas, _ bounds: CGRect, _ side: CGFloat, _ fill: (CGFloat, CGFloat, Double) -> Void) {
-        let values = disc.parameters(disc: side, flat: spec.flat), count = LoomGlassDiscModel.pointCount
+    private func ring(_ c: Canvas, _ bounds: CGRect, _ values: [Float], _ fill: (CGFloat, CGFloat, Int) -> Void) {
+        let count = LoomGlassDiscModel.pointCount
         let size = CGFloat(values[values.count - 2]), handle = CGFloat(values[values.count - 1])
         let first = spec.flat ? 2 : 3 - spec.crests
         for shape in first..<3 {
@@ -154,18 +127,18 @@ final class GlassWave {
                 high = max(high, range.max)
             }
             loom_path_close()
-            fill(low.isFinite ? low : 0, high.isFinite ? high : bounds.width, Self.discAlphas[shape])
+            fill(low.isFinite ? low : 0, high.isFinite ? high : bounds.width, shape)
         }
     }
 
-    private func bar(_ c: Canvas, _ bounds: CGRect, _ fill: (CGFloat, CGFloat, Double) -> Void) {
-        let values = model.parameters(width: bounds.width, spec: spec), count = LoomGlassWaveModel.pointCount, first = 3 - spec.crests
+    private func bar(_ c: Canvas, _ bounds: CGRect, _ values: [Float], _ fill: (CGFloat, CGFloat, Int) -> Void) {
+        let count = LoomGlassWaveModel.pointCount, first = 3 - spec.crests
         let edge = Double(spec.edgeInset(width: bounds.width) * bounds.width)
         for shape in first..<3 {
             let arcs = Self.arcs(values, shape, corners: count, handle: 0.5, closed: false) { CGPoint(x: $0.x * bounds.width, y: self.spec.rest + $0.y * self.spec.amplitude) }
             if shape == first { shadow(c, Double(bounds.width), edge, arcs) }
             outline(c, Double(bounds.width), edge, arcs)
-            fill(0, bounds.width, Self.barAlphas[shape])
+            fill(0, bounds.width, shape)
         }
     }
 
@@ -207,7 +180,7 @@ final class GlassWave {
             c.line(left, rest)
             c.line(x, rest)
             loom_path_close()
-            loom_path_fill(Ink(0, 0, 0, Self.shade / Double(Self.steps.count) * c.alpha).packed, false)
+            loom_path_fill(Ink(0, 0, 0, LoomGlassWaveSpec.shade / Double(Self.steps.count) * c.alpha).packed, false)
         }
     }
 }
@@ -215,13 +188,9 @@ final class GlassWave {
 extension Painter {
     func glassWave(_ e: Element, _ c: Canvas, _ bounds: CGRect) -> Bool {
         guard bounds.width > 0, bounds.height > 0 else { return false }
-        let wave = GlassWave.of(e), colors = wave.spec.colors
-        let ends = (0..<2).map { i in
-            let value = i < colors.count ? colors[i] : colors.first ?? .null
-            return palette.ink(value == .null ? e.effectiveForeground : ColorRef(value), "accent")
-        }
-        wave.update(e.style.value, ends, active: glass.keyWindow(), still: reducesMotion, at: time)
-        wave.paint(c, bounds, at: time)
+        let wave = GlassWave.of(e), spec = LoomGlassWaveSpec(e.style.glassWave), ends = spec.ends(foreground: e.effectiveForeground).map { palette.ink($0, "accent") }
+        wave.update(spec, level: e.style.value, ends, active: GlassHost.capturing || RenderWindows.isActive, still: reducesMotion, at: time)
+        wave.paint(c, bounds)
         return wave.isMoving
     }
 }

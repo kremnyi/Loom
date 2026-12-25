@@ -5,14 +5,6 @@ import XCTest
 final class GlassWavePassesTests: XCTestCase {
     private func spec(_ fields: [String: Value]) -> LoomGlassWaveSpec { LoomGlassWaveSpec(.record(LoomRecord(fields))) }
 
-    func testBothEndsTakeTheFirstColorWhenTheSecondIsMissing() {
-        let two = spec(["colors": .list([.string("red"), .string("blue")])])
-        XCTAssertEqual([two.color(at: 0), two.color(at: 1)], [.string("red"), .string("blue")])
-        let one = spec(["colors": .list([.string("red")])])
-        XCTAssertEqual([one.color(at: 0), one.color(at: 1)], [.string("red"), .string("red")])
-        XCTAssertEqual([spec([:]).color(at: 0), spec([:]).color(at: 1)], [.null, .null])
-    }
-
     func testPicturesAreAsLargeAsTheLayerAndTheMaskOfABarIsNarrow() throws {
         let bar = try XCTUnwrap(LoomGlassWaveRaster(size: CGSize(width: 100.2, height: 40.1), scale: 2, disc: false))
         XCTAssertEqual([bar.width, bar.height, bar.maskWidth], [201, 81, 101])

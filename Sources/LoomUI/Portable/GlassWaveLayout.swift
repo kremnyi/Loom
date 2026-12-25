@@ -22,14 +22,16 @@ public struct LoomGlassWaveSlot: Equatable {
 }
 
 public enum LoomGlassWaveLayout {
+    public static let sourceName = "loom.glassWave.displacement"
     public static let sampleCount = 128
     public static let displacementAmount: Float = 32
     public static let style: [Float] = [0.35, 0.5, 0, 0, 0.55, 0.5, 0, 0, 1, 0, 1, 0.3]
-    public static let rim: [Float] = [0.3, 1, 0.35, 0, 0.3, 1, 0.55, 0, 0.3, 1, 1, 0]
-    public static let discRim: [Float] = [0.3, 1, 0.15, 0, 0.3, 1, 0.3, 0, 0.3, 1, 1, 0]
+    public static let rim: [Float] = rims(disc: false), discRim: [Float] = rims(disc: true)
     public static let edge = 1
     public static let phases = 3
     public static let largestSide = 16384
+
+    private static func rims(disc: Bool) -> [Float] { LoomGlassWaveSpec.strengths(disc: disc).flatMap { [0.3, 1, Float($0), 0] } }
 
     public static func uniforms(
         colors: [Float],
@@ -43,7 +45,7 @@ public enum LoomGlassWaveLayout {
         let surface: [Float] = disc ? style.dropLast() + [dark ? 0.82 : 0.685] : style
         let parameters: [Float] = [
             Float(size.width), Float(size.height), Float(slot.width), Float(slot.height),
-            Float(size.width * 2), Float(size.width / CGFloat(sampleCount - 1)), disc && mode != .glass ? 0 : 0.07, Float(LoomGlassWaveSpec.shadowBlur),
+            Float(size.width * 2), Float(size.width / CGFloat(sampleCount - 1)), disc && mode != .glass ? 0 : Float(LoomGlassWaveSpec.shade), Float(LoomGlassWaveSpec.shadowBlur),
             Float(LoomGlassWaveSpec.shadowDrop), dark ? 0.45 : 1, Float(LoomGlassWaveSpec.rimWidth), 20,
             10, displacementAmount, mode.rawValue, Float(3 - crests),
             Float(slot.x), Float(slot.y), disc ? 1 : 0, 0,

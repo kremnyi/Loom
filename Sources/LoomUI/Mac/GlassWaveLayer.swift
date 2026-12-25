@@ -78,11 +78,11 @@ final class LoomGlassWaveBackdrop {
         mask.magnificationFilter = .linear
         backdrop.mask = mask
         container.addSublayer(backdrop)
-        displacement.name = LoomGlassWaveRuntimePlan.sourceName
+        displacement.name = LoomGlassWaveLayout.sourceName
         displacement.zPosition = -1
         displacement.magnificationFilter = .linear
         container.addSublayer(displacement)
-        filter.setValue(LoomGlassWaveRuntimePlan.sourceName, forKey: "inputSourceSublayerName")
+        filter.setValue(LoomGlassWaveLayout.sourceName, forKey: "inputSourceSublayerName")
         filter.setValue(-LoomGlassWaveLayout.displacementAmount, forKey: "inputAmount")
         filter.setValue(NSValue(point: CGPoint(x: 0.5, y: 0.5)), forKey: "inputOffset")
         container.filters = [filter]

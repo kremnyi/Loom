@@ -1,5 +1,4 @@
 import LoomCore
-@testable import LoomUI
 import XCTest
 
 final class GlassWaveShapesTests: XCTestCase {
@@ -46,22 +45,51 @@ final class GlassWaveShapesTests: XCTestCase {
     }
 
     func testLevelIsHeardOnceUntilTheWaveRestarts() {
-        let first = spec()
-        var wave = shapes(first)
-        XCTAssertTrue(wave.hears(0))
-        XCTAssertFalse(wave.hears(0))
-        XCTAssertTrue(wave.hears(0.5))
-        XCTAssertFalse(wave.configure(spec { $0.maxLevel = 3 }, after: first))
-        XCTAssertFalse(wave.hears(0.5))
+        let first = spec(), other = spec { $0.maxLevel = 3 }
+        var wave = shapes(first), once = LoomGlassWaveModel(crests: 3, seed: 7)
+        once.setLevel(1)
+        for _ in 0 ..< 40 {
+            wave.hear(1.5, of: first)
+            wave.advance(by: 0.05)
+            once.advance(by: 0.05)
+        }
+        XCTAssertEqual(wave.parameters(width: 200, spec: first), once.parameters(width: 200, spec: first))
+        XCTAssertFalse(wave.configure(other, after: first))
+        wave.hear(1.5, of: other)
+        XCTAssertEqual(wave.model?.target, 1)
         XCTAssertTrue(wave.configure(spec { $0.seed = 8 }, after: first))
-        XCTAssertTrue(wave.hears(0.5))
+        XCTAssertEqual(wave.model?.target, 0)
+        wave.hear(1.5, of: first)
+        XCTAssertEqual(wave.model?.target, 1)
     }
 
     func testLevelIsAShareOfTheMaximum() {
         let round = spec { $0.disc = 60; $0.maxLevel = 2 }
         var wave = shapes(round)
-        wave.setLevel(0.5, of: round)
+        wave.hear(0.5, of: round)
         XCTAssertEqual([wave.model?.target, wave.disc?.target], [0.25, 0.25])
+    }
+
+    func testABarMovesInAnActiveAppAndADiscUntilItRests() {
+        let bar = spec(), round = spec { $0.disc = 60 }
+        let resting = [spec { $0.animated = false }, spec { $0.flat = true }]
+        XCTAssertTrue(shapes(bar).moves(bar, reducesMotion: false, appActive: true))
+        XCTAssertFalse(shapes(bar).moves(bar, reducesMotion: false, appActive: false))
+        XCTAssertFalse(shapes(bar).moves(bar, reducesMotion: true, appActive: true))
+        for spec in resting { XCTAssertFalse(shapes(spec).moves(spec, reducesMotion: false, appActive: true)) }
+        var disc = shapes(round)
+        XCTAssertTrue(disc.moves(round, reducesMotion: false, appActive: false))
+        XCTAssertFalse(disc.moves(round, reducesMotion: true, appActive: true))
+        XCTAssertFalse(disc.moves(spec { $0.disc = 60; $0.flat = true }, reducesMotion: false, appActive: true))
+        let ending = spec { $0.disc = 60; $0.animated = false }
+        disc.configure(ending, after: round)
+        XCTAssertTrue(disc.moves(ending, reducesMotion: false, appActive: false))
+        for _ in 0 ..< 3 { disc.advance(by: 0.05) }
+        XCTAssertFalse(disc.moves(ending, reducesMotion: false, appActive: true))
+    }
+
+    func testAFrameMovesAWaveByAtMost50Milliseconds() {
+        XCTAssertEqual([0.01, 0.05, 1, 0, -1].map(LoomGlassWaveShapes.step), [0.01, 0.05, 0.05, 1.0 / 60, 1.0 / 60])
     }
 
     func testOnlyTheShownShapeMoves() {

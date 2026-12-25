@@ -32,10 +32,13 @@ final class GlassWaveLayoutTests: XCTestCase {
         XCTAssertEqual(plain[42], 1.0, accuracy: 0.0001)
         XCTAssertEqual(plain[43], 1.0, accuracy: 0.0001)
         XCTAssertEqual(plain[46], 0.0, accuracy: 0.0001)
+        XCTAssertEqual(Array(plain[16 ..< 28]), [0.3, 1, 0.35, 0, 0.3, 1, 0.55, 0, 0.3, 1, 1, 0])
+        XCTAssertEqual(plain[34], 0.07)
 
         let disc = LoomGlassWaveLayout.uniforms(colors: colors, size: CGSize(width: 40, height: 20), slot: slot, mode: .flat, dark: true, crests: 1, disc: true)
         XCTAssertEqual(disc.count, 4 + 12 + 12 + 20)
         XCTAssertEqual(disc[15], 0.82, accuracy: 0.0001)
+        XCTAssertEqual(Array(disc[16 ..< 28]), [0.3, 1, 0.15, 0, 0.3, 1, 0.3, 0, 0.3, 1, 1, 0])
         XCTAssertEqual(disc[34], 0.0, accuracy: 0.0001)
         XCTAssertEqual(disc[42], 2.0, accuracy: 0.0001)
         XCTAssertEqual(disc[43], 2.0, accuracy: 0.0001)
