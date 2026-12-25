@@ -1,0 +1,137 @@
+name: try
+run-name: ${{ fromJSON(github.event.head_commit.message).tag }}
+on: { push: { branches: ['job/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { PYTHONUTF8: '1', CARGO_INCREMENTAL: '0', CARGO_PROFILE_DEV_DEBUG: '0', CARGO_PROFILE_TEST_DEBUG: '0' }
+jobs:
+  loom:
+    name: ${{ matrix.kind }}
+    runs-on: ${{ startsWith(matrix.kind, 'windows') && 'windows-2025' || startsWith(matrix.kind, 'macintel') && 'macos-15-intel' || startsWith(matrix.kind, 'mac') && 'macos-15' || 'ubuntu-24.04' }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: { kind: '${{ fromJSON(github.event.head_commit.message).kinds }}' }
+    env:
+      F: ${{ fromJSON(github.event.head_commit.message).filter }}
+      KIND: ${{ matrix.kind }}
+      RED: ${{ fromJSON(github.event.head_commit.message).red }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ fromJSON(github.event.head_commit.message).sha }}', persist-credentials: false }
+      - run: |
+          for i in sum.py parts.py times.py; do curl -fsSL --retry 5 -o "$RUNNER_TEMP/$i" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$i"; done
+          command -v python3 > /dev/null || python3() { python "$@"; }
+          python3 "$RUNNER_TEMP/times.py" .
+      - if: runner.os == 'Linux'
+        run: |
+          for i in 1 2 3; do timeout 60 bash -c 'curl --fail --silent --show-error --location --compressed --max-time 40 https://www.swift.org/keys/all-keys.asc | gpg --batch --import - 2>/dev/null' && break; sleep 5; done
+          case $KIND in linux-portable) exit 0;; esac
+          sudo apt-get update -qq; sudo apt-get install -yqq dbus-daemon ffmpeg libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config xvfb fonts-dejavu-core fonts-dejavu-mono fonts-droid-fallback fonts-noto-mono fonts-urw-base35 > /dev/null
+      - if: runner.os == 'Linux' && matrix.kind != 'linux-gpui'
+        uses: swift-actions/setup-swift@v3
+        with: { swift-version: '6.2.3' }
+      - if: runner.os == 'macOS'
+        run: sudo xcode-select --switch "$(ls -d /Applications/Xcode_26.3.app /Applications/Xcode_26.2.app 2>/dev/null | head -1)"; xcodebuild -version
+      - if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@main
+        with: { swift-version: swift-6.2.3-release, swift-build: 6.2.3-RELEASE }
+      - if: ${{ endsWith(matrix.kind, 'desktop') || endsWith(matrix.kind, 'gpui') }}
+        id: cargo
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            Devkit/gpui/target
+          key: rust1-${{ matrix.kind }}-${{ hashFiles('Devkit/gpui/Cargo.lock') }}
+      - if: ${{ matrix.kind != 'linux-gpui' }} # the build folder of an earlier run: only changed modules compile again
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ endsWith(matrix.kind, 'desktop') && 'Devkit/desktop/.build' || '.build' }}
+          key: b1-${{ matrix.kind }}-${{ github.run_id }}
+          restore-keys: b1-${{ matrix.kind }}-
+      - id: rust
+        run: |
+          [ -f Scripts/build-rust.sh ] || exit 0; v=$(cd rust && rustc -V | cut -d' ' -f2)
+          echo "key=rustlib2-$RUNNER_OS-$RUNNER_ARCH-$v-$(git rev-parse HEAD:rust | cut -c1-16)-$(git rev-parse HEAD:Sources/LoomCompiler/Docs 2>/dev/null | cut -c1-8 || true)" >> "$GITHUB_OUTPUT"
+      - if: ${{ steps.rust.outputs.key != '' }} # the Rust library of a run with the same Rust sources
+        id: rustlib
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            rust/target/release/libloom_bridge.*
+            rust/target/release/loom_bridge.*
+          key: ${{ steps.rust.outputs.key }}
+      - name: build and test
+        id: test
+        env: { RUSTLIB: '${{ steps.rustlib.outputs.cache-hit }}' }
+        run: |
+          set -o pipefail; T="$RUNNER_TEMP"; r=0
+          part() { local name=$1 s=$SECONDS c=0; shift; "$@" > "$T/$name.log" 2>&1 || c=$?; echo "SUM $name: $([ $c = 0 ] && echo passed || echo "FAILED ($c)"), $((SECONDS - s)) s"; [ $c = 0 ] || { r=1; grep -aiE "error(\[|:)|undefined|unresolved|panicked|FAILED|fatal|stack dump|submit a bug|out of memory|no space|exit code|terminated|^[0-9]+\.[[:space:]]" "$T/$name.log" | grep -avE "warning:|^[0-9]+\.[0-9]" | sort -u | cut -c1-400 | head -60 | sed 's/^/SUM   /'; df -h . | tail -1 | sed 's/^/SUM   disk /'; tail -40 "$T/$name.log"; }; return $c; }
+          tests() { local s=$SECONDS c=0; "$@" > "$T/test.log" 2>&1 || c=$?; cat "$T/test.log"; python3 "$T/sum.py" "$T/test.log" $c $((SECONDS - s)) || r=1; }
+          # four processes at once; without a test of XCTest the normal way
+          split() { local c=0; python3 "$T/parts.py" "${F:-.}" "$@" || c=$?; case $c in 0) ;; 65) tests swift test --skip-build "$@" ${F:+--filter "$F"};; *) r=1;; esac; }
+          keep() { [ $((SECONDS - began)) -lt 100 ] || { echo "keep=yes" >> "$GITHUB_OUTPUT"; echo "bucket=$(date -u +%Y%m%d)-$(printf '%02d' $(( 10#$(date -u +%H) / 2 * 2 )))" >> "$GITHUB_OUTPUT"; }; }
+          command -v python3 > /dev/null || python3() { python "$@"; }
+          command -v swift > /dev/null && echo "SUM $(swift --version 2>/dev/null | head -1)"
+          export SWIFT_BACKTRACE=enable=no MSYS2_ARG_CONV_EXCL=/STACK:
+          case $KIND in mac*) # Swift of this Xcode is older than the one of main: two test files need a small change, only for this run
+            for f in AsciiFastPathTests PortableMaterial3DTests; do [ ! -f Tests/Loom3DPortableTests/$f.swift ] || echo "import XCTest" > Tests/Loom3DPortableTests/$f.swift; done
+            [ ! -f Tests/Loom3DTests/SurfaceMapMetalTests.swift ] || sed -i '' -E 's/^( *)relief \+= \[dx, dy, 1\]\.map \{.*$/\1relief += [dx, dy, 1].map { (value: Double) -> UInt8 in UInt8(((value \/ length * 0.5 + 0.5) * 255).rounded()) }; relief.append(255)/' Tests/Loom3DTests/SurfaceMapMetalTests.swift
+            # LoomRenderer doesn't build for macOS 10.13 and no test of LoomUITests needs it
+            case $KIND in *-ui) printf '%s\n' 'package.targets.removeAll { ["LoomRenderer", "Loom3DPortableTests"].contains($0.name) || $0.type == .test && !["LoomUITests"].contains($0.name) }' 'package.products.removeAll { $0.name == "LoomRenderer" }' >> Package.swift;; esac
+            git diff --stat | sed 's/^/SUM   /';;
+          esac
+          [ ! -f Scripts/build-rust.sh ] || (cd rust; if [ "$RUSTLIB" = true ]; then echo 'SUM rust-library: kept from an earlier run'; else part rust-library cargo build --release --locked -p loom-bridge $(grep -q "^language-server" bridge/Cargo.toml && echo --features language-server); fi; touch target/release/libloom_bridge.a target/release/loom_bridge.lib; exit $r) || exit 1
+          case $KIND in
+          mac-ui|macintel-ui) F="${F:-LoomUITests\.}"; began=$SECONDS; part build swift build --build-tests || exit 1; keep; split
+            if [ -n "$RED" ]; then # the same tests with the sources of the parent commit
+              first=$r; r=0; git fetch -q --depth 2 "https://github.com/$GITHUB_REPOSITORY" "$(git rev-parse HEAD)"
+              git diff --name-only HEAD~1 HEAD | grep -v '^Tests/' | tee "$T/red.txt" | sed 's/^/SUM   without: /'
+              while read -r f; do git checkout -q HEAD~1 -- "$f" 2>/dev/null || rm -f "$f"; done < "$T/red.txt"
+              ! grep -q '^rust/' "$T/red.txt" || (cd rust; part rust-library-without cargo build --release --locked -p loom-bridge $(grep -q "^language-server" bridge/Cargo.toml && echo --features language-server); touch target/release/libloom_bridge.a)
+              echo "SUM ===== WITHOUT THE REPAIR (failures are expected below) ====="
+              if part build-without swift build --build-tests; then split; [ $r = 1 ] && r=$first || { echo "SUM NOTHING FAILED WITHOUT THE REPAIR: the test proves nothing"; r=1; }; else r=1; fi
+            fi;;
+          linux-portable|mac-portable) export LOOM_PORTABLE=1; began=$SECONDS; part build swift build --build-tests || exit 1; keep; split;;
+          windows-portable) began=$SECONDS; part build swift build --build-tests -Xlinker /STACK:8388608 || { grep -aE "^\[[0-9]+/[0-9]+\]" "$T/build.log" | tail -25 | cut -c1-200 | sed "s/^/SUM   /"; r=0; if grep -aqE '\.swift:[0-9]+:[0-9]+: error' "$T/build.log"; then exit 1; fi; rm -rf .build; echo "SUM the build stopped without an error of the code, once more from an empty folder"; part again swift build --build-tests -j 2 -Xlinker /STACK:8388608 || { grep -aE "^\[[0-9]+/[0-9]+\]" "$T/again.log" | tail -25 | cut -c1-200 | sed "s/^/SUM   /"; exit 1; }; }; keep; split -Xlinker /STACK:8388608;;
+          linux-gpui) (cd Devkit/gpui; part gpui-tests cargo test --locked --features capture; exit $r) || r=1; grep -aE '^test result' "$T/gpui-tests.log" | sed 's/^/SUM   /';;
+          linux-desktop) (cd Devkit/gpui; part library cargo rustc --locked --lib --crate-type cdylib --features capture -- -C link-arg=-Wl,-soname,libloom_gpui.so) || exit 1
+            export LOOM_HOST_LIBRARY="$PWD/Devkit/gpui/target/debug" LD_LIBRARY_PATH="$PWD/Devkit/gpui/target/debug"
+            # LinuxPortal and HostInput are only built beside PlatformServices
+            case "$F" in *LinuxPortal*|*HostInput*) tm="$RUNNER_TEMP/tm"; git init -q "$tm" && git -C "$tm" remote add origin https://github.com/TelegramMessenger/telegram-macos && git -C "$tm" sparse-checkout set packages/PlatformServices packages/PlatformIsolation packages/BoundedInflate && git -C "$tm" fetch -q --depth 1 --filter=blob:none origin a12b576316b31f77e4b8670e3c0385fdd161de5f && git -C "$tm" checkout -q FETCH_HEAD || exit 1; export LOOM_PLATFORM_SERVICES="$tm/packages/PlatformServices";; esac
+            cd Devkit/desktop
+            began=$SECONDS; part build swift build --build-tests || exit 1; keep; split;;
+          windows-desktop) (cd Devkit/gpui; part library cargo rustc --locked --lib --crate-type cdylib --features capture) || exit 1
+            cp Devkit/gpui/target/debug/loom_gpui.dll.lib Devkit/gpui/target/debug/loom_gpui.lib
+            export LOOM_HOST_LIBRARY="$(cygpath -m "$PWD/Devkit/gpui/target/debug")" PATH="$PWD/Devkit/gpui/target/debug:$PATH"; cd Devkit/desktop
+            # main needs PlatformServices on Windows since #3533. The commit is the last one before PlatformServices needed the app's Rust library (27 Dec); a newer one must build rust/app first
+            tm="$RUNNER_TEMP/tm"; git init -q "$tm" && git -C "$tm" remote add origin https://github.com/TelegramMessenger/telegram-macos && git -C "$tm" sparse-checkout set packages/PlatformServices packages/PlatformIsolation packages/BoundedInflate && git -C "$tm" fetch -q --depth 1 --filter=blob:none origin a12b576316b31f77e4b8670e3c0385fdd161de5f && git -C "$tm" checkout -q FETCH_HEAD || exit 1
+            export LOOM_PLATFORM_SERVICES="$(cygpath -m "$tm/packages/PlatformServices")"
+            began=$SECONDS; part build swift build --build-tests || exit 1; keep; split;;
+          esac
+          exit $r
+      - if: ${{ !cancelled() && steps.cargo.outcome == 'success' && steps.cargo.outputs.cache-hit != 'true' }} # also after a failed test
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            Devkit/gpui/target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+      - if: ${{ !cancelled() && env.RED == '' && steps.rust.outputs.key != '' && steps.rustlib.outputs.cache-hit != 'true' && hashFiles('rust/target/release/libloom_bridge.d', 'rust/target/release/loom_bridge.d') != '' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            rust/target/release/libloom_bridge.*
+            rust/target/release/loom_bridge.*
+          key: ${{ steps.rust.outputs.key }}
+      - if: ${{ !cancelled() && steps.test.outputs.keep == 'yes' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ endsWith(matrix.kind, 'desktop') && 'Devkit/desktop/.build' || '.build' }}
+          key: b1-${{ matrix.kind }}-${{ steps.test.outputs.bucket }}
