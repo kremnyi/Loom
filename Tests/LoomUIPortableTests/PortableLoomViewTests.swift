@@ -902,6 +902,25 @@ final class PortableLoomViewTests: XCTestCase {
         XCTAssertFalse(view.takesClick(at: CGPoint(x: 15, y: 25)))
     }
 
+    func testAHostFindsTheHeaderThatStaysAtTheTop() throws {
+        LoomView.makeSurface = { Surface($0, visibleRowsOnly: true) }
+        let view = LoomView(document: try LoomCompiler.compile("""
+        ScrollView {
+            List(spacing: 0) {
+                for i in range(12) key i { Rect().frame(width: 100, height: 20).sticky(i == 0).onTap { emit("tap", i) }.id("r\\(i)") }
+            }
+        }.frame(width: 100, height: 100).id("list")
+        """), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 100, height: 100), trust: .app)
+        var taps: [Value] = []
+        view.onEmit = { taps += $1 }
+        try XCTUnwrap(view.element(id: "list")).scrollOffset.y = 50
+        view.updateNow()
+        XCTAssertEqual([5, 25, 45].map { view.interactiveElement(at: CGPoint(x: 5, y: $0))?.style.id }, ["r0", "r3", "r4"])
+        XCTAssertTrue(view.click(at: CGPoint(x: 5, y: 5)))
+        XCTAssertEqual(view.activeElement?.style.id, "r0")
+        XCTAssertEqual(taps, [.int(0)])
+    }
+
     func testTheInsetOfTextFieldsReachesEverySurface() throws {
         XCTAssertEqual(view.textFieldInset, 8)
         view.textFieldInset = 0

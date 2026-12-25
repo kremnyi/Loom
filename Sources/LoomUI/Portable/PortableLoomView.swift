@@ -1004,9 +1004,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         return hosted.hit(local) { $0.kind == .hscroll && $0.contentSize.width > $0.frame.width } != nil
     }
 
-    var hosted: LoomHostedDocument<LoomStillPoses> {
-        LoomHostedDocument(runtime: runtime) { element, _ in !element.style.hidden }
-    }
+    var hosted: LoomHostedDocument<LoomStillPoses> { LoomHostedDocument(runtime: runtime, host: LoomStillPoses()) }
 
     private func rebuildSlots() {
         makeSlots()
@@ -1507,7 +1505,7 @@ private extension LoomView {
     }
 }
 
-final class LoomStillPoses: LoomPaintedHitHost {
+struct LoomStillPoses: LoomHitWalkHost, LoomPaintedHitHost {
     static func inHitShape(_ e: Element, _ p: CGPoint) -> Bool { !e.style.roundHit || inHitCircle(e.frame.size, p) }
 
     static func isPosed(_ e: Element) -> Bool {
@@ -1516,6 +1514,9 @@ final class LoomStillPoses: LoomPaintedHitHost {
     }
 
     static func escapesFrame(_ e: Element) -> Bool { !e.kind.isScroll && !e.style.clip }
+    static func hasMovedChild(_ e: Element) -> Bool { true }
+    static func pinnedRow(of rows: Element) -> (row: Element, dy: CGFloat)? { rows.pinnedHeader }
+    static func pinnedShift(of child: Element, in parent: Element) -> CGFloat? { parent.headerShift(of: child) }
 
     static func localPose(_ e: Element) -> LoomTransform3D? {
         let s = e.style, angle = s.rotation * .pi / 180, x = s.scale * s.scaleX, y = s.scale * s.scaleY
