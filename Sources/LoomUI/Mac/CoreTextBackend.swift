@@ -221,7 +221,7 @@ public final class LoomCoreTextBackend: LoomTextBackend {
         } else {
             let font = key.nativeFont ?? LoomTextMetrics.font(request.font, theme: theme)
             let metrics = LoomTypesetter.lineHeight(font)
-            let breaker = LoomTypesetter.Breaker(CTTypesetterCreateWithAttributedString(attributed.text), length: attributed.text.length)
+            let breaker = LoomTypesetter.Breaker(attributed.text)
             let result = TextSystem.quotedLines(breaker, text: attributed.text, width: request.maxWidth, limit: request.lineLimit > 0 ? request.lineLimit : Int.max,
                                                 quotes: quotes, lineHeight: metrics.height, spacing: metrics.spacing, truncation: Int(request.truncation.rawValue),
                                                 attrs: Style(font: font), font: request.font, theme: theme)
@@ -473,7 +473,7 @@ extension LoomCoreTextBackend {
             return !CFStringFindCharacterFromSet(text, Self.directionChanges as CFCharacterSet, CFRange(location: 0, length: length), [], nil)
         }
 
-        var breaker: LoomTypesetter.Breaker { LoomTypesetter.Breaker(typesetter, length: length) }
+        var breaker: LoomTypesetter.Breaker { LoomTypesetter.Breaker(storage) }
 
         func tailBreaker(at start: Int) -> LoomTypesetter.Breaker? {
             let text = CFAttributedStringGetString(storage)!
@@ -968,7 +968,7 @@ extension LoomCoreTextBackend.Label: LoomParagraphText {
     }
 
     public func lineBreaker(offset: Double) -> LoomLineBreaking {
-        LoomTypesetter.Breaker(typesetter, length: length, offset: offset)
+        LoomTypesetter.Breaker(storage, offset: offset)
     }
 
     public func ellipsis(font: LoomFont, color: CGColor) -> CTLine {
