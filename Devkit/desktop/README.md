@@ -264,7 +264,7 @@ let window = LoomViewWindow(size: program.size)
 exit(try program.run(window, title: "App") ? 0 : 1)
 ```
 
-It takes the options `--shot`, `--click`, `--key`, `--wait` and the others that act on a window, and refuses a screen file.
+It takes the options `--shot`, `--click`, `--key`, `--wait` and the others that act on a window, and refuses a screen file. The `minSize` of a `LoomPresentedWindow` limits its window as `--min-size` does.
 
 Copy the folder `zoneinfo` next to your program to give it newer time zone data than Foundation has. Create `LoomHostProgram` before you use a time zone: ICU reads the folder only once.
 

@@ -2,6 +2,7 @@
 @testable import LoomDesktop
 import CLoomHost
 import Foundation
+import LoomUI
 #if os(Windows)
 import WinSDK
 #endif
@@ -24,6 +25,14 @@ final class HostProgramTests: XCTestCase {
     func testAHostTakesOnlyTheOptionsOfAWindow() {
         XCTAssertThrowsError(try LoomHostProgram(["--test", "folder"], size: CGSize(width: 1, height: 1)))
         XCTAssertThrowsError(try LoomHostProgram(["--bench", "chat"], size: CGSize(width: 1, height: 1)))
+    }
+
+    func testTheWindowOfAHostSaysHowSmallItGets() throws {
+        let window = LoomPresentedWindow(size: CGSize(width: 900, height: 640)), options = try Options([], opensScreen: false)
+        XCTAssertNil(options.limited(by: window).minimumSize)
+        window.minSize = CGSize(width: 380, height: 550)
+        XCTAssertEqual(options.limited(by: window).minimumSize, CGSize(width: 380, height: 550))
+        XCTAssertEqual(try Options(["--min-size", "200x100"], opensScreen: false).limited(by: window).minimumSize, CGSize(width: 200, height: 100))
     }
 
     func testWorkFromAnotherThreadReachesTheMainQueueWhileWaiting() {

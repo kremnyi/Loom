@@ -76,7 +76,16 @@ public final class LoomHostProgram {
         let stage = try DesktopStage(window, title: title)
         stage.show()
         if let buttons { Desktop.main.coverTitleBar(buttons: buttons) }
-        return try Desktop.run(stage.screen, options)
+        return try Desktop.run(stage.screen, options.limited(by: window))
+    }
+}
+
+extension Options {
+    func limited(by window: LoomViewWindow) -> Self {
+        guard minimumSize == nil, let least = (window as? LoomPresentedWindow)?.minSize, least != .zero else { return self }
+        var options = self
+        options.minimumSize = least
+        return options
     }
 }
 #endif
