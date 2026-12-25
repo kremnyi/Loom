@@ -1151,7 +1151,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return layer.presented.map { $0.isForeground && $0.takes(p) } ?? layer.screen.takesAboveNatives(layer.screen.local(p))
         }
         if e.kind == .media, let child = lifted[Painter.source(e)] { return !passed.contains { $0 === child } && child.takesOverSunk(child.local(p)) }
-        guard e.kind == .media, let child = nested[Painter.source(e)], !passed.contains(where: { $0 === child }), child.isReached?(p) != false else { return false }
+        guard e.kind == .media, let child = nested[Painter.source(e)], !passed.contains(where: { $0 === child }), child.isReached?(child.local(p)) != false else { return false }
         return !child.passesThroughNonInteractive || child.hit(child.local(p), Self.interactive) != nil || child.child(child.local(p)) != nil
     }
 
