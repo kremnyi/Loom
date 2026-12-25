@@ -82,3 +82,8 @@ png = "0.18"
 
 [profile.release.package.gpui_renderer_cpu]
 codegen-units = 1
+
+[profile.dev]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
