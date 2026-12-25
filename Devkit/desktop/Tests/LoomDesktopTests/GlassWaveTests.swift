@@ -23,7 +23,49 @@ final class GlassWaveTests: XCTestCase {
         }
     }
 
+    private final class Window: LoomRenderWindow {
+        let id: UInt32
+        var isActive = false
+        var isOccluded = false
+        var screen: Screen? { nil }
+        var shown: [Screen] { [] }
+        var stage: DesktopStage? { nil }
+        private(set) var redraws = 0
+
+        init(_ id: UInt32) { self.id = id }
+
+        func perform<T>(_ work: () throws -> T) rethrows -> T {
+            let current = RenderWindows.current
+            RenderWindows.current = self
+            defer { RenderWindows.current = current }
+            return try work()
+        }
+
+        func redraw() { redraws += 1 }
+        func retitle(_ title: String) {}
+        func dragFiles(_ paths: [String], from screen: Screen) -> Bool { false }
+    }
+
+    private let windows = (all: RenderWindows.all, current: RenderWindows.current)
+
+    override func tearDown() {
+        (RenderWindows.all, RenderWindows.current) = windows
+        super.tearDown()
+    }
+
     private func spec(_ fields: [String: Value]) -> LoomGlassWaveSpec { LoomGlassWaveSpec(.record(fields)) }
+
+    func testABarMovesWhileAnyWindowOfTheProgramHasTheFocus() throws {
+        let main = Window(1), call = Window(2), bar = try Stage("GlassWave(level: 1, seed: 7)")
+        (RenderWindows.all, RenderWindows.current) = ([main, call], main)
+        XCTAssertNil(bar.nextFrame(at: 0), "no window has the focus")
+        main.isActive = true
+        XCTAssertNotNil(bar.nextFrame(at: 1), "its own window has the focus")
+        (main.isActive, call.isActive) = (false, true)
+        XCTAssertNotNil(bar.nextFrame(at: 2), "the other window has the focus")
+        call.isActive = false
+        XCTAssertNil(bar.nextFrame(at: 3), "another program has the focus")
+    }
 
     func testABarMovesOnlyInAnActiveWindow() {
         let ends = [Ink(0, 0, 0), Ink(1, 1, 1)], bar = GlassWave(spec(["seed": .int(7)]))
