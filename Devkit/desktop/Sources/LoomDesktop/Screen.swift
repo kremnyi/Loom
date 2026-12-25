@@ -108,12 +108,12 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     static var speller: LoomSpellingChecker?
     #endif
     var wasActive = false
-    private var pressedPoint = CGPoint.zero
+    var pressedPoint = CGPoint.zero
     private var drag: Element?
     private var adjusted: TimeEntry?
     private var scrubState = LoomScrubState()
     private var knobGrab: CGPoint?
-    private var gesture: DragGesture?
+    var gesture: DragGesture?
     private var pressing: HeldView?
     private var pressedToken: (hit: TokenList.Hit, keepsFocus: Bool)?
     private var passed = false
@@ -227,7 +227,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var layoutOriginAtPaint = CGPoint.zero
     private(set) var hoveredChild: Screen?
     private var childPointer = CGPoint.zero
-    private weak var pressedChild: Screen?
+    weak var pressedChild: Screen?
     private weak var secondaryChild: Screen?
     weak var draggedChild: Screen?
     private(set) var placement = Affine()
@@ -1682,7 +1682,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.ripples.end(at: clock.now)
     }
 
-    private func cancelLongPress() {
+    func cancelLongPress() {
         longPress?()
         longPress = nil
     }
@@ -1915,7 +1915,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 self.runtime.perform(action: action, on: e, directInput: true)
             }
         }
-        if e.style.tapOnPress, painter.pressed === e { activate(e, local, p, modifiers) }
+        if e.style.tapOnPress, painter.pressed === e { tapOnPress { activate(e, local, p, modifiers) } }
     }
 
     var reducesMotion: Bool { probe != nil || runtime.value(of: "env.reduceMotion")?.isTruthy == true || LoomStandardLibrary.reduceMotion }
