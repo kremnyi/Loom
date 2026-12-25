@@ -2,6 +2,7 @@
 import Foundation
 import LoomCore
 import LoomCoreAnimation
+import LoomGeometry
 import LoomNavigation
 
 public final class LoomViewLayer: SimpleLayer {
@@ -15,9 +16,12 @@ public final class LoomViewLayer: SimpleLayer {
             guard let self, self.runs != nil || self.keyframes != nil || self.press != nil || self.isConcealed || !self.placedTransform.isIdentity else { return nil }
             let transforms = self.runs?.pose.shows("transform") == true
             let own = self.frame, moved = self.transformedFrame(around: transforms ? self.anchorPoint : .zero), played = self.keyframes?.pose, pressed = self.press?.pose ?? LoomLayerKeyframes.Pose()
-            let scale = transforms ? self.shownScale : played?.scale ?? CGSize(width: 1, height: 1)
-            return (self.isConcealed ? 0 : self.playedOpacity, CGPoint(x: moved.midX - own.midX + (played?.offset.x ?? 0) + pressed.offset.x, y: moved.midY - own.midY + (played?.offset.y ?? 0) + pressed.offset.y),
-                    CGSize(width: scale.width * pressed.scale.width, height: scale.height * pressed.scale.height))
+            let grown = transforms ? self.shownScale : played?.scale ?? CGSize(width: 1, height: 1), opacity = self.isConcealed ? 0 : self.playedOpacity
+            let offset = CGPoint(x: moved.midX - own.midX + (played?.offset.x ?? 0) + pressed.offset.x, y: moved.midY - own.midY + (played?.offset.y ?? 0) + pressed.offset.y)
+            let scale = CGSize(width: grown.width * pressed.scale.width, height: grown.height * pressed.scale.height)
+            guard let followed = self.runs?.pose.followed?.transform else { return (opacity, offset, scale) }
+            let center = LoomPoint(x: own.midX + offset.x, y: own.midY + offset.y).applying(followed)
+            return (opacity, CGPoint(x: center.x - own.midX, y: center.y - own.midY), CGSize(width: scale.width * abs(followed.a), height: scale.height * abs(followed.d)))
         }
         view.windowChanged = { [weak self] in self?.syncHost() }
         syncHost()
@@ -119,7 +123,9 @@ public extension LoomHostView {
 
     var isAnimatingKeyframes: Bool { (backing as? LoomViewLayer)?.keyframes != nil }
 
-    var shownViewport: CGRect? {
+    var shownViewport: CGRect? { lagging((backing as? LoomViewLayer)?.runs?.pose.followed?.viewport ?? viewport) }
+
+    private func lagging(_ viewport: CGRect?) -> CGRect? {
         guard let viewport, let lag = clipLag, let slid else { return viewport }
         let along = abs(lag.slid.x) > abs(lag.slid.y) ? slid.x / lag.slid.x : slid.y / lag.slid.y, part = along.isFinite ? along : 0
         return CGRect(x: viewport.minX + lag.offset.x * part, y: viewport.minY + lag.offset.y * part,
@@ -128,8 +134,13 @@ public extension LoomHostView {
 }
 
 extension LoomHostView {
+    func stopFollowing() {
+        let known: SimpleLayer? = (self as? LoomLayerView)?.hosted ?? (backing as? LoomViewLayer)
+        for key in [LoomFollowedKeyframes.key, LoomFollowedKeyframes.fadeKey] { known?.removeAnimation(forKey: key) }
+    }
+
     func glide(_ slides: Bool = true, _ move: () -> Void) {
-        let left = shownViewport, posed = pose
+        let left = lagging(viewport), posed = pose
         pose = nil
         move()
         pose = pose ?? posed
