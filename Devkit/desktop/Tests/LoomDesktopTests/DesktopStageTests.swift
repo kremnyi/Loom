@@ -3155,6 +3155,19 @@ final class DesktopStageTests: XCTestCase {
         }
     }
 
+    func testAHostedViewIsNotCutWhileItMovesWithItsCard() throws {
+        let view = try slotView("state top = 0\nZStack(alignment: .topLeading) { ZStack(alignment: .topLeading) { Media(\"slot\").frame(width: 20, height: 40) }.frame(width: 40, height: 40).clip().margin(top: top) }.fillWidth().fillHeight()")
+        func part() -> [Double] { slotPiece("x", "y", "clipWidth", "clipHeight").map { $0.rounded() } }
+        XCTAssertEqual(part(), [0, 0, 20, 40])
+        view.runtime.animateNextFlush(500, curve: LoomCurve(kind: .timing("linear"), duration: 500, delay: 0))
+        view.runtime.set("top", .int(100))
+        view.updateNow()
+        for (seconds, top) in [(0.0, 0.0), (300, 60), (201, 100)] {
+            draw(after: seconds)
+            XCTAssertEqual(part(), [0, top, 20, 40])
+        }
+    }
+
     func testAFadeThatStartsAgainLeavesFromTheNewestPicture() throws {
         func fade(to color: [UInt8], _ seconds: Double) -> (LoomHostView) -> Void {
             {

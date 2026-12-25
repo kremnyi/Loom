@@ -396,7 +396,7 @@ extension LoomSlide {
 
 extension LoomNativeMotion {
     package func move(_ view: NSView, to frame: CGRect) {
-        Self.animate(view, to: frame, duration: duration, timing: LoomCurve.timingFunction(LoomSideMotion.timing(ofView: owner.style.animationCurve)))
+        Self.animate(view, to: frame, duration: duration, timing: LoomCurve.timingFunction(timing))
     }
 
     fileprivate static func basic(_ keyPath: String, duration: Double, timing: CAMediaTimingFunction) -> CABasicAnimation {

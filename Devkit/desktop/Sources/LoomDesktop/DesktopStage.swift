@@ -1212,7 +1212,7 @@ final class DesktopStage: LoomWindowSystem {
     }
 
     private func collectTurned(_ view: LoomHostView, at origin: CGPoint, scale: CGSize, clip: CGRect, rounding: Rounding = Rounding(), opacity: Double, into placed: inout [Placed]) {
-        let clip = view.viewport.map { clip.intersection(Self.scaled($0, scale).offsetBy(dx: origin.x, dy: origin.y)) } ?? clip
+        let clip = view.shownViewport.map { clip.intersection(Self.scaled($0, scale).offsetBy(dx: origin.x, dy: origin.y)) } ?? clip
         guard !clip.isNull else { return }
         guard let turn = view.centerTurn else { return collect(view, at: origin, scale: scale, clip: clip, rounding: rounding, opacity: opacity, into: &placed) }
         let frame = Self.scaled(view.shownFrame, scale).offsetBy(dx: origin.x, dy: origin.y), center = CGPoint(x: frame.midX, y: frame.midY), first = placed.count

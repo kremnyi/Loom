@@ -154,7 +154,13 @@ package struct LoomNativeMotion {
 
     package func bounded(_ duration: Double) -> Double { min(longest, max(0, duration)) }
 
-    package var duration: Double { LoomSideMotion.duration(owner.style.animation) }
+    package var duration: Double { bounded(LoomSideMotion.duration(owner.style.animation)) }
 
-    package var curve: LoomCurve? { LoomHostedMotion.moveCurve(of: owner) }
+    package var timing: LoomTiming { LoomSideMotion.timing(ofView: owner.style.animationCurve) }
+
+    package var curve: LoomCurve? { LoomHostedMotion.moveCurve(of: owner)?.bounded(longest) }
+}
+
+extension LoomCurve {
+    package func bounded(_ longest: Double) -> LoomCurve { LoomCurve(kind: kind, duration: min(longest, duration), delay: min(longest, delay)) }
 }

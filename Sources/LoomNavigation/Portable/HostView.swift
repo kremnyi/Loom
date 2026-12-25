@@ -86,8 +86,9 @@ open class LoomHostView: NSObject, LoomFocusHost {
     private let motion = LoomHostMotion.timeline.makeLayer()
     private var slide = 0
     private var fade = 0
-    public private(set) var isSliding = false
+    public private(set) var isSliding = false { didSet { clipLag = nil } }
     public private(set) var isFading = false
+    package var clipLag: (offset: CGPoint, growth: CGSize, slid: CGPoint)?
 
     required public init(frame: CGRect) {
         self.frame = Self.sanitized(frame)
