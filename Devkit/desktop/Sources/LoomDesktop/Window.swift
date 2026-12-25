@@ -198,6 +198,7 @@ func key(_ kind: UInt32, _ code: UInt32, _ modifiers: UInt32) {
         if !isTyping || !["a", "c", "x", "z"].contains(name), Desktop.screen?.takesShortcut(name, modifiers: modifiers) == true { return }
         if name == "escape" {
             if let screen = Desktop.screen, screen.keepsShortcuts { return screen.key(name, modifiers: modifiers) }
+            if Desktop.screen?.cancelDrag() == true { return }
             if Desktop.documents?.takesEscape(modifiers) == true { return }
         }
         if modifiers & 14 != 0 || isTyping || name == "escape", Desktop.stage?.takesKey(name, modifiers: modifiers) == true { return }
