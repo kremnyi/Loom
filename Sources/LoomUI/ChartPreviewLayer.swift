@@ -29,9 +29,7 @@ final class ChartPreviewLayer: LoomLayer {
         super.commonInit()
         delegate = LoomActionlessDelegate.shared
         clipLayer.masksToBounds = true
-        clipLayer.cornerRadius = LoomChartPreviewLayerPlan.clipCornerRadius
-        frameLayer.cornerRadius = LoomChartPreviewLayerPlan.clipCornerRadius
-        frameLayer.borderWidth = LoomChartPreviewLayerPlan.frameBorderWidth
+        frameLayer.borderWidth = ChartPreviewChrome.frameWidth
         addSublayer(clipLayer)
         clipLayer.addSublayer(miniPlotLayer)
         clipLayer.addSublayer(leftTintLayer)
@@ -97,9 +95,7 @@ final class ChartPreviewLayer: LoomLayer {
 
     override func layoutSublayers() {
         super.layoutSublayers()
-        if LoomChartPreviewLayerPlan.canLayout(size: bounds.size) {
-            renderNow()
-        }
+        renderNow()
     }
 
     private func previewRect() -> CGRect {
@@ -107,7 +103,7 @@ final class ChartPreviewLayer: LoomLayer {
     }
 
     private func renderNow() {
-        guard LoomChartPreviewLayerPlan.canRender(size: bounds.size) else { return }
+        guard bounds.width > 1, bounds.height > 1, bounds.width.isFinite, bounds.height.isFinite else { return }
         LoomLayerTransaction.begin(animated: false)
         defer { LoomLayerTransaction.commit() }
 
@@ -132,10 +128,10 @@ final class ChartPreviewLayer: LoomLayer {
     }
 
     private func updateChromeStyle() {
-        let chrome = LoomChartPreviewChromePlan(style: options.style)
-        let tint = chrome.tint(palette.previewTint) { $0.copy(alpha: $1) }
+        let tint = theme.color(nil, default: "track").copy(alpha: ChartPreviewChrome.tintAlpha(isGlass: options.style.isGlass))
+        let radius = ChartPreviewLayout.cornerRadius(style: options.style)
         for layer in [leftTintLayer, rightTintLayer] { layer.backgroundColor = tint }
-        for layer in [clipLayer, frameLayer, leftTintLayer, rightTintLayer] { layer.cornerRadius = chrome.cornerRadius }
+        for layer in [clipLayer, frameLayer, leftTintLayer, rightTintLayer] { layer.cornerRadius = radius }
         frameLayer.borderColor = palette.previewFrame
     }
 

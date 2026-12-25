@@ -6,6 +6,10 @@ private extension Ink {
     init(_ tint: ChartTint) { self.init(rgb: tint.rgb, tint.alpha) }
 }
 
+private extension TextBlock {
+    var label: ChartAxisLabelLayout { ChartAxisLabelLayout(textSize: size, hasIcon: false) }
+}
+
 extension Painter {
     private func tint(_ color: KeyPath<ChartColors, ChartTint>) -> Ink { Ink(ChartColors(dark: palette.isDark)[keyPath: color]) }
 
@@ -21,8 +25,8 @@ extension Painter {
         c.text(block, x: Double(x), y: Double(y), width: Double(block.size.width), align: .start)
     }
 
-    private func put(_ block: TextBlock, _ c: Canvas, centered bounds: CGRect) {
-        put(block, c, x: bounds.midX - block.size.width / 2, y: bounds.midY - block.size.height / 2)
+    private func put(_ block: TextBlock, _ c: Canvas, in frame: CGRect) {
+        put(block, c, x: frame.minX + block.label.textX, y: frame.minY + 0.5)
     }
 
     private func paint(_ shape: ChartShape, _ plane: ChartPlane, _ outlines: ChartOutlines, _ c: Canvas, highlighting: Bool = false) {
@@ -68,17 +72,17 @@ extension Painter {
         let options = state.options
         state.zoomOut = .zero
         state.tooltip = nil
-        if !options.error.isEmpty {
-            let text = type.line(options.error, Face(family: Palette.system, size: 13, weight: 400), palette.ink(nil, "secondary"), width: Double(max(1, bounds.width - 32)))
-            return put(text, c, centered: bounds)
+        if options.stage == .error {
+            let text = type.line(options.error, Face(family: Palette.system, size: 13, weight: 400), palette.ink(nil, "secondary"), width: Double(max(1, ChartErrorLayout.maxWidth(in: bounds) - ChartAxisLabelLayout.padding)))
+            return put(text, c, in: ChartErrorLayout.labelFrame(in: bounds, size: text.label.size))
         }
-        if options.loading { return skeleton(options, c, bounds) }
+        if options.stage == .skeleton { return skeleton(options, c, bounds) }
         state.reducesMotion = reducesMotion
         state.scale = max(1, scale)
         let plot = state.frame(bounds.size, at: time), area = plot.area
         let target = state.hover(at: hovered === e ? chartPointer : nil, in: plot)
         if state.isMoving { again(1.0 / 60) }
-        c.clipping(area.insetBy(dx: -16, dy: -1), Radii()) { c in
+        c.clipping(ChartHoverState.plotClip(area), Radii()) { c in
             var c = c
             c.t = Affine.translation(Double(area.minX), Double(area.minY)).then(c.t)
             let highlighting = target != nil && (plot.plane.type == .bars || plot.plane.type == .stackedBars)
@@ -134,19 +138,22 @@ extension Painter {
         }
         for tick in plot.xTicks {
             let text = label(tick.label, 11, "regular", gray), layout = ChartAxisLabelLayout(textSize: text.size, hasIcon: false)
-            let frame = ChartAxisLayout.xTickLabelFrame(value: tick.x, plotXMin: plane.data.xMin - ChartPlane.leading(plane.data, plane.type), xMax: plane.data.xMax,
+            let frame = ChartAxisLayout.xTickLabelFrame(value: tick.x, plotXMin: plane.data.xMin - plane.data.leadingInterval(for: plane.type), xMax: plane.data.xMax,
                                                         visibleRange: plane.range, plotRect: area, labelSize: layout.size)
             put(text, c, x: frame.minX + layout.textX, y: frame.minY + 0.5)
         }
     }
 
     private func header(_ plot: ChartPlot, _ state: ChartState, _ c: Canvas, _ bounds: CGRect) {
-        if !plot.title.isEmpty { put(label(plot.title, 14, "bold", palette.ink(nil, "text")), c, centered: CGRect(x: 0, y: -1, width: bounds.width, height: ChartHeaderLayout.height)) }
+        if !plot.title.isEmpty {
+            let title = label(plot.title, 14, "bold", palette.ink(nil, "text"))
+            put(title, c, in: ChartHeaderLayout.titleFrame(width: bounds.width, size: title.label.size))
+        }
         guard state.isZoomed else { return }
-        let layout = ChartHeaderLayout(options: state.options), text = label(layout.zoomLabel, 12, "semibold", palette.ink(nil, layout.glass ? "text" : "accent"))
-        let button = ChartHeaderLayout.zoomFrames(size: text.size).button
-        if layout.glass { c.fill(button, Radii(Double(button.height / 2)), tint(\.zoomOutBackground), border: Double(layout.borderWidth), borderInk: tint(\.zoomOutBorder)) }
-        put(text, c, centered: button)
+        let layout = ChartHeaderLayout(options: state.options), text = label(layout.zoomLabel, 12, "semibold", palette.ink(nil, layout.zoomInk))
+        let (button, place) = ChartHeaderLayout.zoomFrames(size: text.label.size)
+        if layout.glass { c.fill(button, Radii(Double(ChartHeaderLayout.buttonRadius)), tint(\.zoomOutBackground), border: Double(layout.borderWidth), borderInk: tint(\.zoomOutBorder)) }
+        put(text, c, in: place.offsetBy(dx: button.minX, dy: button.minY))
         state.zoomOut = button
     }
 
@@ -221,15 +228,15 @@ extension Painter {
     }
 
     private func skeleton(_ options: ChartOptions, _ c: Canvas, _ bounds: CGRect) {
-        let base = tint(\.skeletonBase), shine = tint(\.skeletonShine), animated = options.animated && !reducesMotion
-        let phase = animated ? time.truncatingRemainder(dividingBy: 1.35) / 1.35 * 2 - 0.5 : 0.5
+        let base = tint(\.skeletonBase), shine = tint(\.skeletonShine)
+        let layout = ChartSkeletonLayout(size: bounds.size, options: options, isDark: palette.isDark, reduceMotion: reducesMotion)
+        let gradient = layout.animated ? ChartSkeletonGradient(at: time) : .still
         func bone(_ rect: CGRect, _ radius: Double) {
-            let stops = ChartSkeletonGradient(phase: phase).stops(in: rect, width: bounds.width).map { (at: $0.position, ink: base.mixed(shine, $0.intensity)) }
+            let stops = gradient.stops(in: rect, width: bounds.width).map { (at: $0.position, ink: base.mixed(shine, $0.intensity)) }
             c.fill(rect, Radii(radius).clamped(rect.size), nil, gradient: Gradient(stops: stops, angle: 90))
         }
-        let layout = ChartSkeletonLayout(size: bounds.size, seriesCount: options.skeletonSeries, isDark: palette.isDark, animated: animated)
         layout.roundedRects(width: bounds.width, measureTextWidth: { type.line($0, Typesetter.chip, Ink(0, 0, 0)).size.width }) { bone($0, Double($1)) }
-        if animated { again(1.0 / 60) }
+        if layout.animated { again(1.0 / 60) }
     }
 
     func chartPreview(_ e: Element, _ c: Canvas, _ bounds: CGRect) {
@@ -244,10 +251,10 @@ extension Painter {
                 inner.t = Affine.translation(Double(area.minX), Double(area.minY)).then(c.t)
                 for shape in miniature.shapes { self.paint(shape, miniature.plane, preview.outlines, inner) }
             }
-            let shade = self.palette.ink(nil, "track").opaque(glass ? Double(ChartPreviewChrome.glassTintAlpha) : 0.4)
+            let shade = self.palette.ink(nil, "track").opaque(Double(ChartPreviewChrome.tintAlpha(isGlass: glass)))
             for frame in [chrome.leftTintFrame, chrome.rightTintFrame] { c.fill(frame.offsetBy(dx: area.minX, dy: area.minY), radii, shade) }
         }
-        c.fill(chrome.frameRect, radii, nil, border: 1.5, borderInk: tint(\.previewFrame))
+        c.fill(chrome.frameRect, radii, nil, border: Double(ChartPreviewChrome.frameWidth), borderInk: tint(\.previewFrame))
         let handles = ChartPreviewChrome.handleAppearance(isGlass: glass, isDark: palette.isDark), round = Double(handles.cornerRadius), rim = handles.usesLightBorder ? 1.0 : 0
         for handle in [chrome.leftHandleFrame, chrome.rightHandleFrame] {
             let rect = handle.insetBy(dx: ChartPreviewLayout.handlePadding, dy: ChartPreviewLayout.handlePadding).offsetBy(dx: chrome.frameRect.minX, dy: chrome.frameRect.minY)
@@ -263,18 +270,14 @@ extension Painter {
         }
         for (i, chip) in chips.enumerated() {
             let ink = ink(state.series[i], i), frame = chip.frame.offsetBy(dx: legend.shift(i, at: time), dy: 0)
-            func shade(_ role: ChartLegendChip.Ink) -> Ink {
-                switch role {
-                case let .white(alpha): return Ink(1, 1, 1, alpha)
-                case let .series(alpha): return ink.faded(alpha)
-                }
-            }
+            func shade(_ role: ChartLegendChip.Ink) -> Ink { role.color(series: ink, white: { Ink(1, 1, 1, $0) }, faded: { $0.opaque($1) }) }
             c.fill(frame, Radii(Double(chip.cornerRadius)), chip.isFilled ? ink : nil, border: Double(chip.borderWidth), borderInk: shade(chip.border))
             if let sheen = chip.sheen {
                 let gradient = Gradient(stops: ChartLegendChip.Sheen.stops.map { ($0.at, Ink(1, 1, 1, $0.alpha)) }, angle: 180)
                 c.fill(sheen.frame.offsetBy(dx: frame.minX, dy: frame.minY), Radii(Double(sheen.cornerRadius)), nil, gradient: gradient)
             }
-            put(type.line(chip.title, Typesetter.chip, shade(chip.text)), c, centered: frame)
+            let text = type.line(chip.title, Typesetter.chip, shade(chip.text))
+            put(text, c, in: chip.labelFrame(size: text.label.size).offsetBy(dx: frame.minX, dy: frame.minY))
         }
         if legend.isShaking { again(1.0 / 60) }
     }
