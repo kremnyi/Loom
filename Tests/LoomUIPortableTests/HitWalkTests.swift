@@ -20,6 +20,8 @@ final class HitWalkTests: XCTestCase {
         let runtime: LoomRuntime
         var glide: CGFloat = 0
         var backToFront = false
+        var plugin: (Element) -> LoomTransform3D? = { _ in nil }
+        var content: (Element) -> CGAffineTransform? = { _ in nil }
         private let width: CGFloat
         private let engine = LayoutEngine(measurer: Measurer())
 
@@ -35,6 +37,8 @@ final class HitWalkTests: XCTestCase {
         }
 
         func visibleOffsetY(_ e: Element) -> CGFloat { e.scrollOffset.y + glide }
+        func pluginPose(_ e: Element) -> LoomTransform3D? { plugin(e) }
+        func pluginContentPose(_ e: Element) -> CGAffineTransform? { content(e) }
         func hitChildren(_ e: Element) -> [Element] { backToFront ? e.children.reversed() : e.children }
 
         func element(_ id: String) throws -> Element {
@@ -196,6 +200,19 @@ final class HitWalkTests: XCTestCase {
         XCTAssertEqual(host.hit(43, 44), "inner 3,4")
         try pose("inner", LoomTransform3D.identity.scaledBy(x: 0, y: 1, z: 1), in: host)
         XCTAssertEqual(host.hit(50, 50, posing: true), "box 50,50")
+    }
+
+    func testAPluginMovesAnElementAndItsContent() throws {
+        let host = try stack(), shift = LoomTransform3D.identity.translatedBy(x: 30, y: 0, z: 0)
+        for moves in [{ $0.style.id == "box" }, \.kind.isTransparent] as [(Element) -> Bool] {
+            host.plugin = { moves($0) ? shift : nil }
+            XCTAssertEqual(host.hit(73, 44, posing: true), "inner 3,4")
+            XCTAssertEqual(host.hit(63, 44, posing: true), "box 33,44")
+            XCTAssertEqual(host.hit(20, 44, posing: true), "back 20,44")
+        }
+        host.content = { $0.style.id == "box" ? CGAffineTransform(translationX: 10, y: -5) : nil }
+        XCTAssertEqual(host.hit(63, 50, posing: true), "inner 3,5")
+        XCTAssertEqual(host.hit(63, 44, posing: true), "box 33,44")
     }
 
     func testAnElementThatLeftItsParentIsStillHit() throws {

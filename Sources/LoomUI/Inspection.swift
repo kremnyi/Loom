@@ -2,10 +2,6 @@ import Foundation
 import LoomCore
 
 extension LoomView {
-    public func deepestElement(at point: CGPoint, where match: (Element) -> Bool) -> Element? {
-        hit(runtime.root, point, match)?.0
-    }
-
     public func elements(where match: (Element) -> Bool, limit: Int = 256) -> [Element] {
         RenderedInspection.elements(in: runtime.root, limit: limit, where: match)
     }
