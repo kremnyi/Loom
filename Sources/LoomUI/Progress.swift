@@ -32,7 +32,7 @@ enum RadialRaster {
         let part: Part
     }
 
-    static let cache = LoomImageCache<Key>(byteLimit: LoomProgressControlPlan.cacheByteLimit, countLimit: LoomProgressControlPlan.cacheCountLimit)
+    static let cache = LoomImageCache<Key>(byteLimit: 4 << 20, countLimit: 256)
 
     static func make(_ p: RadialPaint, _ draw: (CGContext) -> Void) -> CGImage? {
         let d = p.diameter
@@ -46,7 +46,7 @@ enum RadialRaster {
     }
 
     static func isEmpty(_ p: RadialPaint, _ part: Part) -> Bool {
-        if case let .ring(r) = part { return LoomProgressControlPlan.isEmptyRingPart(alpha: r.alpha, cutout: p.cutout, hasBadge: p.badge != nil) }
+        if case let .ring(r) = part { return p.badge == nil && (r.alpha <= 0 || p.cutout) }
         return false
     }
 
@@ -55,7 +55,7 @@ enum RadialRaster {
         case let .body(k, _, _):
             body(ctx, p, k, icon: icon)
         case let .ring(r):
-            if LoomProgressControlPlan.shouldDrawRing(alpha: r.alpha, cutout: p.cutout) { ring(ctx, p, alpha: r.alpha, progress: r.progress) }
+            if r.alpha > 0, !p.cutout { ring(ctx, p, alpha: r.alpha, progress: r.progress) }
             clearBadge(ctx, p)
         case let .cut(r):
             ctx.setFillColor(LoomTheme.rgb(0))
@@ -82,14 +82,13 @@ enum RadialRaster {
     }
 
     static func ring(_ ctx: CGContext, _ p: RadialPaint, alpha: CGFloat, progress: CGFloat) {
-        let alpha = LoomProgressControlPlan.clampedAlpha(alpha)
+        let alpha = min(1, alpha)
         let d = p.diameter
         ctx.saveGState()
         ctx.setBlendMode(p.fading(alpha))
         ctx.setAlpha(alpha)
         ctx.setStrokeColor(p.foreground)
-        let pathDiameter = RadialProgressGlyphGeometry.ringPathDiameter(diameter: d, lineWidth: p.lineWidth, twist: p.twist)
-        ctx.addArc(center: CGPoint(x: d / 2, y: LoomProgressControlPlan.ringCenterY(diameter: d, scale: p.scale)), radius: pathDiameter / 2, startAngle: 2 * .pi * progress - .pi / 2, endAngle: -.pi / 2, clockwise: p.clockwise)
+        ctx.addArc(center: RadialProgressGlyphGeometry.ringCenter(diameter: d, scale: p.scale).cgPoint, radius: RadialProgressGlyphGeometry.ringPathDiameter(diameter: d, lineWidth: p.lineWidth, twist: p.twist) / 2, startAngle: 2 * .pi * progress - .pi / 2, endAngle: -.pi / 2, clockwise: p.clockwise)
         ctx.setLineWidth(p.lineWidth)
         ctx.setLineCap(.round)
         ctx.strokePath()
@@ -102,75 +101,18 @@ enum RadialRaster {
             ctx.setFillColor(back)
             ctx.fillEllipse(in: CGRect(x: 0, y: 0, width: d, height: d))
         }
-        if let old = k.old {
-            content(ctx, p, old, alpha: k.oldAlpha, scale: k.oldScale, icon: icon)
-            content(ctx, p, k.content, alpha: k.alpha, scale: k.scale, icon: icon)
-        } else if let flow = k.flow, case let .morph(v, _) = k.content {
-            morph(ctx, p, value: v, includeStem: false)
-            flowArrow(ctx, p, value: flow)
-        } else {
-            content(ctx, p, k.content, alpha: 1, scale: 1, icon: icon)
+        for mark in k.marks(diameter: d, lineWidth: p.lineWidth, twist: p.twist, scale: p.scale, hasCancelIcon: p.cancelIcon != nil) {
+            ctx.saveGState()
+            if mark.alpha < 1 { ctx.setAlpha(mark.alpha) }
+            if mark.scale != 1 {
+                ctx.translateBy(x: d / 2, y: d / 2)
+                ctx.scaleBy(x: mark.scale, y: mark.scale)
+                ctx.translateBy(x: -d / 2, y: -d / 2)
+            }
+            draw(ctx, p, mark.drawing, blend: p.fading(mark.alpha), icon: icon)
+            ctx.restoreGState()
         }
         clearBadge(ctx, p)
-    }
-
-    static func content(_ ctx: CGContext, _ p: RadialPaint, _ c: RadialFrame.Content, alpha: CGFloat, scale: CGFloat, icon: (String) -> CGImage?) {
-        switch c {
-        case let .morph(v, stem): morph(ctx, p, value: v, alpha: alpha, scale: scale, includeStem: stem)
-        case let .glyph(g): glyph(ctx, p, g, alpha: alpha, scale: scale, icon: icon)
-        }
-    }
-
-    static func around(_ ctx: CGContext, _ d: CGFloat, scale: CGFloat) {
-        guard LoomProgressControlPlan.shouldScaleAroundCenter(scale: scale) else { return }
-        ctx.translateBy(x: d / 2, y: d / 2)
-        ctx.scaleBy(x: scale, y: scale)
-        ctx.translateBy(x: -d / 2, y: -d / 2)
-    }
-
-    static func morph(_ ctx: CGContext, _ p: RadialPaint, value: CGFloat, alpha: CGFloat = 1, scale: CGFloat = 1, includeStem: Bool = true) {
-        guard LoomProgressControlPlan.shouldDrawMorph(alpha: alpha) else { return }
-        let d = p.diameter
-        let g = RadialProgressGlyphGeometry.morph(diameter: d, ringInnerRadius: RadialProgressGlyphGeometry.ringInnerRadius(diameter: d, lineWidth: p.lineWidth, twist: p.twist), value: value)
-        ctx.saveGState()
-        if alpha < 1 { ctx.setAlpha(alpha) }
-        around(ctx, d, scale: scale)
-        ctx.setBlendMode(p.fading(alpha))
-        ctx.setStrokeColor(p.foreground)
-        ctx.setLineWidth(g.lineWidth)
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
-        if LoomProgressControlPlan.shouldDrawStem(includeStem: includeStem, length: g.stem.length) {
-            ctx.move(to: g.stem.from.cgPoint)
-            ctx.addLine(to: g.stem.to.cgPoint)
-            ctx.strokePath()
-        }
-        ctx.move(to: g.first.from.cgPoint)
-        ctx.addLine(to: g.first.to.cgPoint)
-        ctx.move(to: g.second.to.cgPoint)
-        ctx.addLine(to: g.second.from.cgPoint)
-        ctx.strokePath()
-        ctx.restoreGState()
-    }
-
-    static func flowPath(_ p: RadialPaint) -> RadialProgressFlowPath {
-        RadialProgressFlowCache.path(diameter: p.diameter, center: LoomPoint(x: p.diameter / 2, y: LoomProgressControlPlan.ringCenterY(diameter: p.diameter, scale: p.scale)), radius: RadialProgressGlyphGeometry.ringPathDiameter(diameter: p.diameter, lineWidth: p.lineWidth, twist: p.twist) / 2)
-    }
-
-    static func flowArrow(_ ctx: CGContext, _ p: RadialPaint, value: CGFloat) {
-        let path = flowPath(p)
-        let back = path.travel(value)
-        ctx.saveGState()
-        ctx.setBlendMode(p.fading(1))
-        ctx.setStrokeColor(p.foreground)
-        ctx.setLineWidth(path.arrowLineWidth + (p.lineWidth - path.arrowLineWidth) * value)
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
-        let points = path.segment(from: back, to: back + path.stemLength)
-        if let start = points.first { ctx.move(to: start.cgPoint) }
-        for point in points.dropFirst() { ctx.addLine(to: point.cgPoint) }
-        ctx.strokePath()
-        ctx.restoreGState()
     }
 
     static func iconImage(_ ctx: CGContext, _ image: CGImage, in f: CGRect, blend: CGBlendMode) {
@@ -188,14 +130,8 @@ enum RadialRaster {
         }
     }
 
-    static func glyph(_ ctx: CGContext, _ p: RadialPaint, _ g: RadialGlyph, alpha: CGFloat, scale: CGFloat, icon: (String) -> CGImage?) {
-        guard alpha > 0.001 else { return }
-        let d = p.diameter
-        let blend = p.fading(alpha)
-        ctx.saveGState()
-        if alpha < 1 { ctx.setAlpha(alpha) }
-        around(ctx, d, scale: scale)
-        switch RadialGlyphDrawing(g, diameter: d, ringInnerRadius: RadialProgressGlyphGeometry.ringInnerRadius(diameter: d, lineWidth: p.lineWidth, twist: p.twist), hasCancelIcon: p.cancelIcon != nil) {
+    static func draw(_ ctx: CGContext, _ p: RadialPaint, _ drawing: RadialGlyphDrawing, blend: CGBlendMode, icon: (String) -> CGImage?) {
+        switch drawing {
         case .none:
             break
         case let .strokes(lines, width):
@@ -204,10 +140,8 @@ enum RadialRaster {
             ctx.setLineWidth(width)
             ctx.setLineCap(.round)
             ctx.setLineJoin(.round)
-            for line in lines {
-                ctx.addLines(between: line.map(\.cgPoint))
-                ctx.strokePath()
-            }
+            for line in lines { ctx.addLines(between: line.map(\.cgPoint)) }
+            ctx.strokePath()
         case let .play(origin, scale):
             ctx.setFillColor(p.foreground)
             ctx.setBlendMode(blend)
@@ -231,7 +165,6 @@ enum RadialRaster {
         case .cancelIcon:
             if let image = p.cancelIcon { iconImage(ctx, image, in: p.focus(image), blend: blend) }
         }
-        ctx.restoreGState()
     }
 }
 
