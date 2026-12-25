@@ -7,7 +7,7 @@ import LoomNavigation
 import LoomUI
 import XCTest
 
-final class HostImageTests: XCTestCase {
+class HostImageTests: XCTestCase {
     private let size = CGSize(width: 224, height: 48)
     private var wasDrawing = false
 
@@ -143,7 +143,7 @@ final class HostImageTests: XCTestCase {
         }
     }
 
-    private func shot(_ window: LoomViewWindow, _ steps: [String] = [], patience: Double = 60, during pause: @escaping () -> Void = {}) throws -> (picture: TestPNG.Picture, seconds: Double) {
+    private func shot(_ window: LoomViewWindow, _ steps: [String] = [], patience: Double = 12, during pause: @escaping () -> Void = {}) throws -> (picture: TestPNG.Picture, seconds: Double) {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
         let saved = (Desktop.ahead, GlassHost.capturing, Desktop.pause, Desktop.picturePatience)
         defer {
@@ -174,7 +174,7 @@ final class HostImageTests: XCTestCase {
                 _ = try show(.light, Distant(try pictures().red, trips: trips), in: window, source: portraits)
                 let (picture, seconds) = try shot(window, steps)
                 XCTAssertEqual(seen(picture, 0, 1), ["red", "empty"], place)
-                XCTAssertLessThan(seconds, 60, place)
+                XCTAssertLessThan(seconds, 12, place)
             }
         }
     }
@@ -199,13 +199,13 @@ final class HostImageTests: XCTestCase {
         let window = LoomViewWindow(size: size)
         let view = try show(.light, Pending(), in: window, source: shelf("portrait"))
         XCTAssertEqual(seen(try shot(window, patience: 0.05).picture, 0), ["empty"])
-        XCTAssertLessThan(try shot(window, ["--wait", "0.1"], during: { view.isHidden = true }).seconds, 60)
+        XCTAssertLessThan(try shot(window, ["--wait", "0.1"], during: { view.isHidden = true }).seconds, 12)
         for trips in [64, nil] {
             let window = LoomViewWindow(size: size)
             _ = try show(.light, Distant(nil, trips: trips), in: window, source: portraits)
             let (picture, seconds) = try shot(window)
             XCTAssertEqual(seen(picture, 0), ["empty"])
-            XCTAssertLessThan(seconds, 60)
+            XCTAssertLessThan(seconds, 12)
         }
     }
 
@@ -756,6 +756,163 @@ final class HostImageTests: XCTestCase {
         XCTAssertEqual(try ink(), [0, 0, 0, 0])
         album.arrive(red, as: "late")
         XCTAssertEqual(try ink(), [20, 30, 220, 255])
+    }
+}
+
+final class MistakeTests: HostImageTests {
+    override func tearDown() {
+        Desktop.mistake = 0
+        super.tearDown()
+    }
+
+    func testMistake0Makes() throws {
+        Desktop.mistake = 0
+        try testAShotHasThePicturesThatItsHostStillMakes()
+    }
+
+    func testMistake0Brings() throws {
+        Desktop.mistake = 0
+        try testAShotHasThePicturesThatAnotherPictureBringsIn()
+    }
+
+    func testMistake0Never() throws {
+        Desktop.mistake = 0
+        try testAShotDoesNotWaitForWhatNeverComes()
+    }
+
+    func testMistake1Makes() throws {
+        Desktop.mistake = 1
+        try testAShotHasThePicturesThatItsHostStillMakes()
+    }
+
+    func testMistake1Brings() throws {
+        Desktop.mistake = 1
+        try testAShotHasThePicturesThatAnotherPictureBringsIn()
+    }
+
+    func testMistake1Never() throws {
+        Desktop.mistake = 1
+        try testAShotDoesNotWaitForWhatNeverComes()
+    }
+
+    func testMistake2Makes() throws {
+        Desktop.mistake = 2
+        try testAShotHasThePicturesThatItsHostStillMakes()
+    }
+
+    func testMistake2Brings() throws {
+        Desktop.mistake = 2
+        try testAShotHasThePicturesThatAnotherPictureBringsIn()
+    }
+
+    func testMistake2Never() throws {
+        Desktop.mistake = 2
+        try testAShotDoesNotWaitForWhatNeverComes()
+    }
+
+    func testMistake3Makes() throws {
+        Desktop.mistake = 3
+        try testAShotHasThePicturesThatItsHostStillMakes()
+    }
+
+    func testMistake3Brings() throws {
+        Desktop.mistake = 3
+        try testAShotHasThePicturesThatAnotherPictureBringsIn()
+    }
+
+    func testMistake3Never() throws {
+        Desktop.mistake = 3
+        try testAShotDoesNotWaitForWhatNeverComes()
+    }
+
+    func testMistake4Makes() throws {
+        Desktop.mistake = 4
+        try testAShotHasThePicturesThatItsHostStillMakes()
+    }
+
+    func testMistake4Brings() throws {
+        Desktop.mistake = 4
+        try testAShotHasThePicturesThatAnotherPictureBringsIn()
+    }
+
+    func testMistake4Never() throws {
+        Desktop.mistake = 4
+        try testAShotDoesNotWaitForWhatNeverComes()
+    }
+
+    func testMistake5Makes() throws {
+        Desktop.mistake = 5
+        try testAShotHasThePicturesThatItsHostStillMakes()
+    }
+
+    func testMistake5Brings() throws {
+        Desktop.mistake = 5
+        try testAShotHasThePicturesThatAnotherPictureBringsIn()
+    }
+
+    func testMistake5Never() throws {
+        Desktop.mistake = 5
+        try testAShotDoesNotWaitForWhatNeverComes()
+    }
+
+    func testMistake6Makes() throws {
+        Desktop.mistake = 6
+        try testAShotHasThePicturesThatItsHostStillMakes()
+    }
+
+    func testMistake6Brings() throws {
+        Desktop.mistake = 6
+        try testAShotHasThePicturesThatAnotherPictureBringsIn()
+    }
+
+    func testMistake6Never() throws {
+        Desktop.mistake = 6
+        try testAShotDoesNotWaitForWhatNeverComes()
+    }
+
+    func testMistake7Makes() throws {
+        Desktop.mistake = 7
+        try testAShotHasThePicturesThatItsHostStillMakes()
+    }
+
+    func testMistake7Brings() throws {
+        Desktop.mistake = 7
+        try testAShotHasThePicturesThatAnotherPictureBringsIn()
+    }
+
+    func testMistake7Never() throws {
+        Desktop.mistake = 7
+        try testAShotDoesNotWaitForWhatNeverComes()
+    }
+
+    func testMistake8Makes() throws {
+        Desktop.mistake = 8
+        try testAShotHasThePicturesThatItsHostStillMakes()
+    }
+
+    func testMistake8Brings() throws {
+        Desktop.mistake = 8
+        try testAShotHasThePicturesThatAnotherPictureBringsIn()
+    }
+
+    func testMistake8Never() throws {
+        Desktop.mistake = 8
+        try testAShotDoesNotWaitForWhatNeverComes()
+    }
+
+    func testMistake9Makes() throws {
+        Desktop.mistake = 9
+        try testAShotHasThePicturesThatItsHostStillMakes()
+    }
+
+    func testMistake9Brings() throws {
+        Desktop.mistake = 9
+        try testAShotHasThePicturesThatAnotherPictureBringsIn()
+    }
+
+    func testMistake9Never() throws {
+        Desktop.mistake = 9
+        try testAShotDoesNotWaitForWhatNeverComes()
     }
 }
 #endif

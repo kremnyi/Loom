@@ -731,8 +731,8 @@ final class DesktopStage: LoomWindowSystem {
         var request: LoomImageRequest?
         var answered: Int?
         var turn = 0
-        var isOwed: Bool { answered == nil && request != nil }
-        var isLate: Bool { isOwed || answered == turn }
+        var isOwed: Bool { answered == nil && (Desktop.mistake == 3 || request != nil) }
+        var isLate: Bool { isOwed || (Desktop.mistake != 8 && answered == turn) }
 
         init(_ source: LoomImageSource) { self.source = source }
 
@@ -1329,10 +1329,10 @@ final class DesktopStage: LoomWindowSystem {
     private var resizeEnd: DispatchWorkItem?
 
     func awaitsPictures(until end: Date) -> Bool {
-        let asked = loaded.values.filter { $0.turn == turn }
+        let asked = loaded.values.filter { Desktop.mistake == 2 || $0.turn == turn }
         guard Date() < end, asked.contains(where: \.isLate) else { return false }
-        Desktop.deliver(until: end) { asked.contains(where: \.isOwed) }
-        return true
+        Desktop.deliver(until: end) { Desktop.mistake == 7 || asked.contains(where: \.isOwed) }
+        return Desktop.mistake != 4
     }
 
     func picture(_ name: String, _ size: CGSize, of view: LoomView) -> HostPicture? {
@@ -1348,7 +1348,7 @@ final class DesktopStage: LoomWindowSystem {
         entry.request = source.loadImage(name, size: size, scale: scale) { [weak entry] image, _ in
             let show = {
                 guard let entry else { return }
-                entry.answered = entry.turn
+                entry.answered = Desktop.mistake == 9 && image == nil ? nil : entry.turn
                 entry.picture = image.map { image in
                     let picture = entry.picture ?? Picture()
                     picture.show(image)

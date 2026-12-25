@@ -23,6 +23,7 @@ enum Desktop {
     static var tick: (() -> Double)?
     static var pause: ((Double) -> Void)?
     static var picturePatience = 5.0
+    static var mistake = 0
     private static var picturesEnd = Date.distantPast
     static var problem: Error?
 
@@ -64,7 +65,8 @@ enum Desktop {
                 guard Int(index) < Desktop.steps.count else {
                     let isFirst = Int(index) == Desktop.steps.count
                     if isFirst { Desktop.picturesEnd = Date().addingTimeInterval(Desktop.picturePatience) }
-                    if Desktop.stage?.awaitsPictures(until: Desktop.picturesEnd) == true || isFirst && index > 0 { return true }
+                    if Desktop.mistake != 1, Desktop.mistake != 5 || isFirst, Desktop.mistake != 6 || index > 0, Desktop.stage?.awaitsPictures(until: Desktop.picturesEnd) == true { return true }
+                    if isFirst && index > 0 { return true }
                     saveTree()
                     cutPicture()
                     return false
