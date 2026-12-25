@@ -21,6 +21,7 @@ final class PortableRowMotionTests: XCTestCase {
         private(set) var cuts: [(row: ObjectIdentifier, height: CGFloat)] = []
         private(set) var fades: [AnyHashable: CGRect] = [:]
         var moving: Set<String> = []
+        var drawnLayers: Set<String> = []
         private var moves: [ObjectIdentifier: Move] = [:]
 
         init(_ request: LoomViewSurfaceRequest) { session = LoomPlainSurface(request).session }
@@ -39,6 +40,7 @@ final class PortableRowMotionTests: XCTestCase {
         }
 
         func movesItself(_ element: Element) -> Bool { moving.contains(element.style.id) }
+        func drawsLayer(of element: Element) -> Bool { drawnLayers.contains(element.style.image) }
 
         func moveRow(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {
             if let offset { moves[ObjectIdentifier(row)] = Move(start: LoomHostMotion.now(), duration: duration, offset: offset, curve: LoomTimingCurve(.named(curve))) }
@@ -145,7 +147,8 @@ final class PortableRowMotionTests: XCTestCase {
 
     private func shown(_ id: String, in view: LoomView, line: UInt = #line) throws -> CGRect {
         let element = try XCTUnwrap(view.element(id: id), id, line: line)
-        return view.nativeView(for: element)?.shownFrame ?? view.surface.shownFrame(of: element).frame
+        let hosted = view.nativeView(for: element) ?? view.hostedLayersInPlace.first { $0.element === element }?.view
+        return hosted?.shownFrame ?? view.surface.shownFrame(of: element).frame
     }
 
     private func check(_ tops: [String: CGFloat], in view: LoomView, line: UInt = #line) throws {
@@ -157,6 +160,15 @@ final class PortableRowMotionTests: XCTestCase {
             let shown = try shown(id, in: view, line: line)
             XCTAssertEqual(shown.minX, place.x, accuracy: 0.01, id, line: line)
             XCTAssertEqual(shown.minY, place.y, accuracy: 0.01, id, line: line)
+        }
+    }
+
+    private func hostLayers(in view: LoomView) {
+        view.hostedLayers = { element in
+            guard element.style.image == "view" else { return nil }
+            let layer = SimpleLayer()
+            layer.backgroundColor = .black
+            return LoomHostedArtwork(layer)
         }
     }
 
@@ -274,6 +286,26 @@ final class PortableRowMotionTests: XCTestCase {
         XCTAssertNil(third.superlayer)
     }
 
+    func testALayerThatIsNotDrawnInItsRowMovesAndFadesWithTheRow() throws {
+        let view = try view(), motion = try motion(), surface = try XCTUnwrap(view.surface as? Surface)
+        hostLayers(in: view)
+        func layer(_ row: Int) throws -> LoomHostView {
+            let row = try XCTUnwrap(view.element(id: "row-\(row)"))
+            return try XCTUnwrap(view.hostedLayersInPlace.first { $0.element.parent === row }).view
+        }
+        change(view, motion, LoomRowMotionPlan(slides: true, fadeIn: [0])) { show([0, 1, 2, 3], in: view) }
+        for (passed, top, opacity) in [(0, 0, 0), (0.1, 5, 0.25), (0.1, 10, 0.5)] as [(Double, CGFloat, Double)] {
+            pass(passed)
+            XCTAssertEqual(try layer(1).shownFrame, CGRect(x: 10, y: top, width: 20, height: 20))
+            XCTAssertEqual(try layer(0).shownOpacity, 0.5 * LoomTimingCurve(.named("easeOut")).value(at: opacity), accuracy: 0.001)
+        }
+        change(view, motion, LoomRowMotionPlan(slides: true, fadeOut: [2])) { show([0, 1, 3], in: view) }
+        XCTAssertEqual(view.layer?.sublayers?.last?.sublayers?.map(\.frame), [CGRect(x: 30, y: 30, width: 20, height: 20), CGRect(x: 10, y: 30, width: 20, height: 20)])
+        surface.drawnLayers = ["view"]
+        change(view, motion, LoomRowMotionPlan(slides: true, fadeOut: [3])) { show([0, 1], in: view) }
+        XCTAssertEqual(view.layer?.sublayers?.last?.sublayers?.map(\.frame.minX), [30])
+    }
+
     func testAViewThatAnotherHostShowsLeavesNoPictureInItsRow() throws {
         let view = try view(), motion = try motion(), layer = try XCTUnwrap(view.layer), host = LoomPresentationHost(frame: CGRect(x: 0, y: 100, width: 200, height: 20))
         window.root.addSubview(host)
@@ -351,19 +383,23 @@ final class PortableRowMotionTests: XCTestCase {
 
     private func place(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
 
-    func testTheBubbleOfAMessageAndItsViewsSlideSidewaysWithTheRow() throws {
-        let view = try view(Self.bubble), motion = try motion()
-        reshape(["head": 10, "side": 40], in: view, motion)
-        try check(["row-1": place(0, 0), "bubble": place(0, 0), "text": place(0, 0), "check": place(0, 10)], in: view)
-        pass(0.2)
-        try check(["row-1": place(0, 5), "bubble": place(20, 5), "text": place(20, 5), "check": place(20, 15)], in: view)
-        reshape(["side": 0], in: view, motion)
-        try check(["row-1": place(0, 5), "bubble": place(20, 5), "text": place(20, 5), "check": place(20, 15)], in: view)
-        pass(0.2)
-        try check(["row-1": place(0, 7.5), "bubble": place(10, 7.5), "check": place(10, 17.5)], in: view)
-        pass(0.21)
-        try check(["row-1": place(0, 10), "bubble": place(0, 10), "check": place(0, 20)], in: view)
-        XCTAssertFalse(LoomHostMotion.isRunning)
+    func testTheBubbleOfAMessageAndWhatItHostsSlideSidewaysWithTheRow() throws {
+        for hostsLayers in [false, true] {
+            let view = try view(Self.bubble), motion = try motion()
+            if hostsLayers { hostLayers(in: view) }
+            reshape(["head": 10, "side": 40], in: view, motion)
+            try check(["row-1": place(0, 0), "bubble": place(0, 0), "text": place(0, 0), "check": place(0, 10)], in: view)
+            pass(0.2)
+            try check(["row-1": place(0, 5), "bubble": place(20, 5), "text": place(20, 5), "check": place(20, 15)], in: view)
+            reshape(["side": 0], in: view, motion)
+            try check(["row-1": place(0, 5), "bubble": place(20, 5), "text": place(20, 5), "check": place(20, 15)], in: view)
+            pass(0.2)
+            try check(["row-1": place(0, 7.5), "bubble": place(10, 7.5), "check": place(10, 17.5)], in: view)
+            pass(0.21)
+            try check(["row-1": place(0, 10), "bubble": place(0, 10), "check": place(0, 20)], in: view)
+            XCTAssertFalse(LoomHostMotion.isRunning)
+            view.removeFromSuperview()
+        }
     }
 
     func testTheBubbleOfAMessageSlidesInARowThatKeepsItsPlaceAndItsHeight() throws {

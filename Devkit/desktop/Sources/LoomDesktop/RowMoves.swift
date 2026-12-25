@@ -136,6 +136,8 @@ extension Screen {
         return sequence(first: element, next: \.parent).compactMap { moves.pose(of: $0, at: now)?.shift }.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
     }
 
+    func drawsLayer(of element: Element) -> Bool { painter.layers[ObjectIdentifier(element)]?.element === element }
+
     func movesItself(_ element: Element) -> Bool { painter.animations.displaces(element) }
 
     func moveRow(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {

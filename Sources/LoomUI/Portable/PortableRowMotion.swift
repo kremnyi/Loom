@@ -26,7 +26,11 @@ public final class LoomRowMotion {
         LoomHostMotion.timeline.advance(to: LoomHostMotion.now())
         let rows = rows()
         captured = Dictionary(uniqueKeysWithValues: rows.map { id, row in (id, view.rowCapture(of: row, reshapes: reshaping.contains(id))) })
-        for id in removing { ghosts[id] = rows[id].map { (view.surface.ghost(of: $0), view.hostedGhost(of: $0, in: view.surface.shownFrame(of: $0).frame)) } }
+        guard !removing.isEmpty else { return }
+        let raised = view.raisedLayers(in: rows)
+        for id in removing {
+            ghosts[id] = rows[id].map { (view.surface.ghost(of: $0), view.hostedGhost(of: view.hostedViews(in: $0) + (raised[ObjectIdentifier($0)] ?? []).map(\.view), in: view.surface.shownFrame(of: $0).frame)) }
+        }
     }
 
     public func end(_ motion: LoomRowMotionPlan, view: LoomView?, rows: () -> [AnyHashable: Element]) {
@@ -39,7 +43,7 @@ public final class LoomRowMotion {
         surface.removeGhosts(Set(rows.keys))
         for id in rows.keys { fading.removeValue(forKey: id)?.removeFromSuperlayer() }
         guard !motion.isEmpty else { return }
-        let targets = rows.mapValues(view.rect)
+        let targets = rows.mapValues(view.rect), raised = view.raisedLayers(in: rows)
         let held = motion.anchor.flatMap { anchor in rows[anchor].flatMap { row in captured[anchor]?.heldShift(to: view.rect(of: row), drawnBy: row.needsLayer ? nil : view.drawnParts(of: row), settled: view.rect) } } ?? 0
         for (id, element) in rows {
             guard let target = targets[id]?.offsetBy(dx: 0, dy: held) else { continue }
@@ -65,6 +69,7 @@ public final class LoomRowMotion {
                 let settled = view.settledFrame(of: hosted), own = step.entry.nativeStart(of: hosted, in: previous).map { CGPoint(x: $0.minX - settled.minX, y: $0.minY - settled.minY - held) }
                 hosted.ride(from: own ?? shift.map { CGPoint(x: hosted.slid?.x ?? 0, y: $0) }, fades: fades, along: policy)
             }
+            for layer in raised[ObjectIdentifier(element)] ?? [] { layer.view.ride(from: shift.map { _ in surface.rowShift(of: layer.element) }, fades: fades, along: policy) }
         }
         for id in motion.fadeOut where rows[id] == nil {
             guard let ghost = ghosts[id], let frame = captured[id]?.frame else { continue }
@@ -97,10 +102,18 @@ private extension LoomView {
 
     func settledFrame(of hosted: LoomHostView) -> CGRect { element(mounting: hosted).map(rect) ?? hosted.frame }
 
-    func hostedGhost(of row: Element, in frame: CGRect) -> SimpleLayer? {
+    func raisedLayers(in rows: [AnyHashable: Element]) -> [ObjectIdentifier: [(element: Element, view: LoomLayerView)]] {
+        let ids = Set(rows.values.map { ObjectIdentifier($0) })
+        return hostedLayersInPlace.filter { !surface.drawsLayer(of: $0.element) }.reduce(into: [:]) { raised, layer in
+            guard let row = sequence(first: layer.element, next: \.parent).first(where: { ids.contains(ObjectIdentifier($0)) }) else { return }
+            raised[ObjectIdentifier(row), default: []].append(layer)
+        }
+    }
+
+    func hostedGhost(of views: [LoomHostView], in frame: CGRect) -> SimpleLayer? {
         let ghost = SimpleLayer()
         ghost.zPosition = 1
-        for hosted in hostedViews(in: row) where !hosted.isHidden {
+        for hosted in views where !hosted.isHidden {
             let whole = hosted.shownFrame, shown = whole.intersection(hosted.shownViewport ?? whole).intersection(frame)
             guard !shown.isEmpty, let picture = hosted.picture(in: hosted.bounds) else { continue }
             let layer = SimpleLayer(frame: whole)

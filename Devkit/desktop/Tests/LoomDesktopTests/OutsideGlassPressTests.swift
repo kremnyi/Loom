@@ -23,6 +23,7 @@ final class OutsideGlassPressTests: XCTestCase {
     private var drawsFrames = false
     private var time = 0.0
     private var calls: [Call] = []
+    private var emitted: [String] = []
 
     override func setUp() {
         super.setUp()
@@ -66,6 +67,7 @@ final class OutsideGlassPressTests: XCTestCase {
             calls.append(Call(element.style.id, transform, motion))
             return true
         }
+        view.onEmit = { [unowned self] name, _ in emitted.append(name) }
         _ = try show(window)
         return try XCTUnwrap(view.surface as? Screen)
     }
@@ -114,6 +116,16 @@ final class OutsideGlassPressTests: XCTestCase {
         down(screen, 170, 85)
         up(screen, 170, 85)
         XCTAssertEqual(calls, [])
+    }
+
+    func testTheGlassFollowsThePointerAfterALongPress() throws {
+        let screen = try open("Rect().frame(width: 40, height: 40).margin(leading: 10, top: 10).id(\"attach\").onTap { }.onLongPress(delay: 0.2) { emit(\"hold\") }")
+        down(screen, 20, 20)
+        screen.frame(size, scale: 1, time: 1)
+        XCTAssertEqual(emitted, ["hold"])
+        screen.move(CGPoint(x: 32, y: 20), held: true)
+        up(screen, 32, 20)
+        XCTAssertEqual(calls, [Call("attach", stretch(), .liftOn), Call("attach", stretch(12), .immediate), Call("attach", nil, .liftOff)])
     }
 
     func testAReleaseThatGotLostEndsThePress() throws {

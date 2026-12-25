@@ -33,8 +33,8 @@ final class RowMotionStageTests: XCTestCase {
         super.tearDown()
     }
 
-    private func showList(_ source: String? = nil) throws {
-        let window = LoomViewWindow(size: size)
+    private func showList(_ source: String? = nil, documents: Bool = false) throws {
+        let window = LoomViewWindow(size: size), page = try LoomCompiler.compile("Rect().fill(\"#000000\").frame(width: 20, height: 20)"), context = LoomUIContext(theme: .light, localize: { $0 })
         view = LoomView(document: try LoomCompiler.compile(source ?? """
         state rows = [1, 2, 3]
         VStack(alignment: .leading, spacing: 20) {
@@ -47,11 +47,11 @@ final class RowMotionStageTests: XCTestCase {
             }
             Spacer()
         }.frame(width: 60, height: 160).background("#ffffff")
-        """), context: LoomUIContext(theme: .light, localize: { $0 }), frame: window.root.bounds, trust: .app)
+        """), context: context, frame: window.root.bounds, trust: .app)
         view.hostedLayers = { element in
             guard element.style.image == "sticker" else { return nil }
-            let layer = SimpleLayer()
-            layer.backgroundColor = .black
+            let layer = LoomDocumentLayer()
+            if documents { layer.host = LoomLayerHost(document: page, context: context, size: CGSize(width: 20, height: 20)) } else { layer.backgroundColor = .black }
             return LoomHostedArtwork(layer)
         }
         view.media = { _, _ in
@@ -153,6 +153,15 @@ final class RowMotionStageTests: XCTestCase {
 
     func testWhatARowHostsIsDrawnInsideItsMovingRow() throws {
         try showList()
+        try checkMovingRows()
+    }
+
+    func testADocumentInALayerOfARowMovesAndFadesWithTheRow() throws {
+        try showList(documents: true)
+        try checkMovingRows()
+    }
+
+    private func checkMovingRows() throws {
         let motion = LoomRowMotion(policy: LoomRowMotionPolicy(document: try LoomCompiler.compile("""
         meta duration = 0.4
         meta curve = "linear"
