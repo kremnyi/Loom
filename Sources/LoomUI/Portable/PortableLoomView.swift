@@ -1400,10 +1400,12 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         host.viewport = viewport(of: element, inStrips: slots?.clipsToScrollViewport(element) == true)
     }
 
-    func viewport(of element: Element, inStrips: Bool) -> CGRect? {
-        hostedPath(of: element).dropFirst().reduce(nil) { shown, ancestor in
+    func viewport(of element: Element, inStrips: Bool, slid: CGPoint = .zero) -> CGRect? {
+        var slid = slid
+        return hostedPath(of: element).dropFirst().reduce(nil) { shown, ancestor in
+            if ancestor.kind == .scroll { slid = .zero }
             guard ancestor.kind == .scroll || HostedClipPlan.clip(of: ancestor, viewports: inStrips) != nil else { return shown }
-            let frame = place(of: ancestor)
+            let frame = place(of: ancestor).offsetBy(dx: slid.x, dy: slid.y)
             return shown.map { $0.intersection(frame) } ?? frame
         }
     }
