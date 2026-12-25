@@ -89,7 +89,16 @@ public final class LoomHostProgram {
         if let buttons { Desktop.main.coverTitleBar(buttons: buttons) }
         PresentedWindows.shared.start(with: stage)
         defer { PresentedWindows.shared.end() }
-        return try Desktop.run(stage.screen, options)
+        return try Desktop.run(stage.screen, options.limited(by: window))
+    }
+}
+
+extension Options {
+    func limited(by window: LoomViewWindow) -> Self {
+        guard minimumSize == nil, let least = (window as? LoomPresentedWindow)?.minSize, least != .zero else { return self }
+        var options = self
+        options.minimumSize = least
+        return options
     }
 }
 #endif
