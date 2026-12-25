@@ -3133,6 +3133,28 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(shown, [[0, 0, 0], [0, 0, 0], [255, 255, 255], [255, 255, 255]])
     }
 
+    private func slotView(_ source: String) throws -> LoomView {
+        let slot = LoomHostView(frame: .zero)
+        slot.backgroundColor = .black
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 80, height: 200), trust: .app)
+        view.media = { _, _ in LoomHostedControl(slot) }
+        try show(view)
+        return view
+    }
+
+    private func slotPiece(_ keys: String...) -> [Double] { shown("fill").dropFirst().flatMap { piece in keys.compactMap { piece[$0]?.asDouble } } }
+
+    func testAHostedViewEntersAndLeavesWithItsTransition() throws {
+        let view = try slotView("state on = false\nZStack(alignment: .topLeading) { if on { Media(\"slot\").frame(width: 20, height: 40).transition(\"slideRight@40/500/linear|fade/500/linear\") } }.fillWidth().fillHeight()")
+        let steps: [(on: Bool, seconds: Double, shown: [Double])] = [(true, 0, [40, 10]), (true, 250, [20, 10]), (true, 251, [0, 10]), (false, 0, [0, 10]), (false, 250, [0, 5]), (false, 251, [])]
+        for step in steps {
+            view.runtime.set("on", .bool(step.on))
+            view.updateNow()
+            draw(after: step.seconds)
+            XCTAssertEqual(zip(slotPiece("x", "opacity"), [1, 10]).map { ($0 * $1).rounded() }, step.shown)
+        }
+    }
+
     func testAFadeThatStartsAgainLeavesFromTheNewestPicture() throws {
         func fade(to color: [UInt8], _ seconds: Double) -> (LoomHostView) -> Void {
             {
