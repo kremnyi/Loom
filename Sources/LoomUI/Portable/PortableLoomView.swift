@@ -121,9 +121,12 @@ public struct LoomSwipeWheelRules {
 
 public struct LoomSurfaceSwipe {
     public let id: String
+    public let element: Element?
     public let isOpen: Bool
     public let isTracked: Bool
-    public init(_ id: String, isOpen: Bool, isTracked: Bool) { (self.id, self.isOpen, self.isTracked) = (id, isOpen, isTracked) }
+    public init(_ id: String, element: Element? = nil, isOpen: Bool, isTracked: Bool) {
+        (self.id, self.element, self.isOpen, self.isTracked) = (id, element, isOpen, isTracked)
+    }
 }
 
 public struct LoomSurfaceSearch {
@@ -298,7 +301,9 @@ public extension LoomViewSurface {
         set {}
     }
     func isLifted(_ element: Element) -> Bool { false }
-    func hit(_ point: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)? { nil }
+    func hit(_ point: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)? {
+        LoomHostedDocument<LoomStillPoses>(runtime: session.runtime) { element, _ in !element.style.hidden }.hit(point, where: match)
+    }
     func pulse(_ element: Element, since: TimeInterval) {}
 }
 
