@@ -422,12 +422,18 @@ final class PortableRowMotionTests: XCTestCase {
         try check(["bubble": place(40, 0), "text": place(40, 0), "check": place(0, 10)], in: view)
     }
 
-    func testAMotionThatEntersAViewStillLetsItGoOnSideways() throws {
-        let view = try view(), motion = try motion(), hosted = try hosted(3, in: view)[0]
-        hosted.slide(from: CGPoint(x: 40, y: 0), LoomCurve(kind: .timing("linear"), duration: 0.4, delay: 0), completion: nil)
-        pass(0.1)
-        change(view, motion, LoomRowMotionPlan(fadeIn: [3], enterOffset: [3: 30])) {}
-        XCTAssertEqual(hosted.shownFrame.minX, hosted.frame.minX + 30, accuracy: 0.01)
+    func testAViewThatEntersWithItsRowStillGoesOnSideways() throws {
+        let view = try view(), motion = try motion()
+        change(view, motion, LoomRowMotionPlan(slides: true, fadeIn: [4], enterOffset: [4: 30])) {
+            show([1, 2, 3, 4], in: view)
+            (try? hosted(4, in: view))?.first?.slide(from: CGPoint(x: 40, y: 0), LoomCurve(kind: .timing("linear"), duration: 0.2, delay: 0), completion: nil)
+        }
+        let hosted = try hosted(4, in: view)[0]
+        for (passed, left, top) in [(0, 50, 90), (0.2, 30, 75), (0.21, 10, 60)] as [(Double, CGFloat, CGFloat)] {
+            pass(passed)
+            XCTAssertEqual(hosted.shownFrame.minX, left, accuracy: 0.01)
+            XCTAssertEqual(hosted.shownFrame.minY, top, accuracy: 0.01)
+        }
     }
 
     func testThePictureOfAViewInARemovedRowIsCutByItsCard() throws {

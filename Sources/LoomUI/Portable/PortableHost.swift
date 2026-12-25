@@ -16,7 +16,7 @@ extension LoomNavigation.LoomHostView {
     public func clipsContent(_ wanted: Bool) { masksToBounds = wanted }
     func showOverflow() { masksToBounds = false }
     func smoothCorners() {}
-    var isInMotion: Bool { isSliding || isGrowing || isFading }
+    var isInMotion: Bool { isSliding || isFading }
 
     func clipCorners(to radius: CGFloat) {
         cornerRadius = radius

@@ -232,12 +232,17 @@ final class RowMotionStageTests: XCTestCase {
             place = canvas.t.bounds(rect).origin
             return true
         }
-        change(["side": 20], motion)
-        for (time, passed) in [(0, 0), (0.1, 5), (0.2, 10), (0.4, 20)] as [(Double, CGFloat)] {
-            show(at: time)
-            XCTAssertEqual(place.x, passed, accuracy: 0.01, "\(time)")
-            XCTAssertEqual(place.y, passed, accuracy: 0.01, "\(time)")
+        func check(_ places: [(Double, CGFloat)]) {
+            for (time, passed) in places {
+                show(at: time)
+                XCTAssertEqual(place.x, passed, accuracy: 0.01, "\(time)")
+                XCTAssertEqual(place.y, passed, accuracy: 0.01, "\(time)")
+            }
         }
+        change(["side": 20], motion)
+        check([(0, 0), (0.1, 5), (0.2, 10)])
+        change(["side": 0], motion)
+        check([(0.2, 10), (0.4, 5), (0.6, 0)])
     }
 
     func testARunningFadeAndClipOfARowGoOnInTheNextChange() throws {
