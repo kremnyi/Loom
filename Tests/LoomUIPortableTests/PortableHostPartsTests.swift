@@ -150,9 +150,44 @@ final class PortableHostPartsTests: XCTestCase {
         XCTAssertEqual(texts, ["two words"])
         XCTAssertEqual(field.query, "two words")
         XCTAssertEqual(field.snapshot.query, "two words")
+        field.setString("  padded  ")
+        XCTAssertEqual(field.query, "  padded  ")
+        XCTAssertEqual(texts.last, "padded")
+        XCTAssertEqual(field.snapshot.query, "padded")
+        field.setString("  padded  ")
+        XCTAssertEqual(texts, ["two words", "padded", "padded"])
         field.cancel(false)
         XCTAssertEqual(states, [.focus, .none])
+        XCTAssertEqual(texts, ["two words", "padded", "padded"])
         XCTAssertTrue(field.isEmpty && !field.isResponder)
+    }
+
+    func testTheSearchFieldRefusesABlankTypedIntoAnEmptyField() throws {
+        let image = try XCTUnwrap(LoomBitmap.image([UInt8](repeating: 255, count: 16), width: 2, height: 2, bytesPerRow: 8, space: LoomRasterSpace.sRGB))
+        for allowed in [nil, false, true] {
+            let field = LoomSearchField(frame: CGRect(x: 0, y: 0, width: 200, height: 30),
+                                        style: .init(background: .clear, searchImage: image, clearImage: image, placeholder: "Search", textColor: .clear, placeholderColor: .clear))
+            if let allowed { field.installEditorPolicy(try LoomCompiler.compile("state allowsReplacement = false\non searchValidateReplacement(start, blank, newline, empty) { allowsReplacement = \(allowed) || !blank }\nRect()")) }
+            let view = field.makeLoomPresentation(document: try LoomCompiler.compile("state chrome = null\non searchChrome(value, animated) { chrome = value }\nMedia(\"search.editor\").fillWidth().fillHeight()"))
+            window.root.addSubview(view)
+            var texts: [String] = []
+            field.onText = { texts.append($0) }
+            let editor = try XCTUnwrap((field.textInput as? LoomViewInput)?.view)
+            func type(_ text: String) {
+                editor.runtime.set("query", .string(text))
+                editor.updateNow()
+            }
+            type(" ")
+            XCTAssertEqual(field.query, allowed == true ? " " : "")
+            XCTAssertEqual(editor.runtime.value(of: "query"), .string(allowed == true ? " " : ""))
+            XCTAssertEqual(try XCTUnwrap(searchChrome(view))["hasText"], .bool(allowed == true))
+            XCTAssertEqual(texts, allowed == true ? [""] : [])
+            type("a")
+            type("a ")
+            XCTAssertEqual(field.query, "a ")
+            XCTAssertEqual(texts.suffix(2), ["a", "a"])
+            view.removeFromSuperview()
+        }
     }
 
     func testTheSearchFieldTakesItsTextsFromTheViewThatShowsIt() throws {
@@ -168,6 +203,27 @@ final class PortableHostPartsTests: XCTestCase {
         XCTAssertEqual(editor.runtime.environment?.localized("Copy"), "app Copy")
         presentation.update(context: LoomUIContext(theme: .light, localize: { "view " + $0 }))
         XCTAssertEqual(editor.runtime.environment?.localized("Copy"), "view Copy")
+    }
+
+    func testTheSearchFieldFinishesChangingFocusBeforeItCanChangeAgain() throws {
+        let image = try XCTUnwrap(LoomBitmap.image([UInt8](repeating: 255, count: 16), width: 2, height: 2, bytesPerRow: 8, space: LoomRasterSpace.sRGB))
+        let field = LoomSearchField(frame: CGRect(x: 0, y: 0, width: 200, height: 30),
+                                    style: .init(background: .clear, searchImage: image, clearImage: image, placeholder: "Search", textColor: .clear, placeholderColor: .clear))
+        let document = try LoomCompiler.compile("state chrome = null\non searchChrome(value, animated) { chrome = value }\non searchResize(animated) { }\non searchPointerDown(x, y) { }\non searchPointerUp(x, y) { }\nMedia(\"search.editor\").fillWidth().fillHeight().id(\"editor\")")
+        let view = field.makeLoomPresentation(document: document)
+        window.root.addSubview(view)
+        var states: [LoomSearchField.State] = []
+        field.onState = { state, _, _ in states.append(state) }
+        field.onResponder = { [weak field] focused in if focused { field?.cancel(false) } }
+        field.focus()
+        XCTAssertEqual(states, [.focus])
+        XCTAssertTrue(field.isResponder)
+        field.cancel(false)
+        field.onResponder = { [weak field] focused in if focused { field?.isEnabled = false } }
+        field.focus()
+        XCTAssertEqual(states, [.focus, .none, .none])
+        XCTAssertEqual(field.state, .none)
+        XCTAssertFalse(field.isResponder)
     }
 
     func testAClickAnywhereInTheSearchFieldStartsTheSearch() throws {
@@ -265,9 +321,17 @@ final class PortableHostPartsTests: XCTestCase {
         presentation.move(to: other)
         XCTAssertTrue(field.window === other)
         XCTAssertEqual(departures, 1)
+        var responders: [Bool] = []
+        field.onResponder = { responders.append($0) }
+        field.focus()
+        field.setString("kept")
         presentation.removeFromSuperview()
         XCTAssertNil(field.window)
         XCTAssertEqual(departures, 2)
+        XCTAssertEqual(responders, [true, false])
+        XCTAssertFalse(field.isResponder)
+        XCTAssertNil(other.focusTarget)
+        XCTAssertEqual(field.query, "kept")
     }
 
     func testAPluginSeesPressesBeforeTheDocument() throws {
