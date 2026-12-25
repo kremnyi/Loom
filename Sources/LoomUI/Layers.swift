@@ -3020,7 +3020,7 @@ final class ImageLayer: LoomLayer {
         }
         if symbolsOnly && image == nil { return (nil, true) }
         let symbol = image != nil
-        if image == nil, !scheme, LoomRuntimeLimits.isPlainImageName(name) { image = LoomImageNames.named(name) }
+        if image == nil { image = LoomImageNames.image(named: name) }
         if image == nil, hidesMissingSymbol { return (nil, false) }
         guard let bitmap = LoomBitmap(width: pw, height: ph, space: LoomRasterSpace.sRGB) else { return (nil, true) }
         let ctx = bitmap.context

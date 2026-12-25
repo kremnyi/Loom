@@ -86,6 +86,7 @@
     "MeasuredTexts.swift": "kept text sizes",
     "PicturePixels.swift": "pictures of LoomUI in memory",
     "PlacedPane.swift": "views that draw into a window themselves",
+    "PlainPictures.swift": "pictures that an app has under a plain name",
     "PortableFill.swift": "shader fills on the CPU",
     "Pose.swift": "place and opacity of a moving part",
     "RenderWindow.swift": "what the drawing needs from its window",

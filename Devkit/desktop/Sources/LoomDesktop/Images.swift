@@ -98,6 +98,8 @@ final class Images {
     private var iconSet: LoomIconCatalog?
     private var themed: ((String) -> ThemePicture?)?
     private var themePictures: [String: (picture: OwnedDerivedImage, scale: Double)?] = [:]
+    var plain: (String) -> PlainPicture? = { _ in nil }
+    private var plainPictures: [String: PlainPicture?] = [:]
     private let grays = GrayImages()
     let samples = SampledImages()
     let bitmapScale = 2.0
@@ -129,6 +131,7 @@ final class Images {
         if let registryObserver { NotificationCenter.default.removeObserver(registryObserver) }
         for item in registeredImages.values { loom_image_close_lottie(item.image) }
         themePictures.keys.forEach { asking($0, false) }
+        plainPictures.keys.forEach { asking($0, false) }
         if session == loom_image_session() {
             handles.values.forEach(close)
             for case let symbol? in symbols.values { loom_image_symbol_close(symbol.id) }
@@ -259,12 +262,32 @@ final class Images {
         leaving.remove(name)
         notes.removeValue(forKey: name)?.isHeld = false
         closeThemePicture(name)
+        closePlainPicture(name)
     }
 
     private func closeThemePicture(_ name: String) {
         guard let known = themePictures.removeValue(forKey: name) else { return }
         asking(name, false)
         if let known { discard(known.picture.id) }
+    }
+
+    func plainPicture(_ name: String) -> PlainPicture? {
+        guard !name.isEmpty, !hostHandles(name), !isWatched(name) else { return nil }
+        if let known = plainPictures[name] { return known }
+        guard !drawsSymbol(name) else { return nil }
+        plainPictures[name] = .some(nil)
+        asking(name, true)
+        let made = plain(name)
+        guard plainPictures[name] != nil else { return nil }
+        plainPictures[name] = .some(made)
+        return made
+    }
+
+    private func closePlainPicture(_ name: String) {
+        guard let known = plainPictures.removeValue(forKey: name) else { return }
+        asking(name, false)
+        grays.discardVector(name)
+        if let owner = known?.owner { discard(owner.id) }
     }
 
     private func discard(_ id: UInt32) {
@@ -280,6 +303,7 @@ final class Images {
 
     func wear(icons: LoomIconCatalog?, pictures: ((String) -> ThemePicture?)?) {
         themePictures.keys.forEach(closeThemePicture)
+        plainPictures.keys.forEach(closePlainPicture)
         grays.discardVectors()
         (iconSet, themed, arts, notes, leaving) = (icons, pictures, [:], [:], [])
         generation += 1
@@ -300,11 +324,12 @@ final class Images {
         return known.map { .bitmap($0.picture.id, scale: $0.scale) }
     }
 
-    func gray(_ name: String) -> Art? {
-        switch art(name) {
-        case let .vector(vector, icon)?: return .vector(grays.vector(name, vector), icon)
-        case let .bitmap(id, scale)?: return .bitmap(grays.picture(id) ?? id, scale: scale)
-        case nil: return nil
+    func gray(_ name: String) -> Art? { art(name).map { gray($0, of: name) } }
+
+    func gray(_ art: Art, of name: String) -> Art {
+        switch art {
+        case let .vector(vector, icon): return .vector(grays.vector(name, vector), icon)
+        case let .bitmap(id, scale): return .bitmap(grays.picture(id) ?? id, scale: scale)
         }
     }
 
@@ -372,7 +397,7 @@ final class Images {
     }
 
     func kind(_ name: String) -> LoomContentTransition.Picture {
-        name.isEmpty ? .none : lookup(name) != nil || art(name) == nil ? .hosted : .plain
+        name.isEmpty ? .none : lookup(name) != nil || art(name) == nil && plainPicture(name) == nil ? .hosted : .plain
     }
 
     var held: ((String) -> Bool)?

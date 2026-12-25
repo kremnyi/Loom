@@ -39,6 +39,13 @@ extension LoomPixelImage {
 extension Images {
     func wear(_ theme: LoomTheme) {
         isWatched = LoomImageNames.isWatched
+        plain = theme.symbolsOnly ? { _ in nil } : { name in
+            guard let image = LoomImageNames.image(named: name) else { return nil }
+            if let vector = image.vector { return PlainPicture(art: .vector(vector, Icon(file: name)), size: image.size) }
+            let picture = image.cgImage(scale: System.backingScale)
+            let owner = picture.flatMap { shown in LoomBitmap.packedRows(shown).flatMap { OwnedDerivedImage($0, width: UInt32(shown.width)) } }
+            return PlainPicture(art: owner.map { .bitmap($0.id, scale: 1) }, size: image.size, owner: owner)
+        }
         wear(icons: theme.icons, pictures: theme.images.map { images in
             { name in
                 guard let image = images(name), let pixels = LoomBitmap.packedRows(image) else { return nil }
