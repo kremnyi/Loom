@@ -137,25 +137,26 @@ extension LoomView {
         return row
     }
 
-    func readProjectedRow(_ projected: (runtime: LoomRuntime, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?, budget: inout Int,
-                          read: (LoomRenderedTextSnapshot, LoomRenderedTextState) -> Void) -> Bool {
+    func revealsText(of element: Element) -> Bool { element.kind == .text && surface.revealsText(of: element) }
+
+    func readProjectedRow(_ projected: (runtime: LoomRuntime, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?,
+                          budget: inout Int) -> (LoomRenderedTextSnapshot, LoomRenderedTextState)? {
         let root = projected.runtime.root!
         var projectionTheme = theme
         projectionTheme.images = image
-        guard let measurer = surface.textMeasurer(projectionTheme) else { return false }
+        guard let measurer = surface.textMeasurer(projectionTheme) else { return nil }
         let layout = LayoutEngine(measurer: measurer)
         layout.scale = layoutEngine.scale
-        guard LoomLazyTextFindSupport.place(root, width: width, with: layout) != nil else { return false }
+        guard LoomLazyTextFindSupport.place(root, width: width, with: layout) != nil else { return nil }
         var revealed: Set<ObjectIdentifier> = []
         func reveal(like live: Element, _ projected: Element) {
-            if live.kind == .text, surface.revealsText(of: live), live.textRuns == projected.textRuns { revealed.insert(ObjectIdentifier(projected)) }
+            if revealsText(of: live), live.textRuns == projected.textRuns { revealed.insert(ObjectIdentifier(projected)) }
             guard live.children.count == projected.children.count else { return }
             for (live, projected) in zip(live.children, projected.children) where live.node == projected.node { reveal(like: live, projected) }
         }
         live.map { reveal(like: $0, projected.row) }
         let state = LoomRenderedTextState()
-        read(collect(ShownText(root: root, measurer: measurer, concealed: [], revealed: { revealed.contains(ObjectIdentifier($0)) }), state: state, budget: &budget), state)
-        return true
+        return (collect(ShownText(root: root, measurer: measurer, concealed: [], revealed: { revealed.contains(ObjectIdentifier($0)) }), state: state, budget: &budget), state)
     }
 
     public func rects(for match: LoomRenderedTextMatch) -> [CGRect] {

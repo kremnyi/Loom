@@ -87,8 +87,10 @@ extension LoomView {
         return row
     }
 
-    func readProjectedRow(_ projected: (runtime: LoomRuntime, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?, budget: inout Int,
-                          read: (LoomRenderedTextSnapshot, LoomRenderedTextState) -> Void) -> Bool {
+    func revealsText(of element: Element) -> Bool { (element.renderObject as? TextLayer)?.revealed == true }
+
+    func readProjectedRow(_ projected: (runtime: LoomRuntime, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?,
+                          budget: inout Int) -> (LoomRenderedTextSnapshot, LoomRenderedTextState)? {
         let root = projected.runtime.root!
         var projectionTheme = theme
         projectionTheme.images = image
@@ -98,7 +100,7 @@ extension LoomView {
         let textSystem = TextSystem(theme: projectionTheme)
         textSystem.sharedBoxes = nil
         textSystem.scale = self.renderer.scale
-        guard let size = LoomLazyTextFindSupport.place(root, width: width, with: LayoutEngine(measurer: textSystem)) else { return false }
+        guard let size = LoomLazyTextFindSupport.place(root, width: width, with: LayoutEngine(measurer: textSystem)) else { return nil }
         let renderer = Renderer(theme: projectionTheme, offscreen: size)
         renderer.scale = self.renderer.scale
         renderer.textSystem = textSystem
@@ -108,10 +110,9 @@ extension LoomView {
         renderer.keepMargin = 32_768
         renderer.render(root, removed: [], animation: 0)
         live.map { copyReveals(from: $0, to: projected.row) }
+        defer { renderer.detach(root) }
         let state = LoomRenderedTextState()
-        read(Self.collectRenderedText(root, rootLayer: renderer.root, state: state, budget: &budget, hidden: false, theme: theme), state)
-        renderer.detach(root)
-        return true
+        return (Self.collectRenderedText(root, rootLayer: renderer.root, state: state, budget: &budget, hidden: false, theme: theme), state)
     }
 
     private func copyReveals(from live: Element, to projected: Element) {
