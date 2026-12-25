@@ -1583,10 +1583,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         return hit as? LoomHostView === self ? accessibilityHitFallback?(point) ?? self : hit
     }
 
-    public func setInteractionHidden(_ hidden: Bool, id: String) {
-        if hidden { holdInteraction(true, id: id) } else { releaseInteraction(id: id) }
-    }
-
     public func invalidateMedia(_ matching: (String) -> Bool) {
         var found = false
         runtime.root.forEachDescendant { element in
