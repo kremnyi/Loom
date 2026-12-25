@@ -134,6 +134,18 @@ public enum Instr: Hashable {
 
     public static func field(_ name: String) -> Instr { .field(LoomFieldSite.make(name)) }
     public static func makeRecord(_ keys: [String]) -> Instr { .makeRecord(LoomRecordLiteral(keys)) }
+
+    var popCount: Int {
+        switch self {
+        case .push, .slot, .local, .localField, .localIndex, .jump, .frame: return 0
+        case .field, .unary, .jumpIfFalse, .shortCircuit, .store: return 1
+        case .index, .binary: return 2
+        case let .call(_, n), let .host(_, n), let .apply(_, n): return Int(n)
+        case let .concat(n), let .makeList(n): return Int(n)
+        case let .makeRecord(literal): return literal.keys.count
+        case let .each(op, _, _): return op == .reduce ? 2 : 1
+        }
+    }
 }
 
 enum Operand: Hashable {
@@ -548,29 +560,42 @@ public struct Expr: Hashable {
                 heights[target] = height
                 return true
             }
-            let taken: Int
             switch code[pc] {
-            case .push, .slot, .local, .localField, .localIndex: taken = 0
-            case .field, .unary: taken = 1
-            case .index, .binary: taken = 2
-            case let .call(_, n), let .host(_, n), let .apply(_, n): taken = Int(n)
-            case let .concat(n), let .makeList(n): taken = Int(n)
-            case let .makeRecord(literal): taken = literal.keys.count
-            case let .each(op, _, _): taken = op == .reduce ? 2 : 1
             case let .jump(target):
                 guard reaches(Int(target), height) else { return false }
-                continue
             case let .jumpIfFalse(target):
                 guard reaches(Int(target), height - 1), reaches(pc + 1, height - 1) else { return false }
-                continue
             case let .shortCircuit(_, target):
                 guard height > 0, reaches(Int(target), height), reaches(pc + 1, height - 1) else { return false }
-                continue
             case .frame, .store: return false
+            default:
+                let taken = code[pc].popCount
+                guard height >= taken, reaches(pc + 1, height - taken + 1) else { return false }
             }
-            guard height >= taken, reaches(pc + 1, height - taken + 1) else { return false }
         }
         return heights[end] == 1
+    }
+
+    func start(before local: Int) -> Expr? {
+        guard let join = code.last else { return nil }
+        var made: [Int] = [], same = 0
+        for (index, instruction) in code.dropLast().enumerated() {
+            switch instruction {
+            case .push, .slot, .field, .binary, .concat, .call(.str, _): if same == index { same += 1 }
+            case let .local(read): if same == index, read < local { same += 1 }
+            default: break
+            }
+            guard made.count >= instruction.popCount else { return nil }
+            made.removeLast(instruction.popCount)
+            made.append(index)
+        }
+        guard made.count == join.popCount, let last = made.dropLast().lastIndex(where: { $0 < same }) else { return nil }
+        let start = Array(code[...made[last]])
+        switch join {
+        case .binary(.add): return Expr(code: start)
+        case .concat: return Expr(code: start + [.concat(UInt16(last + 1))])
+        default: return nil
+        }
     }
 
     static func link(_ exprs: inout [Expr], _ facts: Facts) {
