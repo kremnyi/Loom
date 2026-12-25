@@ -1,5 +1,4 @@
 mod join;
-mod play;
 
 use super::*;
 use safer_ffi::char_p;
