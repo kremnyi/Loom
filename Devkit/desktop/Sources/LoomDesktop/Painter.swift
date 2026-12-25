@@ -61,6 +61,7 @@ final class Painter {
     private var dustClock = PausableTime()
     private var turnedSparks = TurnedSparks()
     private var concealed: [Concealed] = []
+    var leavesOutProtected = false
 
     private struct Concealed { weak var element: Element? }
 
@@ -870,6 +871,7 @@ final class Painter {
         }
         if let flights, flights.holdsBack(e) { return }
         if !concealed.isEmpty, concealed.contains(where: { $0.element === e }) { return }
+        if leavesOutProtected, e.style.preventsCapture { return }
         if !rowMoves.isEmpty, carried(e, canvas, { drawAfresh(e, look, $0, visible, raised: raised) }) { return }
         var canvas = look.isFractional && !canvas.isShifted ? shaken(e, canvas).anchored(above: e) : shaken(e, canvas), c = canvas
         if isCalm, look.isPlain, !canvas.isShifted, look.children == nil, !isGuarded, swells.isEmpty, externalGlassPresses.isEmpty, !e.rightToLeft, canvas.t.isEven, animations.leaves(e) {
