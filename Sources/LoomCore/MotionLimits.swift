@@ -12,16 +12,16 @@ public struct LoomMotionLimits: Equatable {
 
     public static func of(_ trust: LoomTrust) -> LoomMotionLimits { trust == .untrusted ? untrusted : trusted }
 
-    public func seconds(_ seconds: Double) -> Double { LoomKeyframeMirrorSampling.clampedDuration(seconds, maximum: duration) }
+    public func seconds(_ seconds: Double) -> Double { min(seconds, duration) }
 
     public func begin(_ seconds: Double) -> Double { min(max(0, seconds), duration) }
 
     public func limited(_ frames: LoomKeyframes) -> LoomKeyframes {
         var limited = frames
-        limited.duration = LoomKeyframeMirrorSampling.clampedDuration(frames.duration, maximum: duration)
-        limited.delay = LoomKeyframeMirrorSampling.clampedDelay(frames.delay, maximum: duration)
+        limited.duration = min(frames.duration, duration)
+        limited.delay = min(frames.delay, duration)
         limited.settle = min(frames.settle, duration)
-        limited.repeatCount = LoomKeyframeMirrorSampling.clampedRepeats(frames.repeatCount, maximum: repeats)
+        limited.repeatCount = min(frames.repeatCount, repeats)
         return limited
     }
 
