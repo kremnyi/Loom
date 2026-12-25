@@ -756,9 +756,14 @@ final class DesktopStage: LoomWindowSystem {
 
     private final class Loaded {
         let source: LoomImageSource
+        private static var clock: Double { LoomHostMotion.now() - Desktop.ahead }
+        let asked = Loaded.clock
         var picture: Picture?
         var request: LoomImageRequest?
+        var answered: Int?
         var turn = 0
+        var isOwed: Bool { answered == nil && request != nil && Loaded.clock - asked < Desktop.picturePatience }
+        var isLate: Bool { isOwed || answered == turn }
 
         init(_ source: LoomImageSource) { self.source = source }
 
@@ -1450,6 +1455,13 @@ final class DesktopStage: LoomWindowSystem {
     private var isExcluded: Bool { window.captureExclusion != nil }
     private var resizeEnd: DispatchWorkItem?
 
+    func awaitsPictures() -> Bool {
+        let current = loaded.values.filter { $0.turn == turn }
+        guard current.contains(where: \.isLate) else { return false }
+        while current.contains(where: \.isOwed) { _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+        return true
+    }
+
     func picture(_ name: String, _ size: CGSize, of view: LoomView) -> HostPicture? {
         guard let source = view.images, source.handles(name) else { return nil }
         let scale = window.backingScaleFactor
@@ -1464,6 +1476,7 @@ final class DesktopStage: LoomWindowSystem {
         entry.request = source.loadImage(name, size: size, scale: scale) { [weak entry] image, _ in
             let show = {
                 guard let entry else { return }
+                entry.answered = entry.turn
                 entry.picture = image.map { image in
                     let picture = entry.picture ?? Picture()
                     picture.show(image)
@@ -1861,6 +1874,7 @@ final class DesktopStage {
     func scrollsPane(at _: CGPoint, dx _: Double, dy _: Double, modifiers _: UInt32) -> Bool { false }
     func settlePress() {}
     var isTyping: Bool { false }
+    func awaitsPictures() -> Bool { false }
     func takesPaste() -> Bool { false }
     var takesTyping: Bool { false }
     func yieldTyping(to _: Screen, selected _: String?) {}
