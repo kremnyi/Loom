@@ -5,6 +5,7 @@ final class StepThumb {
     let element: Element
     var state = LoomStepSliderState()
     var waiting: (index: Int, cancel: () -> Void)?
+    var lens = ThumbLens()
 
     init(_ element: Element) { self.element = element }
 
@@ -30,13 +31,27 @@ extension Screen {
 
     func slideStep(_ e: Element, to local: CGPoint) {
         let thumb = stepThumb(e), track = painter.track(e)
-        if !thumb.state.drag(toX: local.x, in: track),
-           thumb.state.press(at: local, in: track, lifts: painter.glass.enabled, reduceMotion: reducesMotion, time: clock.now) != nil { thumb.stopWaiting() }
+        if thumb.state.drag(toX: local.x, in: track) { return moveLens(thumb) }
+        guard let from = thumb.state.press(at: local, in: track, lifts: painter.glass.enabled, reduceMotion: reducesMotion, time: clock.now) else { return }
+        thumb.stopWaiting()
+        moveLens(thumb, from: from)
+    }
+
+    private func moveLens(_ thumb: StepThumb, from position: CGFloat? = nil) {
+        switch thumb.state.lens(installed: thumb.lens.isInstalled, reduceMotion: reducesMotion, enabled: painter.glass.enabled) {
+        case .unchanged: break
+        case .remove: thumb.lens = ThumbLens()
+        case .update:
+            let track = painter.track(thumb.element)
+            thumb.lens.aim(thumb.state.lensPose(in: track, from: position.map(track.thumbRect)), LoomStepSliderMotion.fade, animated: position != nil, at: clock.now)
+        }
     }
 
     func releaseStep(_ e: Element) {
         guard !e.style.disabled, !isBusy(e) else { return painter.stepThumbs[ObjectIdentifier(e)] = nil }
-        guard let thumb = painter.stepThumbs[ObjectIdentifier(e)], let release = thumb.state.release(reduceMotion: reducesMotion, time: clock.now), release.changes else { return }
+        guard let thumb = painter.stepThumbs[ObjectIdentifier(e)], let release = thumb.state.release(reduceMotion: reducesMotion, time: clock.now) else { return }
+        moveLens(thumb, from: release.from)
+        guard release.changes else { return }
         thumb.waiting = (release.index, clock.schedule(LoomStepSliderMotion.applyDelay) { [weak self, weak thumb] in
             if let self, let thumb { self.report(thumb) }
         })
@@ -59,15 +74,16 @@ extension Screen {
         let thumb = stepThumb(e)
         guard let index = thumb.state.step(LoomStepSliderGeometry.index(of: step, count: e.style.stepCount) - thumb.state.current) else { return }
         thumb.stopWaiting()
+        moveLens(thumb)
         change(e, .int(index))
     }
 
     func followSteps(dragged: Element?, at time: Double) {
         for (id, thumb) in painter.stepThumbs {
             let e = thumb.element
-            _ = thumb.state.show(currentValue(e.style), count: e.style.stepCount, changed: false, at: time)
-            let rests = e !== dragged && thumb.waiting == nil && thumb.state.heldUntil == nil && thumb.state.settle(at: time) == nil
-            if rests || e.style.disabled || !LoomLazyAnchor.isAttached(e, in: runtime) { painter.stepThumbs[id] = nil }
+            if thumb.state.show(currentValue(e.style), count: e.style.stepCount, changed: false, at: time) { moveLens(thumb) }
+            let rests = thumb.state.tracking || thumb.waiting == nil && thumb.state.heldUntil == nil && thumb.state.settle(at: time) == nil && thumb.lens.look(at: time) == nil
+            if rests && e !== dragged || e.style.disabled || !LoomLazyAnchor.isAttached(e, in: runtime) { painter.stepThumbs[id] = nil }
         }
     }
 }
@@ -131,7 +147,7 @@ extension Painter {
                 write(block, frames.title, secondary, on: c)
             }
         }
-        if drawGlassStep(e, c, place(knob)) { return }
+        if let lens = stepThumbs[ObjectIdentifier(e)]?.lens.look(at: time) { cover(e, &c, lens, at: place(lens.glass.frame)) }
         c.fill(place(knob), Radii(10), Ink(1, 1, 1), border: 0.5, borderInk: palette.ink(.token("separator"), "separator"))
     }
 }

@@ -68,7 +68,6 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var laidOutGlass: GlassBackend?
     var pressingGlass: Element?
     var segmenting: Element?
-    var stepping: Element?
     weak var hoveredSegments: Element?
     private var theme: Palette { didSet { themeIdentity = theme.identity } }
     private(set) lazy var themeIdentity = theme.identity
@@ -1877,7 +1876,6 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
             if SeekBar.hasKnob(e) { startScrub(e) }
             slide(e, p)
-            liftStep(e)
             return
         }
         if e.kind == .chartPreview {

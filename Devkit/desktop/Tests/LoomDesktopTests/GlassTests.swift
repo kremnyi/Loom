@@ -945,6 +945,7 @@ final class GlassTests: XCTestCase {
         Toggle(isOn: $on).frame(width: 44, height: 24).onTap { emit("tap", on) }
         """, size: CGSize(width: 44, height: 24))
         let size = CGSize(width: 44, height: 24)
+        let toggle = try XCTUnwrap(screen.hit(CGPoint(x: 22, y: 12)) { $0.kind == .toggle }?.element)
         XCTAssertTrue(programs.isEmpty)
         screen.down(CGPoint(x: 10, y: 12), button: 0, clicks: 1, modifiers: 0)
         time = 0.3
@@ -957,7 +958,7 @@ final class GlassTests: XCTestCase {
         draw(screen, size)
         draw(screen, size)
         XCTAssertNil(screen.painter.wake)
-        XCTAssertTrue(screen.painter.lenses.isEmpty)
+        XCTAssertEqual(screen.painter.look(toggle).slide?.lens.isInstalled, false)
         var seen = ""
         screen.emitted = {
             seen = $1.map(\.text).joined()
@@ -987,7 +988,7 @@ final class GlassTests: XCTestCase {
         XCTAssertEqual(try lens(at: 2), 81, accuracy: 1)
         XCTAssertTrue(screen.takes("escape", modifiers: 0))
         draw(screen, size)
-        XCTAssertTrue(screen.painter.lenses.isEmpty)
+        XCTAssertEqual(screen.painter.look(toggle).slide?.lens.isInstalled, false)
         XCTAssertEqual(try place(), 0)
         XCTAssertNil(screen.painter.wake)
         screen.up(CGPoint(x: 80, y: 42), button: 0, clicks: 1, modifiers: 0)
@@ -999,7 +1000,7 @@ final class GlassTests: XCTestCase {
         time = 2.1
         draw(screen, size)
         XCTAssertEqual(try place(), 0.5, accuracy: 0.3)
-        XCTAssertTrue(screen.painter.lenses.isEmpty)
+        XCTAssertEqual(screen.painter.look(toggle).slide?.lens.isInstalled, false)
     }
 
     func testTheThumbOfASwitchFadesInUnderItsLens() throws {
@@ -1053,7 +1054,7 @@ final class GlassTests: XCTestCase {
         time = 5
         draw(screen, size)
         draw(screen, size)
-        XCTAssertTrue(screen.painter.lenses.isEmpty)
+        XCTAssertTrue(screen.painter.stepThumbs.isEmpty)
     }
 
     func testAPressAroundADraggedGlassToggleEnds() throws {
