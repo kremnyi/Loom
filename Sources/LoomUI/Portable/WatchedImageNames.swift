@@ -1,7 +1,12 @@
 import Foundation
+import LoomCore
 
 public enum LoomImageNames {
     public static var named: (String) -> LoomImage? = { LoomImage(named: $0) }
+
+    public static func image(named name: String) -> LoomImage? {
+        !name.utf8.contains(58) && LoomRuntimeLimits.isPlainImageName(name) ? named(name) : nil
+    }
 
     static var watched: [String: Int] = [:]
 

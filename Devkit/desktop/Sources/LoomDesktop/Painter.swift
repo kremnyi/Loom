@@ -2208,8 +2208,11 @@ final class Painter {
         var name = name, tint = state?.tint ?? palette.ink(s.tint)
         if let image = state?.image, !image.isEmpty { name = image }
         if case let .record(symbol) = s.symbol, Images.isSymbol(name), !images.drawsSymbol(name) {
-            name = symbol["fallback"]?.asString ?? ""
-            tint = tint ?? palette.ink(foreground(e), "accent")
+            let fallback = symbol["fallback"]?.asString ?? ""
+            if !fallback.isEmpty || images.plainPicture(name) == nil {
+                name = fallback
+                tint = tint ?? palette.ink(foreground(e), "accent")
+            }
         }
         return ShownContent.Face(name: name, tint: tint)
     }
@@ -2224,7 +2227,10 @@ final class Painter {
         let tint = face.tint ?? (first?.hasPicture != true && images.takesInk(name) && !s.originalColors ? palette.ink(foreground(e), "accent") : nil)
         guard !name.isEmpty, rect.width > 0, rect.height > 0 else { return }
         let blur = blur ?? look(e).blur
-        func symbol() -> Bool { drawsSystemSymbol(e, name, c, rect, radii, tint ?? palette.ink(foreground(e), "accent"), blur: blur) }
+        func symbol() -> Bool {
+            let ink = palette.ink(foreground(e), "accent")
+            return drawsSystemSymbol(e, name, c, rect, radii, tint ?? ink, blur: blur) || drawsPlainPicture(e, face, c, rect, radii, ink)
+        }
         if isFixture, art == nil, images.art(name) == nil, !images.awaits(name) {
             if symbol() { return }
             if case .record = s.symbol { return }

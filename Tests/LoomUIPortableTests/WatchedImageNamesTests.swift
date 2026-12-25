@@ -33,6 +33,18 @@ final class WatchedImageNamesTests: XCTestCase {
         XCTAssertEqual(calls, ["refresh a watched b", "let go of a watched b", "let go of b"])
     }
 
+    func testTheAppIsAskedOnlyForPlainNames() {
+        let named = LoomImageNames.named, picture = LoomImage(size: CGSize(width: 3, height: 2))
+        defer { LoomImageNames.named = named }
+        LoomImageNames.named = { [unowned self] in
+            calls.append($0)
+            return $0 == "Icon" ? picture : nil
+        }
+        XCTAssertEqual(LoomImageNames.image(named: "Icon"), picture)
+        for name in ["Other", "", "asset:Icon", "../Icon", "a/Icon", ".Icon", "an icon", String(repeating: "a", count: 5000)] { XCTAssertNil(LoomImageNames.image(named: name), name) }
+        XCTAssertEqual(calls, ["Icon", "Other"])
+    }
+
     func testOnlyTheLastUnwatchLetsGo() {
         LoomImageNames.watch("a")
         LoomImageNames.watch("a")
