@@ -1,31 +1,17 @@
-#if LOOM_PORTABLE
 import Foundation
 import LoomCore
-import LoomCoreAnimation
-import LoomNavigation
-
-extension LoomView {
-    public static var isScrollInverted: Bool { LoomSwipeInput.isInverted }
-}
 
 extension LoomSections {
-    private final class Slot: LoomHostFramedControl {
-        let view: LoomHostView
-        var mountHost: LoomHost { view }
-        init(_ view: LoomHostView) { self.view = view }
-        func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-    }
-
     final class Host {
-        var contents: [LoomHostView?]
+        var contents: [LoomPlatformView?]
         var rightToLeft: Bool?
 
-        init(_ contents: [LoomHostView?]) { self.contents = contents }
+        init(_ contents: [LoomPlatformView?]) { self.contents = contents }
 
         func hasContent(_ index: Int) -> Bool { contents[index] != nil }
-        func slot(_ index: Int) -> LoomNativeControl? { contents[index].map(Slot.init) }
+        func slot(_ index: Int) -> LoomNativeControl? { contents[index].map(LoomSplitSlot.init) }
 
-        func mount(_ order: [Int], in view: LoomHostView, update: () -> Void) {
+        func mount(_ order: [Int], in view: LoomPlatformView, update: () -> Void) {
             let mounted = Set(view.subviews.map(ObjectIdentifier.init))
             update()
             let stack = order.compactMap { contents[$0] }.filter { $0.superview === view }
@@ -44,22 +30,9 @@ extension LoomSections {
             content.alphaValue = 1
             if content.frame != frame { content.frame = frame }
         }
-
-        func stop(_ index: Int) { contents[index]?.stopSliding() }
-        func settlingX(_ index: Int) -> CGFloat? { contents[index].flatMap { $0.isSliding ? $0.shownFrame.minX : nil } }
-
-        func move(_ index: Int, to origin: CGPoint, completion: ((Bool) -> Void)? = nil) {
-            guard let content = contents[index] else { return }
-            let from = content.shownFrame.origin
-            content.stopSliding()
-            content.setFrameOrigin(origin)
-            guard from != origin else { completion?(true); return }
-            let spring = LoomAnimationTiming(kind: .spring(mass: 3, stiffness: 1000, damping: 500, springDuration: 0.5), duration: LoomSections.settleDuration, delay: 0)
-            content.slide(from: CGPoint(x: from.x - origin.x, y: from.y - origin.y), spring, completion: completion)
-        }
     }
 
-    public convenience init(frame: CGRect, pages: [LoomHostView], selected: Int = 0) {
+    public convenience init(frame: CGRect, pages: [LoomPlatformView], selected: Int = 0) {
         precondition(!pages.isEmpty)
         self.init(frame: frame, host: Host(pages), selected: selected, hostsContent: false)
     }
@@ -68,7 +41,7 @@ extension LoomSections {
         self.init(frame: frame, host: Host(Array(repeating: nil, count: LoomSectionsPlan.clampedPageCount(count))), selected: selected, hostsContent: true)
     }
 
-    public static func hosting(_ view: LoomHostView) -> LoomSections? { LoomView.liveSections.live.first { $0.view === view } }
+    public static func hosting(_ view: LoomPlatformView) -> LoomSections? { LoomView.liveSections.live.first { $0.view === view } }
     var rightToLeft: Bool { host.rightToLeft ?? LoomView.interfaceRightToLeft }
     var isInWindow: Bool { view.window != nil }
     func isOwnWindow(_ window: LoomHostWindow?) -> Bool { window === view.window }
@@ -78,16 +51,49 @@ extension LoomSections {
         return view.convert(point ?? window.mouseLocationOutsideOfEventStream, from: nil)
     }
 
-    public func content(at index: Int) -> LoomHostView? { host.contents.indices.contains(index) ? host.contents[index] : nil }
+    public func content(at index: Int) -> LoomPlatformView? { host.contents.indices.contains(index) ? host.contents[index] : nil }
 
-    public func setContent(_ content: LoomHostView?, at index: Int) {
+    public func setContent(_ content: LoomPlatformView?, at index: Int) {
         guard hostsContent, host.contents.indices.contains(index), host.contents[index] !== content else { return }
+        let previous = host.contents[index]
         host.contents[index] = content
         contentChanged(at: index) { placement in
             guard let content else { return }
             content.removeFromSuperview()
             content.frame = placement == .page ? pageFrame(index) : CGRect(origin: .zero, size: bounds.size)
             content.alphaValue = LoomSectionsPlan.contentAlpha(isParked: placement == .parked)
+            if let previous { carrySlide(from: previous, to: content, detached: placement == .detached) }
+        }
+    }
+}
+
+#if LOOM_PORTABLE
+import LoomCoreAnimation
+import LoomNavigation
+
+extension LoomView {
+    public static var isScrollInverted: Bool { LoomSwipeInput.isInverted }
+}
+
+extension LoomSections.Host {
+    func stop(_ index: Int) { contents[index]?.stopSliding() }
+    func settlingX(_ index: Int) -> CGFloat? { contents[index].flatMap { $0.isSliding ? $0.shownFrame.minX : nil } }
+
+    func move(_ index: Int, to origin: CGPoint, completion: ((Bool) -> Void)? = nil) {
+        guard let content = contents[index] else { return }
+        let from = content.shownFrame.origin
+        content.stopSliding()
+        content.setFrameOrigin(origin)
+        guard from != origin else { completion?(true); return }
+        let spring = LoomAnimationTiming(kind: .spring(mass: 3, stiffness: 1000, damping: 500, springDuration: 0.5), duration: LoomSections.settleDuration, delay: 0)
+        content.slide(from: CGPoint(x: from.x - origin.x, y: from.y - origin.y), spring, completion: completion)
+    }
+}
+
+extension LoomSections {
+    func carrySlide(from previous: LoomHostView, to content: LoomHostView, detached: Bool) {
+        if LoomSectionsPlan.shouldPreserveRunningAnimation(isDetached: detached, hasRunningAnimation: previous.isSliding) {
+            content.takeSlide(from: previous)
         }
     }
 
