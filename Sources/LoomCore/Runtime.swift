@@ -2108,6 +2108,21 @@ public final class LoomRuntime {
         return dependencies.slots.filter { slots.indices.contains($0) }
     }
 
+    package struct TextProjectionInputs: Equatable {
+        private let values: [Value]
+
+        package init(_ values: [Value]) { self.values = values }
+
+        // Canonically equivalent strings can put the next match at different UTF-16 offsets.
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.values.elementsEqual(rhs.values, by: LazyEdit.identical)
+        }
+    }
+
+    package func textProjectionInputs(for list: Element) -> TextProjectionInputs {
+        TextProjectionInputs([structuralValue(list, nodes[Int(list.node)], .items)] + list.scope)
+    }
+
     package final class TextProjectionBatch {
         fileprivate let source: LoomRuntime
         fileprivate lazy var document: Document = {

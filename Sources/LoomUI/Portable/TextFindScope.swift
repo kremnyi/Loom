@@ -1,16 +1,16 @@
 import Foundation
 import LoomCore
 
-struct LoomTextFindScope {
+struct LoomTextFindScope: Equatable {
     let width: CGFloat
-    private let state: [Value]
+    private let state: LoomRuntime.TextProjectionInputs
     private let stateNames: [String]
     private let rowCount: Int
     private let displayOrder: [Int]?
 
     init(of list: Element, in runtime: LoomRuntime) {
         stateNames = runtime.textProjectionSlots(for: list).map { runtime.document.state[$0].name }
-        state = stateNames.map { runtime.value(of: $0) ?? .null }
+        state = LoomRuntime.TextProjectionInputs(stateNames.map { runtime.value(of: $0) ?? .null })
         width = list.layoutParent!.frame.width - list.layoutParent!.style.padding.horizontal
         rowCount = list.rowCount
         displayOrder = list.displayOrder
@@ -19,7 +19,7 @@ struct LoomTextFindScope {
     func holds(for list: Element, in runtime: LoomRuntime) -> Bool {
         guard !list.isInactiveAlternative, list.rowCount == rowCount, list.displayOrder == displayOrder, let parent = list.layoutParent,
               parent.frame.width - parent.style.padding.horizontal == width,
-              stateNames.map({ runtime.value(of: $0) ?? .null }) == state else { return false }
+              LoomRuntime.TextProjectionInputs(stateNames.map { runtime.value(of: $0) ?? .null }) == state else { return false }
         return Self.isShown(list, in: runtime.root) { _ in true }
     }
 

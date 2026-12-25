@@ -220,6 +220,30 @@ final class FoundTextTests: XCTestCase {
         XCTAssertTrue(screen.painter.found.isEmpty)
     }
 
+    func testKeptMatchesFollowTheUTF16LengthOfTheTextBeforeThem() throws {
+        let (view, _, frame) = try show("""
+        state mark = "é"
+        ScrollView { List { for i in range(0, 2) key i {
+            Text((i == 0 ? mark : l10n("title")) + " needle")
+        } } }
+        """)
+        view.onRenderedTextInvalidated = {}
+        let first = try finished(view, "needle", LoomTextFindProjection(localize: { _, _ in "é" }))
+        let places = first.matches.compactMap(first.location)
+        XCTAssertEqual(places.count, 2)
+        let changed = LoomTextFindProjection(localize: { _, _ in "e\u{301}" })
+        let localized = try finished(view, "needle", changed)
+        XCTAssertEqual(localized.matches.count, 2)
+        XCTAssertEqual(places.compactMap(localized.match).count, 1)
+        view.publish("mark", "x")
+        frame()
+        view.publish("mark", "e\u{301}")
+        frame()
+        let next = try finished(view, "needle", changed)
+        XCTAssertEqual(next.matches.count, 2)
+        XCTAssertTrue(places.compactMap(next.match).isEmpty)
+    }
+
     func testAPartOfALigatureIsFound() throws {
         let (view, _, _) = try show("VStack(alignment: .leading) { Text(\"office fix\") }")
         let snapshot = view.renderedTextSnapshot(), letters = snapshot.matches("i").map(view.rects), part = try XCTUnwrap(snapshot.matches("ice").first)
