@@ -99,6 +99,7 @@ public final class LoomDocumentModalView: LoomHostView {
     public let loomView: LoomView
     public let containerHost = LoomPresentationHost(frame: .zero)
     public let contentView = LoomHostView(frame: .zero)
+    private let contentControl: LoomViewSlot
     public var isOverlay = false
     public var redirectsMouse = false
     public var isMorphing = false
@@ -118,6 +119,7 @@ public final class LoomDocumentModalView: LoomHostView {
     }
 
     public init(frame: CGRect, chrome: LoomDocumentModal.Chrome) {
+        contentControl = LoomViewSlot(contentView)
         imageStore.images = chrome.images
         footerView = chrome.footerView
         context = Self.context(chrome.context, imageStore)
@@ -207,7 +209,7 @@ public final class LoomDocumentModalView: LoomHostView {
 
     private func makeMedia(_ element: Element) -> LoomNativeControl? {
         switch LoomDocumentModal.MediaSlot(element.style.image) {
-        case .content: return HostedControl(view: contentView)
+        case .content: return contentControl
         case .footer: return footerView.map { HostedControl(view: $0) }
         case nil: return nil
         }
