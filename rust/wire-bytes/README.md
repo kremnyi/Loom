@@ -20,12 +20,17 @@ What the callers allow today:
 | Caller | Most for one call | Together |
 | --- | --- | --- |
 | Pictures of Aseprite files | 16 MB | 16 MB for the file |
+| Files of asset archives (ZIP) | 16 MB | 16 MB for the archive |
 | Layers of Tiled maps | 4 MB, one map has at most 1,048,576 cells | the layers share the same number of cells |
 | KTX2 textures in glTF models | one byte for each pixel, at most `source_pixels` | one after another |
 | PNG textures in glTF models | up to 8 bytes for each pixel, at most `source_pixels` | one after another |
 
 A new caller adds its line here.
 
+## From Swift
+
+`LoomInflater` and `LoomZstandard` in `Sources/LoomWireBytes` call this crate through `rust/bridge`. Swift refuses an `expected` above the bound of the format before it reserves memory. Then it reserves the whole result at once, for Zstandard too, and Rust writes straight into it: nothing is copied. The buffer is `ROOM` bytes longer than the result, because short copies are always done with full width.
+
 ## Compared with Swift
 
-`python3 -B rust/wire-bytes/compare.py <folder>` gives Swift and Rust the same input, ordinary, damaged and random, and shows every difference.
+`python3 -B rust/wire-bytes/compare.py <folder>` gives Swift and Rust the same input, ordinary, damaged and random, and shows every difference. The unpackers and checksums of Swift are this crate now, so for them it compares both sides of the border. With `--swift-tree <folder>` it takes the Swift files of another checkout: ec8a79513 is the last commit with the old Swift unpackers. Their answers are recorded in `tests/recorded.txt` too.

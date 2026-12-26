@@ -39,6 +39,7 @@ version = "0.1.0"
 dependencies = [
  "loom-runtime",
  "loom-spelling",
+ "loom-wire-bytes",
 ]
 
 [[package]]

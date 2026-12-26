@@ -4,6 +4,7 @@ mod border;
 mod page;
 pub use page::with_page_snapshot;
 mod spelling;
+mod wire_bytes;
 
 use std::{
     any::Any,
