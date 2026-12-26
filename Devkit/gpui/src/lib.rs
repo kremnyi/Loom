@@ -5,8 +5,6 @@ mod glass;
 mod gradient;
 #[cfg(feature = "desktop")]
 mod desktop;
-#[cfg(feature = "desktop")]
-extern crate loom_bridge as _;
 #[cfg(all(feature = "desktop", feature = "capture"))]
 pub fn surface_lifecycle() -> bool {
     desktop::surface_lifecycle()
