@@ -139,7 +139,6 @@ extension Painter {
         carriedRow = e
         defer { carriedRow = outer }
         again(1.0 / 60)
-        if pose.opacity < 1, rowMoves.isLifted(e) { canvas.fill(e.frame, moveBackdrop) }
         let moved = canvas.moved(Double(pose.shift.x), Double(pose.shift.y), opacity: pose.opacity)
         if let height = pose.height { moved.clipping(CGRect(x: e.frame.minX - e.frame.width, y: e.frame.minY, width: e.frame.width * 3, height: height), Radii(), draw) } else { draw(moved) }
         return true
