@@ -12,7 +12,7 @@ let rendererDependencies: [Target.Dependency] = ["CLoomHost", "LoomCore", "LoomC
 
 let package = Package(
     name: "Loom",
-    platforms: [.macOS(.v10_13), .iOS(.v15)],
+    platforms: [.macOS(.v11), .iOS(.v15)],
     products: [
         .library(name: "LoomBenchScenes", targets: ["LoomBenchScenes"]),
         .library(name: "LoomBenchSupport", targets: ["LoomBenchSupport"]),
