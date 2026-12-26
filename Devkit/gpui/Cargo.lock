@@ -3243,8 +3243,10 @@ dependencies = [
 name = "loom-bridge"
 version = "0.1.0"
 dependencies = [
+ "loom-physics-ffi",
  "loom-runtime",
  "loom-spelling",
+ "loom-text-tools",
 ]
 
 [[package]]
@@ -3304,6 +3306,17 @@ dependencies = [
 [[package]]
 name = "loom-motion"
 version = "0.1.0"
+
+[[package]]
+name = "loom-physics"
+version = "0.1.0"
+
+[[package]]
+name = "loom-physics-ffi"
+version = "0.1.0"
+dependencies = [
+ "loom-physics",
+]
 
 [[package]]
 name = "loom-regex"

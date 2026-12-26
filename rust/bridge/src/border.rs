@@ -1,6 +1,8 @@
 #![allow(unsafe_code)]
 
-use crate::{DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, find, free, read, spelling};
+use crate::{
+    DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, find, free, read, spelling, text_tools,
+};
 use std::{
     mem::forget,
     panic::{AssertUnwindSafe, catch_unwind},
@@ -180,6 +182,30 @@ extern "C" fn loom_page_step(id: u64, commands: *const u8, length: usize) -> Loo
 extern "C" fn loom_page_advance(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(commands, length, |data| crate::page::step(id, data, false))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_links(
+    text: *const u16,
+    length: usize,
+    answer: *mut u32,
+    count: usize,
+) -> u32 {
+    fill(text, length, answer, count, text_tools::links)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_has_complete_link_tail(
+    text: *const u16,
+    length: usize,
+    start: usize,
+    end: usize,
+) -> bool {
+    guard(false, || {
+        lend(text, length, |text| {
+            text.is_some_and(|text| loom_text_tools::has_complete_tail(text, start..end))
+        })
     })
 }
 

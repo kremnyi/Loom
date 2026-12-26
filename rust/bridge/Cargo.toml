@@ -12,3 +12,4 @@ crate-type = ["staticlib", "rlib"]
 loom-physics-ffi = { path = "../physics-ffi" }
 loom-spelling = { path = "../spelling" }
 loom-runtime = { path = "../runtime" }
+loom-text-tools = { path = "../text-tools" }
