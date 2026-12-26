@@ -84,7 +84,7 @@ let package = Package(
         .target(name: "CLoomPhysics", path: "rust/physics-ffi/c", linkerSettings: physicsLinkerSettings),
         .target(name: "LoomDeformables", dependencies: ["CLoomPhysics", "LoomSIMD"]),
         .target(name: "Loom2D", dependencies: ["LoomSIMD", "LoomCore", "LoomUI", "LoomWorkers", "LoomDeformables", "LoomGame"]),
-        .target(name: "LoomWireBytes"),
+        .target(name: "LoomWireBytes", dependencies: ["CLoomBridge", "LoomBridge"]),
         .target(name: "LoomSpelling"),
         .systemLibrary(name: "CLoomBridge", path: "rust/bridge/include"),
         .target(name: "LoomBridge", dependencies: ["CLoomBridge"]),
