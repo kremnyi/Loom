@@ -1,7 +1,7 @@
 use crate::{cost::Cost, docs::quote, fixture};
 use loom_compiler::{
-    CompileError, Options, Prelude, Trust, compile_with_performance_checks as compile,
-    libraries::Libraries,
+    CompileError, Options, Prelude, Trust, compile,
+    libraries::{Libraries, Library},
 };
 use std::{
     collections::{BTreeMap, HashSet},
@@ -9,17 +9,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-mod sites;
-use crate::repair::{Change, Findings, Fix, repair};
-
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct Issue {
     file: PathBuf,
     severity: &'static str,
     message: String,
     line: Option<u32>,
     column: Option<u32>,
-    fix: Option<Fix>,
 }
 
 impl Issue {
@@ -30,7 +26,6 @@ impl Issue {
             message: message.into(),
             line: None,
             column: None,
-            fix: None,
         }
     }
 
@@ -41,7 +36,6 @@ impl Issue {
             message: error.message,
             line: Some(error.line),
             column: Some(error.column),
-            fix: None,
         }
     }
 
@@ -66,9 +60,6 @@ impl Issue {
             fields.push(format!("\"line\":{line}"))
         }
         fields.push(format!("\"message\":{}", quote(&self.message)));
-        if self.fix.is_some() {
-            fields.push("\"repairable\":true".into())
-        }
         fields.push(format!("\"severity\":{}", quote(self.severity)));
         format!("{{{}}}", fields.join(","))
     }
@@ -81,11 +72,7 @@ pub struct Report {
     sidecars: usize,
     nodes: usize,
     issues: Vec<Issue>,
-    repaired: Vec<Issue>,
-    changes: Vec<Change>,
     costs: BTreeMap<PathBuf, Cost>,
-    budgets: BTreeMap<PathBuf, crate::budget::Budget>,
-    regressions: BTreeMap<PathBuf, Vec<String>>,
 }
 
 impl Report {
@@ -107,86 +94,14 @@ impl Report {
                     .map(|(path, cost)| format!(
                         "{}:{}",
                         quote(&path.to_string_lossy()),
-                        cost.json(self.regressions.contains_key(path))
+                        cost.json(false)
                     ))
                     .collect::<Vec<_>>()
                     .join(",")
             ),
         };
-        let extra = |key: &str, values: Vec<(&PathBuf, String)>| {
-            if values.is_empty() {
-                return String::new();
-            }
-            let body = if self.costs.len() == 1 {
-                values[0].1.clone()
-            } else {
-                format!(
-                    "{{{}}}",
-                    values
-                        .into_iter()
-                        .map(|(file, v)| format!("{}:{v}", quote(&file.to_string_lossy())))
-                        .collect::<Vec<_>>()
-                        .join(",")
-                )
-            };
-            format!(",{}:{body}", quote(key))
-        };
-        let limits = extra(
-            "costLimit",
-            self.budgets
-                .iter()
-                .map(|(f, b)| (f, b.cost_json()))
-                .collect(),
-        );
-        let sources = extra(
-            "costLimitSource",
-            self.budgets
-                .keys()
-                .map(|f| {
-                    (
-                        f,
-                        quote(
-                            &f.with_extension("budget.json")
-                                .file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy(),
-                        ),
-                    )
-                })
-                .collect(),
-        );
-        let regressions = extra(
-            "costRegressions",
-            self.regressions
-                .iter()
-                .map(|(f, items)| {
-                    (
-                        f,
-                        format!(
-                            "[{}]",
-                            items.iter().map(|s| quote(s)).collect::<Vec<_>>().join(",")
-                        ),
-                    )
-                })
-                .collect(),
-        );
-        let (diff, repaired) = if self.repaired.is_empty() {
-            (String::new(), String::new())
-        } else {
-            (
-                format!(",\"diff\":{}", quote(&self.diff())),
-                format!(
-                    ",\"repaired\":[{}]",
-                    self.repaired
-                        .iter()
-                        .map(Issue::json)
-                        .collect::<Vec<_>>()
-                        .join(",")
-                ),
-            )
-        };
         format!(
-            "{{\"checked\":{}{cost}{limits}{sources}{regressions}{diff},\"files\":{},\"issues\":[{}],\"nodes\":{},\"ok\":{}{repaired}}}",
+            "{{\"checked\":{}{cost},\"files\":{},\"issues\":[{}],\"nodes\":{},\"ok\":{}}}",
             self.checked,
             self.files,
             self.issues
@@ -202,32 +117,14 @@ impl Report {
     pub fn text(&self, fix: bool, dry: bool) -> String {
         let mut lines = Vec::new();
         if fix {
-            let files = self
-                .repaired
-                .iter()
-                .map(|i| &i.file)
-                .collect::<HashSet<_>>()
-                .len();
             lines.push(format!(
-                "{} {} findings in {files} files",
+                "{} 0 findings in 0 files",
                 if dry {
                     "--fix would repair"
                 } else {
                     "Repaired"
-                },
-                self.repaired.len()
+                }
             ));
-            for i in self.repaired.iter().take(12) {
-                lines.push(format!(
-                    "  {}:{}:{}",
-                    i.file.display(),
-                    i.line.unwrap_or(0),
-                    i.column.unwrap_or(0)
-                ))
-            }
-            if dry && !self.changes.is_empty() {
-                lines.push(self.diff())
-            }
         }
         let errors = self.issues.iter().filter(|i| i.severity == "error").count();
         let skipped = self
@@ -255,13 +152,6 @@ impl Report {
             self.files,
             self.issues.len() - errors - skipped
         ));
-        let n = self.issues.iter().filter(|i| i.fix.is_some()).count();
-        if n > 0 {
-            lines.push(format!(
-                "--fix can repair {n}, {} need a person",
-                self.issues.len() - skipped - n
-            ))
-        }
         let ranked = self
             .issues
             .iter()
@@ -270,9 +160,6 @@ impl Report {
         let mut sources = BTreeMap::new();
         for issue in ranked.take(12) {
             let mut line = issue.place();
-            if issue.fix.is_some() {
-                line.push_str(" [--fix repairs this]")
-            }
             if let (Some(row), Some(col)) = (issue.line, issue.column)
                 && col > 0
             {
@@ -288,10 +175,8 @@ impl Report {
             }
             lines.push(line);
         }
-        for (file, cost) in self
-            .costs
-            .iter()
-            .filter(|(file, _)| self.costs.len() == 1 || self.regressions.contains_key(*file))
+        if self.costs.len() == 1
+            && let Some((file, cost)) = self.costs.first_key_value()
         {
             lines.push(cost.text(&file.to_string_lossy()));
             lines.extend(cost.top.iter().map(|c| c.text()));
@@ -308,7 +193,7 @@ fn is_sidecar(path: &Path) -> bool {
     })
 }
 
-pub fn input_files(path: &Path) -> Result<Vec<PathBuf>, String> {
+fn files(path: &Path) -> Result<Vec<PathBuf>, String> {
     if path.is_file() {
         let mut found = vec![path.to_owned()];
         if !is_sidecar(path) && path.extension().is_some_and(|e| e == "loom") {
@@ -350,7 +235,6 @@ pub fn input_files(path: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 pub struct Environment {
-    pub modules: BTreeMap<String, String>,
     pub libraries: Libraries,
     pub prelude: Option<Prelude>,
     pub trust: Trust,
@@ -361,35 +245,18 @@ impl Default for Environment {
         Self {
             libraries: Libraries::standard(),
             prelude: None,
-            modules: BTreeMap::new(),
             trust: Trust::App,
         }
     }
 }
 
 impl Environment {
-    pub fn resolve(
-        &self,
-        root: &Path,
-        name: &str,
-        importer: Option<&str>,
-    ) -> Result<loom_compiler::ModuleSource, String> {
-        if let Some(text) = self.modules.get(name) {
-            return Ok(loom_compiler::ModuleSource {
-                id: name.into(),
-                text: text.clone(),
-            });
-        }
-        crate::files::module(root, name, importer)
-    }
-
     fn examine(
         &self,
         file: &Path,
         text: &str,
         all: &HashSet<&Path>,
         report: &mut Report,
-        previous: &mut Option<(PathBuf, loom_compiler::Document)>,
     ) -> Result<(), Issue> {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         if name.ends_with(".test.loom") {
@@ -410,17 +277,35 @@ impl Environment {
             }
             return Ok(());
         }
-        let is_mock = is_sidecar(file);
-        let screen = if is_mock {
-            file.with_extension("").with_extension("loom")
-        } else {
-            file.into()
-        };
-        let manifest = screen.with_extension("libraries.json");
+        if is_sidecar(file) {
+            let screen = file.with_extension("").with_extension("loom");
+            if all.contains(screen.as_path())
+                && report
+                    .issues
+                    .iter()
+                    .any(|i| i.file == screen && i.severity == "error")
+            {
+                return Err(Issue::new(
+                    file,
+                    "skipped",
+                    format!(
+                        "skipped: {} does not compile",
+                        screen.file_name().unwrap_or_default().to_string_lossy()
+                    ),
+                ));
+            }
+            return Err(Issue::new(
+                file,
+                "error",
+                "mock validation is unavailable in the Rust tools",
+            ));
+        }
+        let manifest = file.with_extension("libraries.json");
         let mut local;
         let libraries = if manifest.exists() {
-            let library =
-                crate::profile::library(&manifest).map_err(|e| Issue::new(file, "error", e))?;
+            let json = fs::read_to_string(&manifest)
+                .map_err(|e| Issue::new(file, "error", e.to_string()))?;
+            let library = Library::from_json(&json).map_err(|e| Issue::new(file, "error", e))?;
             if self.libraries.has_library(&library.name) {
                 &self.libraries
             } else {
@@ -431,54 +316,16 @@ impl Environment {
         } else {
             &self.libraries
         };
-        let root = crate::files::module_root(&screen);
-        let resolve = |name: &str, importer: Option<&str>| self.resolve(root, name, importer);
         let options = Options {
             trust: self.trust,
             prelude: self.prelude.as_ref(),
             libraries,
-            resolver: Some(&resolve),
-            source_id: screen.to_str(),
+            resolver: None,
+            source_id: file.to_str(),
             lints: true,
             pixels: false,
         };
-        if is_mock {
-            if previous.as_ref().is_none_or(|(p, _)| p != &screen) {
-                let source = fs::read_to_string(&screen)
-                    .map_err(|e| Issue::new(file, "error", e.to_string()))?;
-                match compile(source.strip_prefix('\u{feff}').unwrap_or(&source), &options) {
-                    Ok(c) => *previous = Some((screen.clone(), c.document)),
-                    Err(_) if all.contains(screen.as_path()) => {
-                        return Err(Issue::new(
-                            file,
-                            "skipped",
-                            format!(
-                                "skipped: {} does not compile",
-                                screen.file_name().unwrap_or_default().to_string_lossy()
-                            ),
-                        ));
-                    }
-                    Err(e) => return Err(Issue::compiler(&screen, "error", e)),
-                }
-            }
-            let doc = &previous.as_ref().unwrap().1;
-            crate::scenario::Scenarios::load(&screen)
-                .and_then(|s| s.validate(doc, libraries))
-                .map_err(|e| Issue::new(file, "error", e))?;
-            report.checked += 1;
-            return Ok(());
-        }
-        *previous = None;
-        let compiled = match compile(text, &options) {
-            Ok(c) => c,
-            Err(e)
-                if e.message == "no views" && e.file.is_none() && crate::files::is_module(text) =>
-            {
-                report.checked += 1;
-                return Ok(());
-            }
-            Err(e) => return Err(Issue::compiler(file, "error", e)),
-        };
+        let compiled = compile(text, &options).map_err(|e| Issue::compiler(file, "error", e))?;
         report.issues.extend(
             compiled
                 .warnings
@@ -486,173 +333,46 @@ impl Environment {
                 .map(|e| Issue::compiler(file, if e.strict { "error" } else { "warning" }, e)),
         );
         report.nodes += compiled.document.nodes.len();
-        let sites = sites::collect(file, text, &compiled.document, &mut report.issues);
-        let cost = Cost::estimate(&compiled.document, |i| sites.get(i).cloned().flatten());
-        let presentation = compiled
-            .document
-            .meta
-            .get("presentation")
-            .and_then(|v| v.as_str())
-            .unwrap_or("screen");
-        let budget = crate::budget::Budget::load(&file.with_extension("budget.json"), presentation)
-            .map_err(|e| Issue::new(file, "error", e))?;
-        if !budget.costs.is_empty() {
-            let over = budget.regressions(&cost);
-            if !over.is_empty() {
-                report.issues.extend(
-                    over.iter()
-                        .map(|s| Issue::new(file, "warning", format!("screen cost budget: {s}"))),
-                );
-                report.regressions.insert(file.into(), over);
-            }
-            report.budgets.insert(file.into(), budget);
+        report.costs.insert(
+            file.to_owned(),
+            Cost::estimate(&compiled.document, |_| None),
+        );
+        if file.with_extension("budget.json").exists() {
+            return Err(Issue::new(
+                file,
+                "error",
+                "budget validation is unavailable in the Rust tools",
+            ));
         }
-        report.costs.insert(file.into(), cost);
-        *previous = Some((screen, compiled.document));
         report.checked += 1;
         Ok(())
     }
 
     pub fn check(&self, path: &Path) -> Result<Report, String> {
-        self.run(path, false, false)
-    }
-    pub fn run(&self, path: &Path, fix: bool, dry: bool) -> Result<Report, String> {
-        let folder = if path.is_file() {
-            path.parent().unwrap_or(path)
-        } else {
-            path
-        };
-        self.run_files(&input_files(path)?, folder, fix, dry)
-    }
-    pub fn run_files(
-        &self,
-        paths: &[PathBuf],
-        folder: &Path,
-        fix: bool,
-        dry: bool,
-    ) -> Result<Report, String> {
+        let paths = files(path)?;
         let all = paths.iter().map(PathBuf::as_path).collect();
-        let mut report = Report::default();
-        let mut remaining = paths;
-        while let Some(file) = remaining.first() {
-            let end = remaining
-                .iter()
-                .skip(1)
-                .position(|p| !is_sidecar(p))
-                .map_or(remaining.len(), |i| i + 1);
-            let (group, rest) = remaining.split_at(end);
-            remaining = rest;
-            let source = fs::read_to_string(file);
-            let examine = |override_text: Option<&str>| {
-                let mut part = Report {
-                    files: group.len(),
-                    sidecars: group.iter().filter(|p| is_sidecar(p)).count(),
-                    ..Default::default()
-                };
-                let mut previous = None;
-                for path in group {
-                    let read;
-                    let text = if path == file {
-                        match override_text {
-                            Some(s) => Ok(s),
-                            None => source.as_deref(),
-                        }
-                    } else if path.to_string_lossy().ends_with(".test.loom") {
-                        read = fs::read_to_string(path);
-                        read.as_deref()
-                    } else {
-                        Ok("")
-                    };
-                    let result = text
-                        .map_err(|e| Issue::new(path, "error", e.to_string()))
-                        .and_then(|s| {
-                            self.examine(
-                                path,
-                                s.strip_prefix('\u{feff}').unwrap_or(s),
-                                &all,
-                                &mut part,
-                                &mut previous,
-                            )
-                        });
-                    if let Err(issue) = result {
-                        part.issues.push(issue)
-                    }
-                }
-                part
-            };
-            let mut part = examine(None);
-            if fix
-                && !is_sidecar(file)
-                && !part.fixes().is_empty()
-                && let Ok(before) = &source
-            {
-                let original = before.strip_prefix('\u{feff}').unwrap_or(before);
-                let mut known = part.issues.clone();
-                let (after, checked, fixed) = repair(original, part, |next| {
-                    let current = examine(Some(next));
-                    known.extend(current.issues.iter().cloned());
-                    current
+        let mut report = Report {
+            files: paths.len(),
+            sidecars: paths.iter().filter(|p| is_sidecar(p)).count(),
+            ..Default::default()
+        };
+        for file in &paths {
+            let result = fs::read_to_string(file)
+                .map_err(|e| Issue::new(file, "error", e.to_string()))
+                .and_then(|s| {
+                    self.examine(
+                        file,
+                        s.strip_prefix('\u{feff}').unwrap_or(&s),
+                        &all,
+                        &mut report,
+                    )
                 });
-                part = checked;
-                if after != original {
-                    let change = Change::new(file, before.clone(), after.into_owned());
-                    for fix in fixed {
-                        if let Some(i) = known.iter().position(|i| i.fix.as_ref() == Some(&fix)) {
-                            part.repaired.push(known.remove(i))
-                        }
-                    }
-                    part.changes.push(change)
-                }
+            if let Err(issue) = result {
+                report.issues.push(issue)
             }
-            report.add(part);
         }
         let mut unique = HashSet::new();
         report.issues.retain(|i| unique.insert(i.place()));
-        if !dry {
-            for change in &report.changes {
-                if let Err(e) = change.write(folder) {
-                    report.issues.push(Issue::new(
-                        &change.path,
-                        "error",
-                        format!("--fix wrote nothing to this file: {e}"),
-                    ));
-                    report.repaired.retain(|i| i.file != change.path)
-                }
-            }
-        }
         Ok(report)
-    }
-}
-
-impl Report {
-    fn add(&mut self, other: Self) {
-        self.files += other.files;
-        self.checked += other.checked;
-        self.sidecars += other.sidecars;
-        self.nodes += other.nodes;
-        self.issues.extend(other.issues);
-        self.costs.extend(other.costs);
-        self.budgets.extend(other.budgets);
-        self.regressions.extend(other.regressions);
-        self.repaired.extend(other.repaired);
-        self.changes.extend(other.changes);
-    }
-    fn diff(&self) -> String {
-        self.changes
-            .iter()
-            .map(|c| c.diff.as_str())
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-}
-impl Findings for Report {
-    fn total(&self) -> usize {
-        self.issues.len()
-    }
-    fn has_error(&self) -> bool {
-        !self.ok()
-    }
-    fn fixes(&self) -> Vec<&Fix> {
-        self.issues.iter().filter_map(|i| i.fix.as_ref()).collect()
     }
 }

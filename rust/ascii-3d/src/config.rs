@@ -102,7 +102,9 @@ impl Config<'_> {
     pub fn needs_edges(&self) -> bool {
         self.edges || self.outline > 0.
     }
+}
 
+impl Config<'_> {
     pub fn scalar_cell(size: f32) -> [f32; 2] {
         if size.is_finite() { [size.clamp(4., 32.), (size * 5. / 3.).clamp(6., 48.)] } else { [6., 10.] }
     }

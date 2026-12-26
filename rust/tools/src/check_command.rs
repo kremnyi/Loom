@@ -1,29 +1,71 @@
-use loom_tools::arguments::{Arguments, OPTIONS};
+use loom_compiler::{Prelude, Trust, libraries::Library};
 use loom_tools::{check::Environment, docs::quote};
 use std::{fs, path::Path, process::ExitCode};
 
 fn check(args: &[String], json: bool) -> Result<(bool, String), String> {
-    let parsed = Arguments::parse("check", args, OPTIONS, &["--fix", "--dry-run"])?;
-    parsed.require("check", 0..=1)?;
-    let fix = parsed.flags.contains("--fix");
-    let dry = parsed.flags.contains("--dry-run");
+    let mut env = Environment::default();
+    let mut seen = std::collections::HashSet::new();
+    let mut words = Vec::new();
+    let mut args = args.iter().filter(|a| *a != "--json");
+    let mut fix = false;
+    let mut dry = false;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--fix" => fix = true,
+            "--dry-run" => dry = true,
+            "--trust" | "--prelude" | "--library" | "--repo" | "--profile" => {
+                if arg != "--library" && !seen.insert(arg) {
+                    return Err(format!("{arg} requires one value"));
+                }
+                let value = args
+                    .next()
+                    .filter(|s| !s.starts_with("--"))
+                    .ok_or_else(|| format!("{arg} requires one value"))?;
+                match arg.as_str() {
+                    "--trust" => {
+                        env.trust = match value.as_str() {
+                            "app" => Trust::App,
+                            "user" => Trust::User,
+                            "untrusted" => Trust::Untrusted,
+                            _ => return Err("--trust takes untrusted, user or app".into()),
+                        }
+                    }
+                    "--prelude" => {
+                        env.prelude = Some(
+                            Prelude::parse(
+                                &fs::read_to_string(value)
+                                    .map_err(|_| format!("{value}: cannot read the prelude"))?,
+                            )
+                            .map_err(|e| e.to_string())?,
+                        )
+                    }
+                    "--library" => {
+                        let lib = Library::from_json(
+                            &fs::read_to_string(value).map_err(|e| format!("{value}: {e}"))?,
+                        )
+                        .map_err(|e| format!("{value}: {e}"))?;
+                        if !env.libraries.has_library(&lib.name) {
+                            env.libraries.declare(lib)
+                        }
+                    }
+                    _ => return Err(format!("{arg} loading is unavailable in the Rust tools")),
+                }
+            }
+            a if a.starts_with('-') => return Err(format!("unknown option {arg} for loomc check")),
+            _ => words.push(arg),
+        }
+    }
+    if words.len() > 1 {
+        return Err("wrong number of arguments for loomc check. Run loomc help.".into());
+    }
     if dry && !fix {
         return Err("--dry-run needs --fix".into());
     }
-    let config = parsed.environment()?;
-    let env = config.env;
-    let repo = config.root.as_deref();
-    let words = parsed.words;
-    let raw = words.first().copied().unwrap_or(".");
-    if let Some(root) = repo
-        && (words.is_empty() || !Path::new(raw).exists())
-    {
-        return repository(&env, root, words.first().copied(), fix, dry, json);
-    }
+    let raw = words.first().map_or(".", |s| s.as_str());
     let path = Path::new(raw)
         .canonicalize()
         .map_err(|_| format!("screen or path not found: {raw}"))?;
-    let report = env.run(&path, fix, dry)?;
+    let report = env.check(&path)?;
     Ok((
         report.ok(),
         if json {
@@ -55,74 +97,4 @@ pub fn run(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-fn repository(
-    env: &Environment,
-    root: &Path,
-    id: Option<&str>,
-    fix: bool,
-    dry: bool,
-    json: bool,
-) -> Result<(bool, String), String> {
-    let mut screens = std::collections::BTreeMap::new();
-    if let Ok(packages) = fs::read_dir(root.join("packages")) {
-        for package in packages.flatten() {
-            if let Ok(targets) = fs::read_dir(package.path().join("Sources")) {
-                for target in targets.flatten() {
-                    if let Ok(items) = fs::read_dir(target.path().join("Loom")) {
-                        for file in items.flatten() {
-                            let path = file.path();
-                            if path.extension().is_some_and(|e| e == "loom")
-                                && let Some(stem) = path.file_stem().and_then(|n| n.to_str())
-                                && !stem.ends_with(".test")
-                                && !stem.ends_with(".mock")
-                            {
-                                if !path.with_extension("loomb").exists()
-                                    && fs::read_to_string(&path)
-                                        .is_ok_and(|s| loom_tools::files::is_module(&s))
-                                {
-                                    continue;
-                                }
-                                screens.insert(stem.to_owned(), path);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if let Some(id) = id {
-        let path = screens
-            .get(id)
-            .ok_or_else(|| format!("screen or path not found: {id}"))?;
-        let report = env.run(&path.canonicalize().map_err(|e| e.to_string())?, fix, dry)?;
-        return Ok((
-            report.ok(),
-            if json {
-                report.json()
-            } else {
-                report.text(fix, dry)
-            },
-        ));
-    }
-    if screens.is_empty() {
-        return Err(format!("no Loom screens in {}", root.display()));
-    }
-    let mut files = Vec::new();
-    for file in screens.into_values() {
-        files.extend(loom_tools::check::input_files(
-            &file.canonicalize().map_err(|e| e.to_string())?,
-        )?)
-    }
-    files.sort();
-    let report = env.run_files(&files, root, fix, dry)?;
-    Ok((
-        report.ok(),
-        if json {
-            report.json()
-        } else {
-            report.text(fix, dry)
-        },
-    ))
 }

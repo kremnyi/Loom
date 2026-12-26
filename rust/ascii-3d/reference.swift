@@ -1,7 +1,6 @@
 let file = FileHandle(forWritingAtPath: CommandLine.arguments[1])!
 
-let usesSystemRoot = CommandLine.arguments.contains("--system-root")
-func cubeRoot(_ x: Float) -> Float { usesSystemRoot ? cbrt(x) : Float(cbrt(Double(x))) }
+func cubeRoot(_ x: Float) -> Float { Float(cbrt(Double(x))) }
 
 class XCTestCase {}
 struct Missing: Error {}

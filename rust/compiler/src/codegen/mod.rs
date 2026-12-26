@@ -1,5 +1,4 @@
 mod actions;
-mod branches;
 mod cps;
 mod exprs;
 mod lint;
@@ -7,7 +6,6 @@ mod modifiers;
 mod modules;
 mod pixels;
 mod scene3d;
-mod shaders;
 mod types;
 mod views;
 
@@ -38,8 +36,6 @@ pub(crate) struct Scope(Rc<ScopeData>);
 
 pub(crate) struct ScopeData {
     parent: Option<Scope>,
-    reads: Option<Rc<branches::Reads>>,
-    let_values: RefCell<HashMap<String, Ast>>,
     locals: RefCell<HashMap<String, i32>>,
     local_types: RefCell<HashMap<String, LoomType>>,
     params: RefCell<HashMap<String, (Ast, Scope)>>,
@@ -57,8 +53,6 @@ impl Scope {
     fn make(parent: Option<&Scope>, module: i32, in_component: bool) -> Scope {
         Scope(Rc::new(ScopeData {
             parent: parent.cloned(),
-            reads: None,
-            let_values: RefCell::default(),
             locals: RefCell::default(),
             local_types: RefCell::default(),
             params: RefCell::default(),
@@ -187,13 +181,7 @@ impl Scope {
             return None;
         }
         if let Some(p) = &self.0.parent {
-            let local = p.lookup_local(name);
-            if local.is_some()
-                && let Some(reads) = &self.0.reads
-            {
-                reads.note(name, false);
-            }
-            return local;
+            return p.lookup_local(name);
         }
         self.0.caller.borrow().as_ref()?.lookup_local(name)
     }
@@ -212,13 +200,7 @@ impl Scope {
         if let Some(p) = self.0.params.borrow().get(name) {
             return Some(p.clone());
         }
-        let param = self.0.parent.as_ref()?.lookup_param(name);
-        if param.is_some()
-            && let Some(reads) = &self.0.reads
-        {
-            reads.note(name, true);
-        }
-        param
+        self.0.parent.as_ref()?.lookup_param(name)
     }
 
     pub(crate) fn slots_in_scope(&self) -> Option<Rc<ComponentSlots>> {
@@ -310,7 +292,6 @@ pub(crate) struct CpsWorkItem {
 }
 
 pub(crate) struct Codegen<'a> {
-    branches: branches::Branches,
     trust: crate::Trust,
     file: Rc<FileAst>,
     pure_index: HashMap<String, usize>,
@@ -346,14 +327,12 @@ pub(crate) struct Codegen<'a> {
     json_schemas: HashMap<String, Value>,
     warnings: Vec<CompileError>,
     lints: bool,
-    performance_checks: bool,
     dynamic_repeat_warnings: HashMap<i32, CompileError>,
     constant_repeat_slots: HashMap<i32, i32>,
     linted_padding: HashSet<u64>,
     linted_transparent: HashSet<String>,
     linted_theme: HashSet<(i32, u64, String)>,
     prelude_components: HashSet<String>,
-    prelude_types_only: bool,
     in_3d: bool,
     panel_3d: bool,
     fold_exceeded: bool,
@@ -382,9 +361,7 @@ fn refuse(kind: Kind, name: &str, loc: Option<Location>) -> Result<()> {
     if kind == Kind::View
         && matches!(
             name,
-            "KeyEntry"
-                | "MetalView"
-                | "InfiniteProgress"
+            "InfiniteProgress"
                 | "ArcProgress"
                 | "Particles"
                 | "RadialProgress"
@@ -407,23 +384,7 @@ fn refuse(kind: Kind, name: &str, loc: Option<Location>) -> Result<()> {
     if kind == Kind::Modifier
         && matches!(
             name,
-            "audio"
-                | "shader"
-                | "layerEffect"
-                | "colorEffect"
-                | "distortionEffect"
-                | "alphaMorphology"
-                | "pointerTransform"
-                | "alongPath"
-                | "windowPointerPress"
-                | "roll"
-                | "scrollPath"
-                | "onZoom"
-                | "onZoomOut"
-                | "onDrop"
-                | "onDropHover"
-                | "holdsFirst"
-                | "dropKinds"
+            "dropKinds"
                 | "lineWidth"
                 | "longPressDelay"
                 | "pixelSnap"
@@ -507,9 +468,8 @@ pub use prelude::Prelude;
 
 pub type Resolver<'r> = &'r dyn Fn(&str, Option<&str>) -> std::result::Result<ModuleSource, String>;
 
-pub(crate) fn compile(source: &str, options: &crate::Options, performance_checks: bool) -> Result<Compiled> {
+pub(crate) fn compile(source: &str, options: &crate::Options) -> Result<Compiled> {
     let mut codegen = codegen(source, options, options.lints)?;
-    codegen.performance_checks = performance_checks && options.lints;
     let result = codegen.run();
     codegen.spend(0, None)?;
     let document = result.map_err(|e| codegen.placed(e))?;
@@ -570,7 +530,6 @@ fn codegen<'a>(source: &str, options: &crate::Options<'a>, lints: bool) -> Resul
         file = linked;
         graph = Some(linked_graph);
     }
-    let prelude_types_only = file.types.is_empty();
     let mut prelude_components = HashSet::new();
     if let Some(prelude) = prelude {
         let texts = graph.as_mut().map(|g| std::mem::take(&mut g.texts)).unwrap_or_default();
@@ -616,7 +575,6 @@ fn codegen<'a>(source: &str, options: &crate::Options<'a>, lints: bool) -> Resul
     }
     let mut codegen = Codegen::new(file, libraries, graph, lints, trust);
     codegen.prelude_components = prelude_components;
-    codegen.prelude_types_only = prelude_types_only;
     codegen.pixels = pixels;
     codegen.scale_slot = codegen.file.state.len() as i32;
     codegen.pixel_lets = pixel_lets;
@@ -636,7 +594,6 @@ impl<'a> Codegen<'a> {
             pure_index.entry(f.name.clone()).or_insert(i);
         }
         Codegen {
-            branches: branches::Branches::default(),
             trust,
             file: Rc::new(file),
             pure_index,
@@ -672,14 +629,12 @@ impl<'a> Codegen<'a> {
             json_schemas: HashMap::new(),
             warnings: Vec::new(),
             lints,
-            performance_checks: false,
             dynamic_repeat_warnings: HashMap::new(),
             constant_repeat_slots: HashMap::new(),
             linted_padding: HashSet::new(),
             linted_transparent: HashSet::new(),
             linted_theme: HashSet::new(),
             prelude_components: HashSet::new(),
-            prelude_types_only: false,
             in_3d: false,
             panel_3d: false,
             fold_exceeded: false,
@@ -954,8 +909,7 @@ impl<'a> Codegen<'a> {
             }
             handlers.push(crate::Handler { name: h.name.as_str().into(), parameters: h.params.len(), action });
         }
-        let host_lists = matches!(self.module_values.get("@prelude.growingLists"), Some(Value::List(_)));
-        if (!host_lists || self.performance_checks) && !self.dynamic_repeat_warnings.is_empty() {
+        if !self.dynamic_repeat_warnings.is_empty() {
             let written = written_slots(&self.actions);
             self.warn_about_eager_repeats(root, &written);
         }

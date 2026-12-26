@@ -1,20 +1,14 @@
 pub(crate) mod batch;
-pub(crate) mod canonical;
 pub(crate) mod collection;
-pub(crate) mod color;
+mod color;
 mod disc;
-pub(crate) mod emoji;
-pub(crate) mod format_host;
 pub(crate) mod graphemes;
 mod json;
-mod keys;
 mod locale;
 mod numeric;
 #[path = "../spans/mod.rs"]
 pub(crate) mod spans;
-pub(crate) mod standard;
 mod text;
-mod wire;
 
 use crate::binary::Constants;
 use crate::model::Value::{self, *};
@@ -67,7 +61,14 @@ pub(crate) fn cost(v: Values<'_>, op: u8, args: &[Value]) -> Result<usize> {
             };
             let input = v.string(*input)?;
             let pattern = v.string(*pattern)?;
-            loom_regex::evaluation_cost(input.len(), pattern)
+            if input.len() > 4096 || pattern.len() > 128 {
+                return Ok(0);
+            }
+            if pattern.contains('{') {
+                return Err(Error::Unsupported("LoomRegex expanded cost"));
+            }
+            let work = (input.len() + 1) * (pattern.len() + 1);
+            if work <= 65536 { work } else { 0 }
         }
         _ => args
             .iter()
@@ -84,7 +85,7 @@ pub(crate) fn join(
 ) -> Result<Option<std::string::String>> {
     let mut text = std::string::String::new();
     for (i, &arg) in args.iter().enumerate() {
-        let item = text::text(v, arg)?;
+        let item = v.text(arg)?;
         let sep = if i == 0 { "" } else { separator };
         if text.len() + sep.len() + item.len() > STRING_BYTES {
             return Ok(None);
@@ -162,7 +163,16 @@ pub(crate) fn call(
                 }
                 Bool(found)
             }
-            _ => return collection::call(constants, arena, op, args),
+            _ => {
+                let mut found = false;
+                for &item in list {
+                    if v.equal(item, b)? {
+                        found = true;
+                        break;
+                    }
+                }
+                Bool(found)
+            }
         },
         12 => {
             let sep = if args.len() > 1 {
@@ -270,13 +280,12 @@ pub(crate) fn call(
             }
             arena.list(&entries)?
         }
-        112 => {
-            return keys::label(
-                constants,
-                arena,
-                a,
-                cfg!(any(target_os = "macos", target_os = "ios")),
-            );
+        112 if cfg!(any(target_os = "macos", target_os = "ios")) => {
+            if matches!(a, String(_)) {
+                a
+            } else {
+                Null
+            }
         }
         15 => {
             let first = v.integer(a).unwrap_or(0);
@@ -297,32 +306,12 @@ pub(crate) fn call(
             } else {
                 None
             };
-            let count = match a {
-                List(range) => range.count as usize,
-                Record(id) if field.is_some() => v.record(id)?.0.len(),
-                _ => 0,
-            };
             let mut sum = Int(0);
-            for i in 0..count {
-                let v = Values { constants, arena };
-                let term = match a {
-                    List(range) => {
-                        let item = v.list(range)?[i];
-                        if let Some(key) = &field {
-                            v.lookup(item, key)?
-                        } else {
-                            item
-                        }
-                    }
-                    Record(id) => {
-                        let (keys, items) = v.record(id)?;
-                        match field.as_deref() {
-                            Some("key") => String(keys[i]),
-                            Some("value") => items[i],
-                            _ => Null,
-                        }
-                    }
-                    _ => unreachable!(),
+            for item in list.to_vec() {
+                let term = if let Some(key) = &field {
+                    Values { constants, arena }.lookup(item, key)?
+                } else {
+                    item
                 };
                 sum = binary(constants, arena, 0, sum, term)?;
             }
@@ -339,7 +328,17 @@ pub(crate) fn call(
             range.count = (end - start) as u32;
             List(range)
         }
-        22 => return collection::call(constants, arena, op, args),
+        22 if args.len() < 3 || !matches!(a, List(_)) => a,
+        22 => {
+            let field = v.text(b)?;
+            let mut filtered = Vec::new();
+            for &item in list {
+                if v.equal(v.lookup(item, &field)?, c)? {
+                    filtered.push(item);
+                }
+            }
+            arena.list(&filtered)?
+        }
         23 => {
             let keys = if let Record(id) = a {
                 v.record(id)?.0
@@ -358,7 +357,7 @@ pub(crate) fn call(
             };
             arena.string(text)?
         }
-        28 => Int(text::text(v, a)?.encode_utf16().count() as i64),
+        28 => Int(v.text(a)?.encode_utf16().count() as i64),
         46 | 47 => {
             let (String(text), String(part)) = (a, b) else {
                 return Ok(Null);
@@ -375,48 +374,32 @@ pub(crate) fn call(
                     && !(part.starts_with('\n') && text[..text.len() - part.len()].ends_with('\r'))
             })
         }
-        101 => return emoji::normalize(constants, arena, a, None),
+        101 if !matches!(a, String(_)) => Null,
+        101 => return Err(Error::Unsupported("Unicode emoji properties")),
+        112 if !matches!(a, String(_)) => Null,
+        112 => return Err(Error::Unsupported("platform key labels")),
         50 | 69 | 70 => {
             let (String(input), String(pattern)) = (a, b) else {
                 return Ok(Null);
             };
-            static PROGRAMS: std::sync::LazyLock<loom_regex::Cache> =
-                std::sync::LazyLock::new(loom_regex::Cache::default);
-            let (text, pattern) = (v.string(input)?, v.string(pattern)?);
-            match op {
-                50 => PROGRAMS.matches(text, pattern).map_or(Null, Bool),
-                69 => {
-                    let group = v.integer(c).unwrap_or(0);
-                    match PROGRAMS.extract(text, pattern, group) {
-                        None => Null,
-                        Some(part) if part.len() == text.len() => a,
-                        Some(part) => arena.string(part.to_owned())?,
-                    }
-                }
-                _ => {
-                    let limit = v.integer(c).unwrap_or(32);
-                    let group = args.get(3).and_then(|&value| v.integer(value)).unwrap_or(0);
-                    let Some(parts) = PROGRAMS.find_all(text, pattern, limit, group) else {
-                        return Ok(Null);
-                    };
-                    let owned: Vec<_> = parts
-                        .into_iter()
-                        .map(|part| (part.len() != text.len()).then(|| part.to_owned()))
-                        .collect();
-                    let mut results = [Null; loom_regex::MAX_MATCHES];
-                    let count = owned.len();
-                    for (slot, item) in results.iter_mut().zip(owned) {
-                        *slot = match item {
-                            Some(item) => arena.string(item)?,
-                            None => a,
-                        };
-                    }
-                    arena.list(&results[..count])?
-                }
+            if v.string(input)?.len() > 4096 || v.string(pattern)?.len() > 128 {
+                return Ok(Null);
             }
+            return Err(Error::Unsupported("LoomRegex provider"));
         }
         63 => return json::encode(constants, arena, a),
-        51..=54 | 62 | 64 => return wire::call(constants, arena, op, args),
+        51..=54 | 62 | 64 => {
+            let String(id) = a else { return Ok(Null) };
+            let limit = match op {
+                53 => STRING_BYTES / 4 * 3,
+                62 | 64 => 65_536,
+                _ => STRING_BYTES,
+            };
+            if v.string(id)?.len() > limit {
+                return Ok(Null);
+            }
+            return Err(Error::Unsupported("LoomWireBytes provider"));
+        }
         _ => return Err(Error::Builtin(op)),
     })
 }

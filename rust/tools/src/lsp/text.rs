@@ -11,7 +11,6 @@ struct Line {
     end: usize,
 }
 
-#[derive(Clone)]
 pub struct Text {
     text: String,
     lines: Vec<Line>,
@@ -79,10 +78,6 @@ impl Text {
             line,
             character: offset.min(self.lines[line].end) - self.lines[line].start,
         }
-    }
-
-    pub(super) fn byte_at(&self, offset: usize) -> usize {
-        self.boundary(offset, self.lines[self.line(offset)]).0
     }
 
     fn boundary(&self, offset: usize, line: Line) -> (usize, bool) {

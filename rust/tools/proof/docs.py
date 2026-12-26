@@ -13,21 +13,13 @@ def compare(swift, rust):
     cases = [[], ["prelude"], ["unknown.QQ987"]]
     topics = json.loads(response(swift, ["--json"])[1])["topics"]
     for topic in topics:
-        if topic == "prelude":
+        if topic in {"prelude", "reference", "libraries"}:
             continue
         plain = response(swift, [topic])[1]
         pages = re.match(rb".*: part 1 of (\d+) ", plain)
         cases.append([topic])
         cases.extend([topic, str(i)] for i in range(1, 1 + (int(pages[1]) if pages else 1)))
         cases.append([topic, "999"])
-    cases.extend(query.split() for query in [
-        "view/VStack", "modifier/opacity", "library/audio", "library/audio.play", "ScrollView",
-        "grep modifiers", "grep unlikelytermxyz", "grep view modifier",
-        "search VoiceOver", "search text input", "search animation", "search clasification",
-        "search slot", "search scrolling", "search list height", "search wrapping text",
-        "search timer", "search camera", "search glass", "search audio.play", "search .padding",
-        "search colour", "search motion", "search accessibility label", "search unknowntermxyz",
-    ])
     equal = 0
     for case in cases:
         for options in [[], ["--json"]]:

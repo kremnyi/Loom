@@ -12,27 +12,14 @@ use crate::syntax::{Arg, ArgValue, Component, Expr as Ast, Location, LoomType, M
 
 const IDENTITY_FIELDS: [&str; 2] = ["id", "key"];
 const SCALAR_ELEMENT_TYPES: [&str; 6] = ["string", "int", "double", "number", "bool", "date"];
-
+const MENU_POINT_NAMES: [&str; 5] = ["x", "y", "rootX", "rootY", "modifiers"];
 const OPAQUE_SCREENS: [&str; 2] = ["Screen", "FillScreen"];
 const MAX_SPANS: usize = 256;
-const SCENE_VIEWS: [&str; 11] = [
-    "Panel3D",
-    "Sprites3D",
-    "Emitter3D",
-    "Mesh",
-    "Light",
-    "Voxels",
-    "Terrain",
-    "Model",
-    "GlyphGrass",
-    "NavGrid",
-    "Particles3D",
-];
+const SCENE_VIEWS: [&str; 8] = ["Mesh", "Light", "Voxels", "Terrain", "Model", "GlyphGrass", "NavGrid", "Particles3D"];
 
 #[derive(Clone, PartialEq)]
 pub(super) enum LoopIdentity {
     Field(String),
-    IdOrKey,
     Position,
     Records,
     Dynamic,
@@ -42,18 +29,13 @@ pub(super) enum LoopIdentity {
 
 pub(super) fn dedupe(props: Vec<Prop>) -> Vec<Prop> {
     let mut seen = HashSet::new();
-    let mut out: Vec<Prop> = props
-        .into_iter()
-        .rev()
-        .filter(|p| {
-            matches!(p.key, PropKey::ChangeOf | PropKey::OnChangeOf | PropKey::AppModifier) || seen.insert(p.key)
-        })
-        .collect();
+    let mut out: Vec<Prop> =
+        props.into_iter().rev().filter(|p| p.key == PropKey::AppModifier || seen.insert(p.key)).collect();
     out.reverse();
     out
 }
 
-pub(super) fn literal_member(e: &Ast, scope: &Scope, depth: usize) -> Option<(Ast, Scope)> {
+fn literal_member(e: &Ast, scope: &Scope, depth: usize) -> Option<(Ast, Scope)> {
     if depth >= 16 {
         return None;
     }
@@ -122,7 +104,7 @@ pub(super) fn binding_advice(kind: Option<NodeKind>, label: &str) -> String {
     rule + tail
 }
 
-pub(super) fn declares_slot(name: &str, views: &[View]) -> bool {
+fn declares_slot(name: &str, views: &[View]) -> bool {
     views.iter().any(|v| match v {
         View::Slot(declared, _, fallback, _) => {
             declared == name || declares_slot(name, fallback.as_deref().unwrap_or_default())
@@ -337,9 +319,6 @@ impl Codegen<'_> {
             let mut props: Vec<Prop> = Vec::new();
             while i < list.len() && props.len() < 64 {
                 let View::Local(name, e, l, declared) = &list[i] else { break };
-                if self.branches.tracking() {
-                    inner.0.let_values.borrow_mut().insert(name.clone(), e.clone());
-                }
                 if let Some(declared) = declared {
                     self.validate_type(declared, Some(*l), &BTreeSet::new())?;
                     self.require_type(e, declared, &inner, Some(*l), 0)?;
@@ -434,13 +413,11 @@ impl Codegen<'_> {
                         Ok(Some(c)) if location_of(cond).is_some() => {
                             let (selected, hidden) =
                                 if c.is_truthy() { (then.as_slice(), fallback) } else { (fallback, then.as_slice()) };
-                            return self.folded_views(
-                                location_of(cond).unwrap_or_default(),
-                                !c.is_truthy(),
-                                selected,
-                                hidden,
-                                scope,
-                            );
+                            let shown = self.views(selected, scope)?;
+                            if !hidden.is_empty() {
+                                self.views(hidden, scope)?;
+                            }
+                            return Ok(shown);
                         }
                         Ok(None)
                             if !self.fold_exceeded && before == self.exprs.len() && code.len() <= super::CODE_LIMIT =>
@@ -540,6 +517,14 @@ impl Codegen<'_> {
         }
         let mut props = vec![Prop::new(PropKey::Items, self.prop_value(items, scope)?)];
         let identity = if key.is_none() { Some(self.loop_identity(items, scope, reorderable)) } else { None };
+        if reorderable && identity.as_ref().is_some_and(|i| !matches!(i, LoopIdentity::Field(_))) {
+            return Err(error(
+                format!(
+                    "a for loop with .onMove needs a key that follows its item: for {item} in … key {item}.id, or items with an id or key field"
+                ),
+                Some(loc),
+            ));
+        }
         let row_key = match key {
             Some(k) => Some(k.clone()),
             None => identity.as_ref().map(|i| default_loop_key(i, item, index.unwrap_or("@index"), loc)),
@@ -578,6 +563,7 @@ impl Codegen<'_> {
                 let (Some("hold"), ArgValue::Expr(e)) = (a.label.as_deref(), &a.value) else {
                     return Err(error(".onMove takes only hold: and exclusive:", Some(m.loc)));
                 };
+                refuse(Kind::Modifier, "hold", Some(m.loc))?;
                 props.push(Prop::new(PropKey::Hold, self.prop_value(e, scope)?));
             }
             let action_scope = self.action_scope(PropKey::OnMove, scope);
@@ -726,10 +712,6 @@ impl Codegen<'_> {
         let mut props: Vec<Prop> = Vec::new();
         let mut child_indices: Vec<i32> = Vec::new();
         let mut plain = args.clone();
-        if name == "MetalView" {
-            props.push(self.shader_prop(&args, true, scope, loc)?);
-            plain.clear();
-        }
         if kind == NodeKind::GlassWave {
             const LABELS: [&str; 11] =
                 ["amplitude", "animated", "colors", "crests", "disc", "flat", "level", "max", "rest", "seed", "travel"];
@@ -773,10 +755,7 @@ impl Codegen<'_> {
             }
         }
         let scene = kind == NodeKind::Scene3D && self.is_scene_3d(&args);
-        if name == "Physics" {
-            self.physics_props(&args, scope, loc, &mut props)?;
-            plain.clear();
-        } else if scene {
+        if scene {
             props.push(self.scene_3d_props(&args, scope, loc)?);
             plain.clear();
         } else if matches!(kind, NodeKind::Scene3D | NodeKind::Particles) {
@@ -1255,8 +1234,7 @@ impl Codegen<'_> {
                 (K::FireTimer, "sparksWhilePaused") => put(self, PropKey::Markers)?,
                 (K::CodeField, "count") => put(self, PropKey::Columns)?,
                 (K::PieChart, "items") | (K::TokenField, "tokens") => put(self, PropKey::Steps)?,
-                (K::KeyEntry, "text") => put(self, PropKey::Text)?,
-                (K::KeyEntry, "selection") | (K::TokenField, "failed") => put(self, PropKey::Markers)?,
+                (K::TokenField, "failed") => put(self, PropKey::Markers)?,
                 (K::Waveform, "from") => put(self, PropKey::MinValue)?,
                 (K::Waveform, "to") => put(self, PropKey::MaxValue)?,
                 (K::Waveform, "outside") => put(self, PropKey::OffTint)?,
@@ -1399,16 +1377,10 @@ impl Codegen<'_> {
         exclusive: bool,
         props: &mut Vec<Prop>,
     ) -> Result<()> {
-        let point_names: &[&str] = match key {
-            PropKey::OnHover => &["x", "y"],
-            PropKey::OnMenu => &["x", "y", "rootX", "rootY", "segment"],
-            PropKey::OnTap => &["x", "y", "rootX", "rootY", "modifiers"],
-            _ => &[],
-        };
-        let free = if point_names.is_empty() {
-            BTreeSet::new()
+        let free = if key == PropKey::OnMenu || key == PropKey::OnTap {
+            self.free_menu_point_names(stmts, scope)?
         } else {
-            self.free_menu_point_names(stmts, scope, point_names)?
+            BTreeSet::new()
         };
         if free.is_empty() {
             let action_scope = self.action_scope(key, scope);
@@ -1419,46 +1391,33 @@ impl Codegen<'_> {
             props.push(Prop::new(key, PropValue::Action(action)));
             return Ok(());
         }
-        let inner = self.action_scope(key, scope);
-        let base = inner.local_count();
-        let inner = if key == PropKey::OnHover { inner } else { scope.child() };
-        for (i, name) in point_names.iter().enumerate() {
+        let inner = scope.child();
+        for (i, name) in MENU_POINT_NAMES.iter().enumerate() {
             if free.contains(*name) {
-                inner.set_local(name, base + i as i32);
+                inner.set_local(name, scope.local_count() + i as i32);
             }
         }
         if self.notes.is_some() {
-            for name in point_names.iter().filter(|name| free.contains(**name)) {
+            for name in MENU_POINT_NAMES.iter().filter(|name| free.contains(**name)) {
                 let ty = if *name == "modifiers" {
                     super::modifiers::modifiers_type()
-                } else if *name == "segment" {
-                    LoomType::Named("int".into())
                 } else {
                     LoomType::Named("double".into())
                 };
                 inner.set_type(name, Some(ty));
             }
         }
-        inner.set_local_count(base + point_names.len() as i32);
+        inner.set_local_count(scope.local_count() + MENU_POINT_NAMES.len() as i32);
         let action = self.action(stmts, &inner, exclusive)?;
         props.push(Prop::new(key, PropValue::Action(action)));
-        let point = match key {
-            PropKey::OnMenu => PropKey::MenuPoint,
-            PropKey::OnHover => PropKey::HoverPoint,
-            _ => PropKey::TapPoint,
-        };
+        let point = if key == PropKey::OnMenu { PropKey::MenuPoint } else { PropKey::TapPoint };
         props.push(Prop::new(point, PropValue::Constant(Value::Bool(true))));
         Ok(())
     }
 
-    fn free_menu_point_names(
-        &mut self,
-        stmts: &[Stmt],
-        scope: &Scope,
-        point_names: &[&str],
-    ) -> Result<BTreeSet<String>> {
+    fn free_menu_point_names(&mut self, stmts: &[Stmt], scope: &Scope) -> Result<BTreeSet<String>> {
         let mut found = BTreeSet::new();
-        collect_free(point_names, stmts, &HashSet::new(), &mut found);
+        collect_free(&MENU_POINT_NAMES, stmts, &HashSet::new(), &mut found);
         let mut free = BTreeSet::new();
         for name in found {
             if scope.lookup_local(&name).is_some() || scope.lookup_param(&name).is_some() {
@@ -1481,8 +1440,19 @@ impl Codegen<'_> {
         if !reorderable {
             return identity;
         }
+        let identity = match (identity, items) {
+            (LoopIdentity::Dynamic, Ast::Ident(name, _))
+                if scope.lookup_local(name).is_none() && scope.lookup_param(name).is_none() =>
+            {
+                match self.file.state.iter().find(|s| s.0 == *name).map(|s| &s.1) {
+                    Some(Ast::List(elements)) if !elements.is_empty() => literal_identity(elements),
+                    _ => LoopIdentity::Dynamic,
+                }
+            }
+            (identity, _) => identity,
+        };
         match identity {
-            LoopIdentity::Field(_) | LoopIdentity::IdOrKey => identity,
+            LoopIdentity::Field(_) => identity,
             LoopIdentity::Dynamic | LoopIdentity::Reorderable => LoopIdentity::Reorderable,
             LoopIdentity::Position | LoopIdentity::Records | LoopIdentity::Value => LoopIdentity::Value,
         }
@@ -1490,35 +1460,14 @@ impl Codegen<'_> {
 
     fn loop_identity_of(&self, items: &Ast, scope: &Scope) -> LoopIdentity {
         match items {
-            Ast::List(elements) if !elements.is_empty() => {
-                let identity = literal_identity(elements);
-                if identity != LoopIdentity::Dynamic {
-                    return identity;
-                }
-            }
+            Ast::List(elements) if !elements.is_empty() => return literal_identity(elements),
             Ast::Call(name, _, _) if name == "range" => return LoopIdentity::Position,
             _ => {}
         }
         let ty = self.type_of(items, scope, 0);
-        match ty.unwrapped() {
-            LoomType::Dictionary(_, _) => return LoopIdentity::Field("key".into()),
-            LoomType::Named(name)
-                if self
-                    .file
-                    .types
-                    .get(name)
-                    .map_or(name == "record", |decl| matches!(decl.shape, TypeShape::Record(_))) =>
-            {
-                return LoopIdentity::Field("key".into());
-            }
-            _ => {}
-        }
         let Some(LoomType::Named(name)) = ty.element().map(|e| e.unwrapped()) else { return LoopIdentity::Dynamic };
         if let Some(declaration) = self.file.types.get(name) {
             let TypeShape::Record(fields) = &declaration.shape else { return LoopIdentity::Position };
-            if matches!(fields.get("id"), Some(LoomType::Optional(_))) && fields.contains_key("key") {
-                return LoopIdentity::IdOrKey;
-            }
             return IDENTITY_FIELDS
                 .iter()
                 .find(|f| fields.contains_key(**f))
@@ -1536,11 +1485,7 @@ impl Codegen<'_> {
         loc: Location,
     ) -> Option<CompileError> {
         match identity {
-            LoopIdentity::Field(_)
-            | LoopIdentity::IdOrKey
-            | LoopIdentity::Position
-            | LoopIdentity::Reorderable
-            | LoopIdentity::Value => {
+            LoopIdentity::Field(_) | LoopIdentity::Position | LoopIdentity::Reorderable | LoopIdentity::Value => {
                 return None;
             }
             LoopIdentity::Records => {}
@@ -1670,7 +1615,6 @@ fn default_loop_key(identity: &LoopIdentity, item: &str, index: &str, loc: Locat
     let coalesce = |a: Ast, b: Ast| Ast::Binary(BinaryOp::Coalesce, Box::new(a), Box::new(b));
     match identity {
         LoopIdentity::Field(name) => field(name),
-        LoopIdentity::IdOrKey => coalesce(field("id"), field("key")),
         LoopIdentity::Position | LoopIdentity::Records => position(),
         LoopIdentity::Dynamic => coalesce(field("id"), coalesce(field("key"), position())),
         LoopIdentity::Reorderable => coalesce(field("id"), coalesce(field("key"), element())),

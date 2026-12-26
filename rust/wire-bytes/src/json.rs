@@ -1,7 +1,5 @@
 use std::borrow::Cow;
 
-const LONGEST_NUMBER: usize = 16_384;
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Number {
     Int(i64),
@@ -29,6 +27,19 @@ pub enum ValueStart<'a> {
 pub struct Scanner<'a> {
     bytes: &'a [u8],
     cursor: usize,
+}
+
+const EACH: u64 = 0x0101_0101_0101_0101;
+
+fn first_byte(word: u64) -> usize {
+    word.trailing_zeros() as usize / 8
+}
+
+fn special_bytes(word: u64) -> u64 {
+    let below = |word: u64, limit: u64| word.wrapping_sub(EACH * limit) & !word;
+    let quotes = below(word ^ (EACH * u64::from(b'"')), 1);
+    let escapes = below(word ^ (EACH * u64::from(b'\\')), 1);
+    (below(word, 0x20) | quotes | escapes) & (EACH * 0x80)
 }
 
 impl<'a> Scanner<'a> {
@@ -66,7 +77,12 @@ impl<'a> Scanner<'a> {
     }
 
     pub fn skip_whitespace(&mut self) {
-        while let Some(b' ' | b'\n' | b'\r' | b'\t') = self.byte() {
+        while let Some(byte) = self.byte()
+            && byte <= b' '
+        {
+            if !matches!(byte, b' ' | b'\n' | b'\r' | b'\t') {
+                return;
+            }
             self.cursor += 1;
         }
     }
@@ -132,12 +148,25 @@ impl<'a> Scanner<'a> {
     }
 
     fn plain_text(&mut self) -> Option<&'a str> {
-        let rest = &self.bytes[self.cursor..];
-        let is_special = |byte: &u8| matches!(*byte, b'"' | b'\\' | 0..32);
-        let count = rest.iter().position(is_special).unwrap_or(rest.len());
-        let text = std::str::from_utf8(&rest[..count]);
-        self.cursor += text.map_or_else(|error| error.valid_up_to(), str::len);
-        text.ok()
+        let start = self.cursor;
+        while let Some(word) = self.next_word() {
+            let count = first_byte(special_bytes(word));
+            self.cursor += count;
+            if count < 8 {
+                break;
+            }
+        }
+        while let Some(byte) = self.byte()
+            && !matches!(byte, b'"' | b'\\' | 0..32)
+        {
+            self.cursor += 1;
+        }
+        std::str::from_utf8(&self.bytes[start..self.cursor]).ok()
+    }
+
+    fn next_word(&self) -> Option<u64> {
+        let word = self.bytes[self.cursor..].first_chunk()?;
+        Some(u64::from_le_bytes(*word))
     }
 
     fn escaped_text(&mut self, start: &str) -> Option<String> {
@@ -190,25 +219,25 @@ impl<'a> Scanner<'a> {
         Some(unit)
     }
 
-    fn digits(&mut self) -> &'a [u8] {
-        let rest = &self.bytes[self.cursor..];
-        let count = rest
-            .iter()
-            .position(|byte| !byte.is_ascii_digit())
-            .unwrap_or(rest.len());
-        self.cursor += count;
-        &rest[..count]
+    fn digits(&mut self) -> (&'a [u8], u64) {
+        let start = self.cursor;
+        let mut sum = 0u64;
+        while let Some(byte @ b'0'..=b'9') = self.byte() {
+            sum = sum.wrapping_mul(10).wrapping_add(u64::from(byte - b'0'));
+            self.cursor += 1;
+        }
+        (&self.bytes[start..self.cursor], sum)
     }
 
     pub fn read_number(&mut self, mode: NumberMode) -> Option<Number> {
         let start = self.cursor;
         let is_negative = self.take(b'-');
-        let whole = self.digits();
+        let (whole, magnitude) = self.digits();
         if whole.is_empty() || whole.len() > 1 && whole[0] == b'0' {
             return None;
         }
         let has_fraction = self.take(b'.');
-        let fraction = if has_fraction { self.digits() } else { &[] };
+        let fraction = if has_fraction { self.digits().0 } else { &[] };
         if has_fraction && fraction.is_empty() {
             return None;
         }
@@ -219,7 +248,7 @@ impl<'a> Scanner<'a> {
             if !is_exponent_negative {
                 self.take(b'+');
             }
-            let digits = self.digits();
+            let digits = self.digits().0;
             if digits.is_empty() {
                 return None;
             }
@@ -233,14 +262,9 @@ impl<'a> Scanner<'a> {
         if !has_fraction
             && !has_exponent
             && whole.len() <= 19
-            && let Some(integer) = exact_integer(is_negative, whole, &[], 0)
+            && let Some(integer) = signed(is_negative, magnitude)
         {
             return Some(Number::Int(integer));
-        }
-        if self.cursor - start > LONGEST_NUMBER
-            && !is_short(whole, fraction, exponent - fraction.len() as i64)
-        {
-            return None;
         }
         let token = std::str::from_utf8(&self.bytes[start..self.cursor]).ok()?;
         let scalar = token
@@ -264,16 +288,6 @@ impl<'a> Scanner<'a> {
     }
 }
 
-fn is_short(whole: &[u8], fraction: &[u8], exponent: i64) -> bool {
-    whole.len() + fraction.len() <= 19
-        && (-22..=22).contains(&exponent)
-        && whole
-            .iter()
-            .chain(fraction)
-            .fold(0u64, |sum, digit| sum * 10 + u64::from(digit - b'0'))
-            <= 1 << 53
-}
-
 fn exact_integer(is_negative: bool, whole: &[u8], fraction: &[u8], shift: i64) -> Option<i64> {
     let digits = whole.iter().chain(fraction);
     let count = whole.len() + fraction.len();
@@ -289,6 +303,10 @@ fn exact_integer(is_negative: bool, whole: &[u8], fraction: &[u8], shift: i64) -
         .try_fold(0u64, |sum, digit| {
             sum.checked_mul(10)?.checked_add(u64::from(digit - b'0'))
         })?;
+    signed(is_negative, magnitude)
+}
+
+fn signed(is_negative: bool, magnitude: u64) -> Option<i64> {
     if is_negative {
         0i64.checked_sub_unsigned(magnitude)
     } else {

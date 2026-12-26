@@ -5,6 +5,3 @@ edition = "2024"
 rust-version = "1.96"
 license = "MIT"
 publish = false
-
-[dependencies]
-loom-shader-program = { path = "../shader-program" }

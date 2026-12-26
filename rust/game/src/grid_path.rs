@@ -2,7 +2,6 @@ use crate::{Cell, bucket_queue::BucketQueue};
 
 pub const MAX_CELLS: usize = 1 << 20;
 pub const BLOCKED: u8 = 255;
-const PER_UNIT: f32 = 16.0;
 const DIAGONAL: f32 = std::f32::consts::SQRT_2;
 
 const MOVES: [(i32, i32); 8] = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)];
@@ -224,9 +223,9 @@ impl GridPathfinder {
             if diagonal { dx.max(dy) as f32 + (DIAGONAL - 1.0) * dx.min(dy) as f32 } else { (dx + dy) as f32 }
         };
         let score = heuristic((start % width) as u32, (start / width) as u32);
-        queue.start(score, PER_UNIT);
+        queue.start(score);
         records[start] = Record { cost: 0.0, state: stamp };
-        queue.push(start as u32, score, 0.0, PER_UNIT);
+        queue.push(start as u32, score, 0.0);
         while let Some((node, node_cost)) = queue.pop() {
             let current = node as usize;
             let record = &mut records[current];
@@ -267,7 +266,7 @@ impl GridPathfinder {
                 let (next, cost) = (current.wrapping_add(offsets[direction]), costs[direction]);
                 let (x, y) = (x.wrapping_add_signed(MOVES[direction].0), y.wrapping_add_signed(MOVES[direction].1));
                 records[next] = Record { cost, state: stamp | direction as u32 };
-                queue.push(next as u32, cost + heuristic(x, y), cost, PER_UNIT);
+                queue.push(next as u32, cost + heuristic(x, y), cost);
             }
         }
         false

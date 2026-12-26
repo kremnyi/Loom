@@ -29,23 +29,7 @@ pub use hosted::{MAX_SIDE, loom_image_push};
 #[cfg(target_os = "linux")]
 pub use hosted::{MAX_PAGE_SIDE, show_page};
 #[cfg(test)]
-pub use hosted::loom_image_close;
-#[cfg(any(test, feature = "runtime-render"))]
-pub use hosted::loom_image_create;
-#[cfg(feature = "runtime-render")]
-pub use hosted::loom_image_session;
-
-#[cfg(feature = "runtime-render")]
-pub fn release_hosted(session: u64, id: u32) {
-    let _ = STORE.try_with(|store| {
-        if store.borrow().generation == session {
-            hosted::loom_image_close(id);
-        }
-    });
-}
-
-#[cfg(test)]
-pub use still::loom_image_read;
+pub use {hosted::{loom_image_close, loom_image_create}, still::loom_image_read};
 pub use pixels::{Cache as PixelCache, swap};
 use extent::Extent;
 use soft::{Soft, decoded, reduced};

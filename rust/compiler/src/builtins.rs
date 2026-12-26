@@ -251,33 +251,6 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
                 if out.len() <= STRING_LIMIT { Value::string(out) } else { Value::Null }
             }),
         },
-        Codepoints => {
-            let Some(s) = a0.as_str().filter(|s| s.len() <= STRING_LIMIT) else { return Value::Null };
-            let mut values = Vec::new();
-            for ch in s.chars() {
-                if values.len() == COLLECTION_LIMIT {
-                    return Value::Null;
-                }
-                values.push(Value::Int(ch as i64));
-            }
-            Value::list(values)
-        }
-        FromCodepoints => {
-            let Some(values) = a0.as_list().filter(|v| v.len() <= COLLECTION_LIMIT) else { return Value::Null };
-            let mut result = String::with_capacity(values.len());
-            for item in values {
-                let code = match item {
-                    Value::Int(i) => Some(*i),
-                    Value::Double(d) => vm::int_exactly(*d),
-                    _ => None,
-                };
-                let Some(scalar) = code.and_then(|i| u32::try_from(i).ok()).and_then(char::from_u32) else {
-                    return Value::Null;
-                };
-                result.push(scalar);
-            }
-            string(result)
-        }
         Upper | Lower => {
             let t = a0.as_text();
             if t.is_ascii() && t.len() <= STRING_LIMIT {
@@ -560,17 +533,6 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
             Value::Double(unit)
         }
         Color => color(args),
-        Darker | Lighter | Mix | MixColors => {
-            let Some(c) = color_operation(f, args) else {
-                return Value::Null;
-            };
-            let text = c.string();
-            if text.len() <= if f == MixColors { 160 } else { ColorRef::MAX_LENGTH } {
-                Value::string(&text)
-            } else {
-                Value::Null
-            }
-        }
         Hsl => {
             if args.len() < 3 {
                 return Value::Null;
@@ -678,27 +640,4 @@ fn sort(args: &[Value], a0: &Value, a1: &Value) -> Value {
     let mut order: Vec<usize> = (0..l.len()).collect();
     order.sort_by(|&a, &b| sort_order(&keys[a], &keys[b]));
     Value::list(order.into_iter().map(|i| l[i].clone()).collect())
-}
-
-fn color_operation(f: Builtin, args: &[Value]) -> Option<ColorRef> {
-    use crate::color::BlendMode;
-    let operand = |at: usize| match args.get(at)?.as_str()? {
-        "clear" | "none" => Some(ColorRef::Rgba(0)),
-        name => ColorRef::parse(name),
-    };
-    let a = operand(0)?;
-    match f {
-        Builtin::Darker | Builtin::Lighter => {
-            let t = args.get(1).map_or(Some(0.15), Value::as_double)?;
-            a.shaded(if f == Builtin::Darker { 1. - t } else { 1. + t })
-        }
-        Builtin::Mix => {
-            a.blend(operand(1)?, args.get(2).map_or(Some(0.5), Value::as_double)?, BlendMode::Premultiplied)
-        }
-        Builtin::MixColors if matches!(args.len(), 3 | 4) => {
-            let mode = if args.get(3).and_then(Value::as_str) == Some("hsb") { BlendMode::Hsb } else { BlendMode::Rgb };
-            a.blend(operand(1)?, args[2].as_double()?, mode)
-        }
-        _ => None,
-    }
 }

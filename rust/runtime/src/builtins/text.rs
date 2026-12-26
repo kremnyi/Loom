@@ -86,23 +86,6 @@ pub(super) fn find(text: &str, needle: &str, start: usize) -> Result<i64> {
     Ok(-1)
 }
 
-pub(super) fn transform(op: u8, source: &str) -> Result<Cow<'_, str>> {
-    Ok(match op {
-        2 if source.is_ascii() && !source.bytes().any(|b| b.is_ascii_lowercase()) => {
-            Cow::Borrowed(source)
-        }
-        3 if source.is_ascii() && !source.bytes().any(|b| b.is_ascii_uppercase()) => {
-            Cow::Borrowed(source)
-        }
-        2 => Cow::Owned(source.to_uppercase()),
-        3 => Cow::Owned(source.chars().flat_map(char::to_lowercase).collect()),
-        24 => {
-            plain(source)?;
-            Cow::Borrowed(source.trim_matches(|c| matches!(c, ' ' | '\t'..='\r')))
-        }
-        _ => return Err(Error::Builtin(op)),
-    })
-}
 pub(super) fn call(
     constants: &Constants<'_>,
     arena: &mut Arena,
@@ -137,20 +120,29 @@ pub(super) fn call(
         }
     }
     let source = text(v, a)?;
-    if matches!(op, 2 | 3 | 24) {
-        let result = transform(op, &source)?;
-        if matches!(a, String(_))
-            && matches!(result, Cow::Borrowed(_))
-            && result.len() == source.len()
-        {
-            return Ok(a);
-        }
-        return arena.string(result.into_owned());
-    }
     if source.len() > STRING_BYTES {
         return Ok(Null);
     }
     let result = match op {
+        2 | 3 => {
+            if op == 2 {
+                if matches!(a, String(_))
+                    && source.is_ascii()
+                    && !source.bytes().any(|b| b.is_ascii_lowercase())
+                {
+                    return Ok(a);
+                }
+                source.to_uppercase()
+            } else {
+                if matches!(a, String(_))
+                    && source.is_ascii()
+                    && !source.bytes().any(|b| b.is_ascii_uppercase())
+                {
+                    return Ok(a);
+                }
+                source.chars().flat_map(char::to_lowercase).collect()
+            }
+        }
         20 => {
             plain(&source)?;
             let mut out = std::string::String::with_capacity(source.len());
@@ -165,6 +157,14 @@ pub(super) fn call(
                 end = start;
             }
             out
+        }
+        24 => {
+            plain(&source)?;
+            let trimmed = source.trim_matches(|c| matches!(c, ' ' | '\t'..='\r'));
+            if trimmed.len() == source.len() && matches!(a, String(_)) {
+                return Ok(a);
+            }
+            trimmed.to_owned()
         }
         31 => {
             plain(&source)?;
@@ -258,44 +258,6 @@ pub(super) fn call(
             }
             if needle.is_empty() || replacement == needle {
                 return Ok(a);
-            }
-            if needle.len() == 1 {
-                let byte = needle.as_bytes()[0];
-                let count = source.bytes().filter(|&b| b == byte).count();
-                if count == 0 {
-                    return Ok(a);
-                }
-                let size = source.len() - count + count * replacement.len();
-                if size > STRING_BYTES {
-                    return Ok(Null);
-                }
-                let mut out = Vec::with_capacity(size);
-                match replacement.as_bytes() {
-                    [one, two] => {
-                        for b in source.bytes() {
-                            if b == byte {
-                                out.push(*one);
-                                out.push(*two);
-                            } else {
-                                out.push(b);
-                            }
-                        }
-                    }
-                    [one] => out.extend(source.bytes().map(|b| if b == byte { *one } else { b })),
-                    [] => out.extend(source.bytes().filter(|&b| b != byte)),
-                    bytes => {
-                        for b in source.bytes() {
-                            if b == byte {
-                                out.extend_from_slice(bytes);
-                            } else {
-                                out.push(b);
-                            }
-                        }
-                    }
-                }
-                return arena.string(
-                    std::string::String::from_utf8(out).map_err(|_| Error::InvalidReference)?,
-                );
             }
             let count = source.matches(needle).count();
             if count == 0 {

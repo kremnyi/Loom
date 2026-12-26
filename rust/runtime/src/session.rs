@@ -1,14 +1,3 @@
-mod changes;
-mod edits;
-mod row_facts;
-mod row_inputs;
-pub use row_facts::RowFacts;
-mod rows;
-use crate::identity::{Identities, InstanceId};
-use std::collections::HashMap;
-use std::ops::Range;
-mod pending;
-mod timers;
 use crate::document::{ActionOp, Document};
 use crate::host::{Binding, Effect, Hosts, Kind, Subscription};
 use crate::model::*;
@@ -93,14 +82,6 @@ impl Input<'_> {
 }
 
 pub enum Event<'a> {
-    Clock(f64),
-    Reply {
-        request: u64,
-        branch: u8,
-        answer: std::result::Result<Input<'a>, Input<'a>>,
-    },
-    Rows(InstanceId, Range<u32>),
-    RowsWith(InstanceId, Range<u32>, &'a [u32]),
     Set(SlotId, Input<'a>),
     Source {
         slot: SlotId,
@@ -108,11 +89,6 @@ pub enum Event<'a> {
         value: Input<'a>,
     },
     Handler(&'a str, &'a [Input<'a>]),
-    ActivateWith {
-        instance: u32,
-        property: u16,
-        arguments: &'a [Input<'a>],
-    },
     Activate {
         instance: u32,
         property: u16,
@@ -123,7 +99,6 @@ pub enum Event<'a> {
 pub struct Instance {
     pub identity: crate::identity::InstanceId,
     pub row_key: Option<Value>,
-    pub row_index: Option<u32>,
     pub node: NodeId,
     pub kind: u8,
     pub parent: Option<u32>,
@@ -141,13 +116,6 @@ pub struct EvaluatedProperty {
 
 #[derive(Default)]
 struct FrameState {
-    written: Vec<SlotId>,
-    watches: Vec<changes::Watch>,
-    changed: Option<Vec<u32>>,
-    lists: HashMap<InstanceId, rows::List>,
-    animation_ms: u32,
-    pending: pending::Pending,
-    timers: timers::Timers,
     effects: Vec<Effect>,
     subscriptions: Vec<Subscription>,
     dependencies: crate::dependencies::Dependencies,
@@ -162,7 +130,6 @@ struct FrameState {
 }
 
 pub struct Session<'a> {
-    slot_revisions: Vec<u64>,
     document: Document<'a>,
     hosts: Hosts<'a>,
     live_sources: bool,
@@ -173,12 +140,6 @@ pub struct Session<'a> {
 }
 
 struct Turn<'a, 'd> {
-    ids: Identities,
-    windows: HashMap<InstanceId, rows::Window>,
-    animation_ms: u32,
-    action_steps: usize,
-    exclusive: Option<(ActionId, Option<crate::identity::InstanceId>)>,
-    target: Option<crate::identity::InstanceId>,
     doc: &'a Document<'d>,
     hosts: &'a Hosts<'d>,
     trust: Trust,
@@ -192,19 +153,6 @@ impl Turn<'_, '_> {
             constants: &self.doc.constants,
             arena: &self.state.arena,
         }
-    }
-
-    fn capture_fits(&self, locals: &[Value], maximum: usize) -> Result<bool> {
-        let mut remaining = maximum
-            .checked_sub(16)
-            .ok_or(Error::Limit("capture size"))?;
-        for &v in locals {
-            match self.values().charge_state(v, &mut remaining, 1) {
-                Err(Error::Limit(_)) => return Ok(false),
-                other => other?,
-            }
-        }
-        Ok(true)
     }
 
     fn eval(&mut self, expr: ExprId, locals: &[Value]) -> Result<Value> {
@@ -280,7 +228,6 @@ impl Turn<'_, '_> {
         kind: u8,
         parent: Option<u32>,
         locals: &[Value],
-        row: Option<(u32, Value)>,
     ) -> Result<u32> {
         self.budget.charge(1 + locals.len())?;
         if self.state.instances.len() >= 100_000 {
@@ -294,23 +241,13 @@ impl Turn<'_, '_> {
         self.state.locals.extend_from_slice(locals);
         self.state.instances.push(Instance {
             identity: Default::default(),
-            row_key: row.map(|r| r.1),
-            row_index: row.map(|r| r.0),
+            row_key: None,
             node,
             kind,
             parent,
             properties: TableRange::default(),
             locals: range,
         });
-        let identity = self.ids.assign(
-            &self.state.instances,
-            id as usize,
-            Values {
-                constants: &self.doc.constants,
-                arena: &self.state.arena,
-            },
-        )?;
-        self.state.instances[id as usize].identity = identity;
         Ok(id)
     }
 
@@ -330,7 +267,7 @@ impl Turn<'_, '_> {
         if node.kind == 28 {
             locals.to_mut().resize(node.locals as usize, Value::Null);
         }
-        let id = self.add(index, node.kind, parent, scope, None)?;
+        let id = self.add(index, node.kind, parent, scope)?;
         let start = self.state.properties.len() as u32;
         let props = node
             .properties
@@ -338,17 +275,12 @@ impl Turn<'_, '_> {
             .ok_or(Error::InvalidReference)?;
         let mut condition = Value::Null;
         let mut items = Value::Null;
-        let mut callbacks = props.iter().filter_map(|p| match p.value {
-            PropertyValue::Action(a) if p.key == 277 => Some(a),
-            _ => None,
-        });
         for prop in props {
             self.state.reads.clear();
             self.budget.charge(1)?;
             let mut action = None;
             let mut binding = None;
             let value = match prop.value {
-                PropertyValue::Expression(_) if node.kind == 16 && prop.key == 40 => Value::Null,
                 PropertyValue::Constant(v) => v,
                 PropertyValue::Expression(expr) => self.eval(expr, &locals)?,
                 PropertyValue::Binding(slot) => {
@@ -374,20 +306,8 @@ impl Turn<'_, '_> {
             if prop.key == 39 {
                 items = value;
             }
-            if prop.key == 276
-                && let Some(action) = callbacks.next()
-            {
-                self.state.structural = true;
-                self.state.watches.push(changes::Watch {
-                    instance: id,
-                    property: self.state.properties.len(),
-                    action,
-                    dependency: self.state.reads.iter().copied().min_by_key(|s| s.0),
-                });
-            }
             if !self.state.structural {
                 self.state.dependencies.add(
-                    id,
                     self.state.properties.len(),
                     prop.value,
                     &mut self.state.reads,
@@ -426,7 +346,39 @@ impl Turn<'_, '_> {
                     }
                 }
             }
-            16 => self.build_rows(id, node, items, locals.into_owned(), depth)?,
+            16 => {
+                if let Some(parent) = parent
+                    && matches!(self.state.instances[parent as usize].kind, 13 | 33)
+                {
+                    return Err(Error::Unsupported("lazy rows"));
+                }
+                if matches!(items, Value::Record(_)) {
+                    return Err(Error::Unsupported("record iteration"));
+                }
+                if let Value::List(range) = items {
+                    let mut scope = locals.into_owned();
+                    let base = node.locals as usize;
+                    for i in 0..range.count {
+                        let item = *self
+                            .values()
+                            .list(range)?
+                            .get(i as usize)
+                            .ok_or(Error::InvalidReference)?;
+                        scope.resize(base, Value::Null);
+                        scope.extend_from_slice(&[item, Value::Int(i64::from(i))]);
+                        let key = match props.iter().find(|p| p.key == 40).map(|p| p.value) {
+                            Some(PropertyValue::Expression(expr)) => self.eval(expr, &scope)?,
+                            Some(PropertyValue::Constant(value)) => value,
+                            _ => item,
+                        };
+                        let row = self.add(index, 19, Some(id), &scope)?;
+                        self.state.instances[row as usize].row_key = Some(key);
+                        for &child in children {
+                            self.build(child, Some(row), &scope, depth + 1)?;
+                        }
+                    }
+                }
+            }
             _ => {
                 for &child in children {
                     self.build(child, Some(id), &locals, depth + 1)?;
@@ -443,16 +395,6 @@ impl Turn<'_, '_> {
             .actions
             .get(id.0 as usize)
             .ok_or(Error::InvalidReference)?;
-        if action.exclusive {
-            let key = (id, self.target);
-            if self.state.pending.is_active(key) {
-                return Ok(());
-            }
-            let previous = self.exclusive.replace(key);
-            let result = self.ops(action.ops, locals, depth);
-            self.exclusive = previous;
-            return result;
-        }
         self.ops(action.ops, locals, depth)
     }
 
@@ -465,56 +407,14 @@ impl Turn<'_, '_> {
             .ok_or(Error::InvalidReference)?;
         for op in ops {
             self.budget.charge(1)?;
-            self.action_steps += 1;
-            if self.action_steps > 100_000 {
-                return Err(Error::Limit("action instruction limit"));
-            }
-            if locals.len() > 255 {
-                return Err(Error::Limit("action locals"));
-            }
             match *op {
                 ActionOp::Set(id, expr) => {
                     let value = self.eval(expr, locals)?;
-                    self.assign(id, value)?;
-                }
-                ActionOp::Append(slot, expr) => self.edit_list(slot, expr, true, locals)?,
-                ActionOp::Remove(slot, expr) => self.edit_list(slot, expr, false, locals)?,
-                ActionOp::SetField(slot, index, key, expr) => {
-                    self.edit_member(slot, index, Some(key), expr, locals)?
-                }
-                ActionOp::SetIndex(slot, index, expr) => {
-                    self.edit_member(slot, index, None, expr, locals)?
-                }
-                ActionOp::Animate(duration, body) => {
-                    let prior = self.animation_ms;
-                    self.animation_ms = prior.max(duration);
-                    let scope = locals.len();
-                    self.ops(body, locals, depth + 1)?;
-                    locals.truncate(scope);
-                    self.animation_ms = prior;
-                }
-                ActionOp::Timer(kind, delay, key, target, body) => {
-                    self.schedule(kind, delay, key, target, body, locals, depth)?
-                }
-                ActionOp::CancelTimer(expr) => {
-                    let handle = self.eval(expr, locals)?;
-                    self.cancel_timer(handle)?;
-                }
-                ActionOp::AwaitHost(ref call, ref site) => {
-                    return self.suspend(
-                        std::slice::from_ref(call),
-                        false,
-                        false,
-                        site,
-                        locals,
-                        depth,
-                    );
-                }
-                ActionOp::AwaitGroup(race, branches, ref site) => {
-                    let calls = branches
-                        .slice(&self.doc.program.branches)
-                        .ok_or(Error::InvalidReference)?;
-                    return self.suspend(calls, true, race, site, locals, depth);
+                    *self
+                        .state
+                        .slots
+                        .get_mut(id.0 as usize)
+                        .ok_or(Error::InvalidReference)? = value;
                 }
                 ActionOp::Host(ref call) => {
                     self.hosts.get(
@@ -549,12 +449,9 @@ impl Turn<'_, '_> {
                         .slots
                         .get(id.0 as usize)
                         .ok_or(Error::InvalidReference)?;
-                    self.assign(id, Value::Bool(!self.values().truth(value)?))?;
+                    self.state.slots[id.0 as usize] = Value::Bool(!self.values().truth(value)?);
                 }
                 ActionOp::SetLocal(index, expr) => {
-                    if index == 255 {
-                        continue;
-                    }
                     let value = self.eval(expr, locals)?;
                     let index = index as usize;
                     if locals.len() <= index {
@@ -563,9 +460,6 @@ impl Turn<'_, '_> {
                     locals[index] = value;
                 }
                 ActionOp::Bind(expr) => {
-                    if locals.len() >= 255 {
-                        return Err(Error::Limit("action locals"));
-                    }
                     let v = self.eval(expr, locals)?;
                     locals.push(v);
                 }
@@ -580,6 +474,7 @@ impl Turn<'_, '_> {
                     self.action(action, locals, depth + 1)?;
                     return Ok(());
                 }
+                _ => return Err(Error::Unsupported("action operation")),
             }
         }
         Ok(())
@@ -639,12 +534,6 @@ impl<'a> Session<'a> {
                 .ok_or(Error::InvalidReference)? = value;
         }
         let mut turn = Turn {
-            ids: Identities::new(1),
-            windows: HashMap::new(),
-            animation_ms: 0,
-            action_steps: 0,
-            exclusive: None,
-            target: None,
             doc: &document,
             hosts: &hosts,
             trust,
@@ -655,9 +544,16 @@ impl<'a> Session<'a> {
             turn.sources(None)?;
         }
         turn.build(document.root, None, &[], 0)?;
-        let next_identity = turn.ids.next();
+        let next_identity = crate::identity::assign(
+            None,
+            &mut frame.instances,
+            Values {
+                arena: &frame.arena,
+                constants: &document.constants,
+            },
+            1,
+        )?;
         Ok(Self {
-            slot_revisions: vec![1; document.slots.len()],
             hosts,
             live_sources,
             next_identity,
@@ -690,20 +586,6 @@ impl<'a> Session<'a> {
         self.revision
     }
 
-    pub fn changed(&self) -> Option<&[u32]> {
-        self.frame.changed.as_deref()
-    }
-
-    pub fn next_deadline(&self) -> Option<f64> {
-        self.frame
-            .timers
-            .next()
-            .map(|(_, t)| t)
-            .into_iter()
-            .chain(self.frame.pending.deadline())
-            .min_by(f64::total_cmp)
-    }
-
     fn set_scalar_tree(&mut self, slot: SlotId, input: Input<'_>) -> Result<()> {
         let index = slot.0 as usize;
         let old = *self.frame.slots.get(index).ok_or(Error::InvalidReference)?;
@@ -721,12 +603,6 @@ impl<'a> Session<'a> {
             }
             self.frame.slots[index] = value;
             let mut turn = Turn {
-                ids: Identities::new(1),
-                windows: HashMap::new(),
-                animation_ms: 0,
-                action_steps: 0,
-                exclusive: None,
-                target: None,
                 doc: &self.document,
                 hosts: &self.hosts,
                 trust: self.trust,
@@ -753,16 +629,10 @@ impl<'a> Session<'a> {
         })();
         match result {
             Ok(Some(patches)) => {
-                let changed = self.frame.changed.get_or_insert_with(Vec::new);
-                changed.clear();
                 for (id, property, value, reads) in patches {
-                    changed.push(self.frame.dependencies.consumer(id).instance);
                     self.frame.properties[property].value = value;
                     self.frame.dependencies.replace(id, reads);
                 }
-                changed.sort_unstable();
-                changed.dedup();
-                self.slot_revisions[index] = revision;
                 self.revision = revision;
                 Ok(())
             }
@@ -774,56 +644,12 @@ impl<'a> Session<'a> {
         }
     }
 
-    pub fn animation_ms(&self) -> u32 {
-        self.frame.animation_ms
-    }
     pub fn effects(&self) -> &[Effect] {
         &self.frame.effects
     }
     pub fn step(&mut self, events: &[Event<'_>]) -> Result<()> {
-        let idle = match events {
-            [] => true,
-            [Event::Clock(time)] => {
-                if !time.is_finite() || *time < self.frame.pending.now {
-                    return Err(Error::InvalidReference);
-                }
-                if self.next_deadline().is_none_or(|t| t > *time) {
-                    self.frame.pending.now = *time;
-                    true
-                } else {
-                    false
-                }
-            }
-            [Event::RowsWith(id, range, retained)] => self
-                .frame
-                .lists
-                .get(id)
-                .is_some_and(|l| l.window.range == *range && l.window.retained == *retained),
-            [Event::Rows(id, range)] => self
-                .frame
-                .lists
-                .get(id)
-                .is_some_and(|l| l.window.range == *range && l.window.retained.is_empty()),
-            [
-                Event::Reply {
-                    request, branch, ..
-                },
-            ] => !self.frame.pending.waiting(*request, *branch),
-            [
-                Event::Source {
-                    slot, generation, ..
-                },
-            ] => !self
-                .document
-                .sources
-                .iter()
-                .zip(&self.frame.subscriptions)
-                .any(|(src, s)| src.slot == *slot && s.generation == *generation),
-            _ => false,
-        };
-        if idle {
+        if events.is_empty() {
             self.frame.effects.clear();
-            self.frame.animation_ms = 0;
             return Ok(());
         }
         if let [Event::Set(slot, input)] = events
@@ -832,16 +658,9 @@ impl<'a> Session<'a> {
             && !self.frame.structural
             && self.frame.arena.used_bytes() < crate::values::STATE_BYTES / 4
         {
-            self.set_scalar_tree(*slot, *input)?;
-            self.frame.animation_ms = 0;
-            return Ok(());
+            return self.set_scalar_tree(*slot, *input);
         }
         let mut next = FrameState::default();
-        next.timers = self.frame.timers.transfer(self.values(), &mut next.arena)?;
-        next.pending = self
-            .frame
-            .pending
-            .transfer(self.values(), &mut next.arena)?;
         let mut remaining = crate::values::STATE_BYTES;
         for &v in self.state() {
             self.values().charge_state(v, &mut remaining, 0)?;
@@ -849,17 +668,6 @@ impl<'a> Session<'a> {
                 .push(self.values().transfer(v, &mut next.arena, 0)?);
         }
         let mut turn = Turn {
-            ids: Identities::resume(self.next_identity, self.instances(), self.values())?,
-            windows: self
-                .frame
-                .lists
-                .iter()
-                .map(|(&id, l)| (id, l.window.clone()))
-                .collect(),
-            animation_ms: 0,
-            action_steps: 0,
-            exclusive: None,
-            target: None,
             doc: &self.document,
             hosts: &self.hosts,
             trust: self.trust,
@@ -868,24 +676,7 @@ impl<'a> Session<'a> {
         };
         for event in events {
             turn.budget.charge(1)?;
-            turn.target = None;
             match *event {
-                Event::Rows(id, ref range) | Event::RowsWith(id, ref range, _) => {
-                    let list = self.frame.lists.get(&id).ok_or(Error::InvalidReference)?;
-                    let retained = match *event {
-                        Event::RowsWith(_, _, indices) => indices,
-                        _ => &[],
-                    };
-                    turn.budget.charge(retained.len())?;
-                    let window = rows::Window::checked(list.count, range.clone(), retained)?;
-                    turn.windows.insert(id, window);
-                }
-                Event::Clock(time) => turn.advance(time)?,
-                Event::Reply {
-                    request,
-                    branch,
-                    answer,
-                } => turn.complete(request, branch, answer)?,
                 Event::Source {
                     slot,
                     generation,
@@ -898,13 +689,17 @@ impl<'a> Session<'a> {
                         .zip(&self.frame.subscriptions)
                         .any(|(src, s)| src.slot == slot && s.generation == generation);
                     if valid {
-                        let value = value.value(&self.document.constants, &mut turn.state.arena)?;
-                        turn.assign(slot, value)?;
+                        turn.state.slots[slot.0 as usize] =
+                            value.value(&self.document.constants, &mut turn.state.arena)?;
                     }
                 }
                 Event::Set(slot, input) => {
                     let value = input.value(&self.document.constants, &mut turn.state.arena)?;
-                    turn.assign(slot, value)?;
+                    *turn
+                        .state
+                        .slots
+                        .get_mut(slot.0 as usize)
+                        .ok_or(Error::InvalidReference)? = value;
                 }
                 Event::Handler(name, args) => {
                     let Some(h) = self
@@ -923,15 +718,11 @@ impl<'a> Session<'a> {
                     locals.resize(h.parameters as usize, Value::Null);
                     turn.action(h.action, &mut locals, 0)?;
                 }
-                Event::Activate { instance, property }
-                | Event::ActivateWith {
-                    instance, property, ..
-                } => {
+                Event::Activate { instance, property } => {
                     let instance = self
                         .instances()
                         .get(instance as usize)
                         .ok_or(Error::InvalidReference)?;
-                    turn.target = Some(instance.identity);
                     let props = instance
                         .properties
                         .slice(self.properties())
@@ -949,46 +740,29 @@ impl<'a> Session<'a> {
                         .iter()
                         .map(|&v| self.values().transfer(v, &mut turn.state.arena, 0))
                         .collect::<Result<Vec<_>>>()?;
-                    if let Event::ActivateWith { arguments, .. } = event {
-                        let plain_tap = props
-                            .iter()
-                            .any(|p| p.key == 35 && p.action == Some(action))
-                            && !props.iter().any(|p| {
-                                (p.key == 36 && p.action == Some(action))
-                                    || (p.key == 231 && p.value == Value::Bool(true))
-                            });
-                        if !plain_tap {
-                            if arguments.len() > 255usize.saturating_sub(locals.len()) {
-                                return Err(Error::Limit("action locals"));
-                            }
-                            turn.budget.charge(arguments.len())?;
-                            for input in *arguments {
-                                locals.push(
-                                    input.value(&self.document.constants, &mut turn.state.arena)?,
-                                );
-                            }
-                        }
-                    }
                     turn.action(action, &mut locals, 0)?;
                 }
             }
         }
         turn.state.reads.clear();
-        turn.build(self.document.root, None, &[], 0)?;
-        turn.changes(&self.frame, self.values())?;
         if self.live_sources {
             turn.sources(Some((&self.frame.subscriptions, self.values())))?;
         }
-        let revision = self
+        turn.build(self.document.root, None, &[], 0)?;
+        self.next_identity = crate::identity::assign(
+            Some((self.instances(), self.values())),
+            &mut next.instances,
+            Values {
+                arena: &next.arena,
+                constants: &self.document.constants,
+            },
+            self.next_identity,
+        )?;
+        self.frame = next;
+        self.revision = self
             .revision
             .checked_add(1)
             .ok_or(Error::Limit("revision"))?;
-        self.next_identity = turn.ids.next();
-        for slot in next.written.drain(..) {
-            self.slot_revisions[slot.0 as usize] = revision;
-        }
-        self.frame = next;
-        self.revision = revision;
         Ok(())
     }
 }

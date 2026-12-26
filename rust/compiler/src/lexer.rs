@@ -20,13 +20,12 @@ pub struct Token {
     pub loc: Location,
     pub end: u64,
     pub content_line: u32,
-    pub integer_magnitude: Option<std::num::NonZeroU64>,
     pub interpolations: Vec<Location>,
 }
 
 impl Token {
     fn new(kind: TokenKind, loc: Location, end: u64) -> Self {
-        Token { kind, loc, end, content_line: 0, integer_magnitude: None, interpolations: Vec::new() }
+        Token { kind, loc, end, content_line: 0, interpolations: Vec::new() }
     }
 }
 
@@ -321,11 +320,7 @@ impl<'a> Lexer<'a> {
                 self.advance();
                 return Ok(Token::new(TokenKind::Pixels(v), loc, self.u16));
             }
-            let mut number = Token::new(TokenKind::Number(v, is_int), loc, self.u16);
-            if is_int && v >= 9e15 {
-                number.integer_magnitude = s.parse().ok();
-            }
-            Ok(number)
+            Ok(Token::new(TokenKind::Number(v, is_int), loc, self.u16))
         } else if self.at_raw_quote() {
             self.advance();
             self.advance();
@@ -417,43 +412,7 @@ impl<'a> Lexer<'a> {
 
     pub(crate) fn formatting_tokens(mut self) -> (Vec<Token>, Vec<(u64, u64)>) {
         self.comments = Some(Vec::new());
-        let mut tokens = Vec::new();
-        loop {
-            self.skip_trivia();
-            let start = self.i;
-            let mut offset = self.u16;
-            let mut line = self.line;
-            match self.token() {
-                Ok(token) => {
-                    let done = token.kind == TokenKind::Eof;
-                    tokens.push(token);
-                    if done {
-                        break;
-                    }
-                }
-                Err(_) if self.i == start && self.i < self.chars.len() => self.advance(),
-                Err(_) => {
-                    let byte = self.chars.get(start).map_or(self.source.len(), |p| p.0 as usize);
-                    for raw in self.source[byte..].split_inclusive('\n') {
-                        let body = raw.strip_suffix("\r\n").or_else(|| raw.strip_suffix('\n')).unwrap_or(raw);
-                        let mut part = Lexer::new(body, offset, line);
-                        part.comments = Some(Vec::new());
-                        while let Ok(t) = part.token() {
-                            if t.kind == TokenKind::Eof {
-                                break;
-                            }
-                            tokens.push(t);
-                        }
-                        if let Some(comments) = &mut self.comments {
-                            comments.extend(part.comments.unwrap_or_default());
-                        }
-                        offset += raw.encode_utf16().count() as u64;
-                        line += 1;
-                    }
-                    break;
-                }
-            }
-        }
+        let (tokens, _) = self.tokens_and_errors();
         (tokens, self.comments.unwrap_or_default())
     }
 

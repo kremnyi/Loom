@@ -6,10 +6,6 @@ use crate::model::{ExprId, SlotId, Trust, Value};
 use crate::operations::binary;
 use crate::values::{Arena, Error, Result, Values};
 
-const CALL_DEPTH: usize = 32;
-const TAIL_DEPTH: usize = 96;
-const DEPTH_UNIT: usize = 128;
-
 pub(crate) struct Budget {
     deadline: Instant,
     work: usize,
@@ -81,40 +77,23 @@ impl Machine<'_, '_> {
         }
     }
 
-    fn value_cost(&self, value: Value, full: bool) -> Result<usize> {
-        let n = match value {
-            Value::List(items) => items.count as usize,
-            Value::Record(id) => self.values().record(id)?.0.len(),
-            Value::String(id) => return Ok(self.values().string(id)?.len() >> 5),
-            Value::Spans(id) => {
-                let v = self.values();
-                let spans = v.spans(id)?;
-                if spans.plain {
-                    usize::from(!v.string(spans.text)?.is_empty())
-                } else {
-                    spans.runs.len()
-                }
-            }
-            _ => 0,
-        };
-        Ok(if full { n } else { n >> 4 })
-    }
-
-    fn run(&mut self, expr: ExprId, outer: &[Value], mut depth: usize) -> Result<Value> {
+    fn run(&mut self, expr: ExprId, outer: &[Value], depth: usize) -> Result<Value> {
         use Instruction::*;
+        if depth > 32 {
+            return Err(Error::Limit("call depth"));
+        }
         let doc = self.document;
         let program = &doc.program;
         let range = program
             .expressions
             .get(expr.0 as usize)
             .ok_or(Error::InvalidReference)?;
-        let mut code = range
+        let code = range
             .slice(&program.instructions)
             .ok_or(Error::InvalidReference)?;
         let base = self.stack.len();
         let mut locals = std::borrow::Cow::Borrowed(outer);
         let mut frame = false;
-        let mut returns = 0usize;
         let mut pc = 0;
         while let Some(instr) = code.get(pc) {
             self.budget.instruction(1)?;
@@ -134,9 +113,6 @@ impl Machine<'_, '_> {
                 Local(id) => locals.get(id as usize).copied().unwrap_or(Value::Null),
                 Field(id) => {
                     let v = self.pop(base);
-                    if matches!(v, Value::String(_)) {
-                        self.budget.instruction(self.value_cost(v, false)?)?;
-                    }
                     let field = doc.constants.string(id).ok_or(Error::InvalidReference)?;
                     self.values().lookup(v, field)?
                 }
@@ -169,14 +145,6 @@ impl Machine<'_, '_> {
                 Binary(op) => {
                     let b = self.pop(base);
                     let a = self.pop(base);
-                    if (5..=10).contains(&op)
-                        || (op == 0
-                            && !matches!(a, Value::String(_))
-                            && !matches!(b, Value::String(_)))
-                    {
-                        self.budget
-                            .instruction(self.value_cost(a, false)? + self.value_cost(b, false)?)?;
-                    }
                     binary(&doc.constants, self.arena, op, a, b)?
                 }
                 Jump(target) => {
@@ -245,46 +213,9 @@ impl Machine<'_, '_> {
                 }
                 Apply(f, n) => {
                     let start = base.max(self.stack.len().saturating_sub(n as usize));
-                    let tail = pc == code.len();
-                    if (tail && depth / DEPTH_UNIT >= TAIL_DEPTH)
-                        || (!tail && depth % DEPTH_UNIT >= CALL_DEPTH)
-                    {
-                        self.stack.truncate(start);
-                        Value::Null
-                    } else if tail {
-                        code = program
-                            .expressions
-                            .get(f.0 as usize)
-                            .and_then(|r| r.slice(&program.instructions))
-                            .ok_or(Error::InvalidReference)?;
-                        let args = match &mut locals {
-                            std::borrow::Cow::Borrowed(_) => {
-                                locals = std::borrow::Cow::Owned(Vec::with_capacity(
-                                    self.stack.len() - start,
-                                ));
-                                locals.to_mut()
-                            }
-                            std::borrow::Cow::Owned(v) => v,
-                        };
-                        args.clear();
-                        args.extend_from_slice(&self.stack[start..]);
-                        self.stack.truncate(base);
-                        frame = true;
-                        pc = 0;
-                        if let Some(Frame(size)) = code.first() {
-                            args.resize(args.len().max(*size as usize), Value::Null);
-                            pc = 1;
-                        }
-                        returns += 1;
-                        depth += DEPTH_UNIT;
-                        continue;
-                    } else {
-                        let args = self.stack[start..].to_vec();
-                        self.stack.truncate(start);
-                        let value = self.run(f, &args, depth + 1)?;
-                        self.budget.instruction(1 + self.value_cost(value, true)?)?;
-                        value
-                    }
+                    let args = self.stack[start..].to_vec();
+                    self.stack.truncate(start);
+                    self.run(f, &args, depth + 1)?
                 }
                 Each(op, f, offset) => {
                     let initial = if op == 11 {
@@ -293,10 +224,6 @@ impl Machine<'_, '_> {
                         Value::Null
                     };
                     let source = self.pop(base);
-                    if depth % DEPTH_UNIT >= CALL_DEPTH {
-                        self.stack.push(Value::Null);
-                        continue;
-                    }
                     let mut scope = locals.to_vec();
                     scope.resize(offset as usize, Value::Null);
                     self.each(op, f, source, initial, scope, depth + 1)?
@@ -319,10 +246,6 @@ impl Machine<'_, '_> {
         }
         let v = self.pop(base);
         self.stack.truncate(base);
-        if returns > 0 {
-            self.budget
-                .instruction(returns * (1 + self.value_cost(v, true)?))?;
-        }
         Ok(v)
     }
 

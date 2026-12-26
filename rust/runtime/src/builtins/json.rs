@@ -51,11 +51,17 @@ impl Writer {
                 return false;
             }
             if escaped.is_empty() {
+                if cfg!(target_vendor = "apple") {
+                    self.system = true
+                }
                 if self.output.len() + 6 > LIMIT {
                     return false;
                 }
                 let _ = write!(self.output, "\\u{:04x}", ch as u32);
             } else {
+                if ch == '\u{c}' && cfg!(target_vendor = "apple") {
+                    self.system = true
+                }
                 if !self.push(escaped) {
                     return false;
                 }

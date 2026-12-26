@@ -103,9 +103,6 @@ fn side_label(label: &str) -> Option<&'static str> {
 fn effect_key(name: &str) -> Option<PropKey> {
     Some(match name {
         "gradient" => PropKey::Gradient,
-        "pointerTransform" => PropKey::PointerTransform,
-        "alongPath" => PropKey::AlongPath,
-        "alphaMorphology" => PropKey::AlphaMorphology,
         "shadow" => PropKey::ShadowStyle,
         "rotation3D" => PropKey::Rotation3D,
         "mask" => PropKey::Mask,
@@ -325,130 +322,11 @@ impl Codegen<'_> {
 
     pub(super) fn modifier(&mut self, m: &Modifier, props: &mut Vec<Prop>, scope: &Scope) -> Result<()> {
         self.spend(1, Some(m.loc))?;
-        self.branches.note_modifier(m, scope);
         if self.app_modifier(m, props, scope)? {
             return Ok(());
         }
         refuse(Kind::Modifier, &m.name, Some(m.loc))?;
         match m.name.as_str() {
-            "shader" | "layerEffect" | "colorEffect" | "distortionEffect" => {
-                props.push(self.shader_prop(&m.args, false, scope, m.loc)?);
-                return Ok(());
-            }
-            "audio" => {
-                const LABELS: &[&str] = &[
-                    "crossfade",
-                    "effectsVolume",
-                    "listener",
-                    "loopMusic",
-                    "music",
-                    "musicVolume",
-                    "paused",
-                    "range",
-                    "rolloff",
-                    "spatial",
-                    "voices",
-                    "volume",
-                ];
-                let mut fields = Vec::new();
-                for arg in &m.args {
-                    let loc = arg.loc.or(Some(m.loc));
-                    let (Some(label), ArgValue::Expr(value)) =
-                        (arg.label.as_deref().filter(|l| LABELS.contains(l)), &arg.value)
-                    else {
-                        return Err(error(format!("audio takes {}:", LABELS.join(":, ")), loc));
-                    };
-                    if fields.iter().any(|(k, _)| k == label) {
-                        return Err(error(format!("audio repeats {label}"), loc));
-                    }
-                    let value = if let ("spatial", Ast::EnumCase(mode)) = (label, value) {
-                        if !matches!(mode.as_str(), "hrtf" | "panning") {
-                            return Err(error("audio spatial: is one of .hrtf, .panning", loc));
-                        }
-                        Ast::Literal(Value::string(mode))
-                    } else {
-                        value.clone()
-                    };
-                    fields.push((label.to_owned(), value));
-                }
-                props.push(Prop::new(PropKey::Audio, self.prop_value(&Ast::Record(fields), scope)?));
-                return Ok(());
-            }
-            "rowPin" => {
-                let mut fields = Vec::new();
-                for a in &m.args {
-                    let loc = a.loc.or(Some(m.loc));
-                    let (
-                        Some(label @ ("id" | "from" | "to" | "until" | "line" | "edge" | "top" | "bottom" | "level")),
-                        ArgValue::Expr(value),
-                    ) = (a.label.as_deref(), &a.value)
-                    else {
-                        return Err(error(
-                            "rowPin takes id:, from:, to: or until:, line:, edge:, top:, bottom: and level:",
-                            loc,
-                        ));
-                    };
-                    if label == "edge" && matches!(value, Ast::EnumCase(c) if c != "top" && c != "bottom") {
-                        return Err(error("rowPin edge is .top or .bottom", loc));
-                    }
-                    fields.push((label.to_owned(), value.clone()));
-                }
-                let has = |name: &str| fields.iter().any(|(label, _)| label == name);
-                if has("to") && has("until") {
-                    return Err(error("rowPin ends at to: or before until:, not both", Some(m.loc)));
-                }
-                if !has("from") {
-                    return Err(error("rowPin needs the key of its first row: rowPin(from: row.k)", Some(m.loc)));
-                }
-                props.push(Prop::new(PropKey::RowPin, self.prop_value(&Ast::Record(fields), scope)?));
-                return Ok(());
-            }
-            "scrollPath" => {
-                let mut fields = Vec::new();
-                for a in &m.args {
-                    let (Some(label @ ("offset" | "at" | "x" | "y" | "scale" | "opacity")), ArgValue::Expr(value)) =
-                        (a.label.as_deref(), &a.value)
-                    else {
-                        return Err(error(
-                            "scrollPath takes offset:, at:, x:, y:, scale: and opacity:",
-                            a.loc.or(Some(m.loc)),
-                        ));
-                    };
-                    fields.push((label.to_owned(), value.clone()));
-                }
-                if !["offset", "at"].iter().all(|required| fields.iter().any(|(label, _)| label == required)) {
-                    return Err(error(
-                        "scrollPath needs offset:, the scroll offset the view is drawn for, and at:, the offsets of its stops",
-                        Some(m.loc),
-                    ));
-                }
-                props.push(Prop::new(PropKey::ScrollPath, self.prop_value(&Ast::Record(fields), scope)?));
-                return Ok(());
-            }
-            "symbol" => {
-                let mut fields = Vec::new();
-                for a in &m.args {
-                    let at = a.loc.or(Some(m.loc));
-                    let (Some(label @ ("size" | "weight" | "fallback")), ArgValue::Expr(e)) =
-                        (a.label.as_deref(), &a.value)
-                    else {
-                        return Err(error("symbol takes fallback:, size:, weight:", at));
-                    };
-                    if fields.iter().any(|(name, _)| name == label) {
-                        return Err(error(format!("symbol repeats {label}"), at));
-                    }
-                    let value = match (label, e) {
-                        ("weight", Ast::EnumCase(weight)) => Ast::Literal(Value::string(weight)),
-                        _ => e.clone(),
-                    };
-                    fields.push((label.to_owned(), value));
-                }
-                if fields.is_empty() {
-                    return Err(error(".symbol takes size:, weight: or fallback:", Some(m.loc)));
-                }
-                props.push(Prop::new(PropKey::Symbol, self.prop_value(&Ast::Record(fields), scope)?));
-                return Ok(());
-            }
             "accessibilityAdjustable" => {
                 let (mut increment, mut decrement) = (None, None);
                 for a in &m.args {
@@ -940,7 +818,7 @@ impl Codegen<'_> {
                 props.push(Prop::new(k, value));
             }
         }
-        if m.args.is_empty() || matches!(m.name.as_str(), "fillWidth" | "fillHeight") {
+        if m.args.is_empty() {
             let constant = |v: Value| PropValue::Constant(v);
             match m.name.as_str() {
                 "border" => {

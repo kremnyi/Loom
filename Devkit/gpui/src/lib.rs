@@ -15,6 +15,3 @@ mod effects;
 mod paths;
 #[cfg(target_os = "macos")]
 mod v2;
-
-#[cfg(feature = "runtime-render")]
-pub use desktop::runtime_render;

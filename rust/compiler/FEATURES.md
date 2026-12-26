@@ -59,11 +59,10 @@ A row that says "Not in Swift Loom" is loom-rs's own.
 | `RadialProgress`, `InfiniteProgress`, `VoiceBlob`, `Waveform`, `StoryRing`, `FireTimer` | Not yet | The app draws them, like the controls. |
 | `GlassWave` | Not yet | A capsule bar whose bottom edge waves with the audio. |
 | `Chart`, `PieChart`, `ChartPreview`, `ChartLegend` | Not yet | |
-| `GlyphGrass`, `Particles3D`, `Emitter3D` | Supported | |
-| `Panel3D` | Supported | Views on a surface in a 3D scene. |
+| `Panel3D` | Not yet | Views on a surface in a 3D scene. |
 | `MetalView` | Not yet | Metal drawing. Drawing that the engine can't describe can be a `Media` until then. |
-| `Physics` | Supported | Physics. |
-| `Voxels`, `Terrain`, `NavGrid`, `Tilemap`, `Sprite` | Not yet | Games. |
+| `Physics` | Not yet | Physics. |
+| `Voxels`, `Terrain`, `GlyphGrass`, `Particles3D`, `NavGrid`, `Tilemap`, `Sprite` | Not yet | Games. |
 | `CheckBox`, `RadioButton` | Supported | Not in Swift Loom. The app draws them in its own look, and its pages read as check boxes and radio buttons to a screen reader. `CheckBox(mixed: true)` is neither on nor off, drawn with a dash. |
 | `ComboBox` | Supported | Not in Swift Loom. The app draws the box, and shows its titles when the user opens it. |
 
@@ -130,7 +129,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | --- | --- | --- |
 | `animation`, `transition`, `keyframes`, `matchedGeometry`, `colorAnimation` | Supported | |
 | `contentTransition` | Partly | It plays on a `Text`: `push`, `pushDown` and `pushUp` slide, and the rest fade, `textMorph` included. On a container it doesn't play yet. |
-| `speed`, `timeOffset`, `beginTime`, `scrub` | Supported | |
+| `speed`, `timeOffset`, `beginTime`, `scrub` | Not yet | |
 | `keyframes(offset: …)`, `keyframes(settle: …)`, `keyframes(phase: …)` | Partly | They compile, and have no effect yet. In Swift Loom they start partway in, ease back when stopped, and play in step with every other item. |
 | `contentTransition("stream", …)`, `contentTransition("pushNumeric", …)` | Partly | They compile, and have no effect yet. In Swift Loom they reveal a changed text bit by bit, and slide a number up or down as it grows or shrinks. |
 | `flightSource`, `flightTarget`, `onFlight` | Not yet | A view that flies from one page to another. |
@@ -178,9 +177,9 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `pager`, `scrollBinding` | Supported | Made from `Pager` and `ScrollView(offset:)`. |
 | `ScrollView.wheel` | Not yet | `ScrollView(.horizontal, wheel: "horizontal")`: a mouse wheel scrolls the strip sideways. |
 | `rowHeight` | Not yet | One height for every row of a loop. |
-| `onMove`, `moveDisabled` | Supported | Reorderable rows use a key or infer identity from the item. |
-| `hold` | Supported | `.onMove(hold: true)`, which lifts a row after a hold. |
-| `bendsBottom` | Supported | |
+| `onMove`, `moveDisabled` | Partly | A row is dragged with the mouse, and moves with a scenario's `move` and `list.move(from:, to:)`, in a long list too. Held near either end of a list that scrolls, it glides the list, up to 1,500 points a second. `lifted` is true in the row being dragged. A finger, a pen and the keys can't move a row yet. The mouse can only where the rows go down: in an `HStack`, a grid, a `Wrap` or a horizontal list, `onMove` compiles and `list.move` works, but the mouse doesn't lift a row yet. A reorderable loop needs a key that follows its item. |
+| `hold` | Not yet | `.onMove(hold: true)`, which lifts a row after a hold. |
+| `bendsBottom` | Not yet | |
 
 ### Controls
 
@@ -215,9 +214,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | --- | --- | --- |
 | `size`, `material`, `visible`, `castShadow`, `receiveShadow` | Partly | Like `Scene3D`: they compile, and nothing is drawn in a scene yet. |
 | `spin`, `move`, `play`, `stop`, `time` | Partly | Like `Scene3D`: they compile, and nothing is drawn in a scene yet. |
-| `meshes` | Supported | |
-| `attach`, `mix`, `materialColors` | Not yet | |
-| `hoverable`, `tag`, `events`, `part` | Supported | |
+| `attach`, `mix`, `hoverable`, `tag`, `events`, `meshes`, `materialColors`, `part` | Not yet | |
 | `footIK`, `lookAt`, `springBones`, `locomotion` | Not yet | Characters, for games. |
 | `ascii`, `sway` | Not yet | Glyph looks, for games. |
 | `origin` | Not yet | With `NavGrid`. |
@@ -228,8 +225,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 
 | Modifiers | Status | Notes |
 | --- | --- | --- |
-| `body3d`, `joint3d` | Supported | |
-| `body`, `joint`, `letters`, `game` | Not yet | Physics and games. |
+| `body`, `body3d`, `joint`, `joint3d`, `letters`, `game` | Not yet | Physics and games. |
 | `audio`, `sound` | Not yet | Audio. |
 
 ## Functions
@@ -266,7 +262,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `ui` | `pass`, `focus`, `returnFocus` | Supported | Not in Swift Loom. The app can add its own functions to `ui`, but not replace these. |
 | `events` | `send` | Not yet | Messages between pages. |
 | `journal` | `print` | Not yet | |
-| `effects` | | Supported | One-shot effects drawn above the page. |
+| `effects` | | Not yet | One-shot effects drawn above the page. |
 | `theme` | | Not yet | The theme and the backing scale, as values. |
 | `g3d` | | Not yet | Queries, physics, vehicles, walking and terrain in a 3D scene. |
 | `p2d` | | Not yet | Physics. |

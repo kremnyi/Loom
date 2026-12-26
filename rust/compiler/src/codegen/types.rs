@@ -24,7 +24,7 @@ fn list(t: LoomType) -> LoomType {
 impl Codegen<'_> {
     pub(super) fn checks_types(&self) -> bool {
         self.notes.is_some()
-            || (!self.prelude_types_only && !self.file.types.is_empty())
+            || !self.file.types.is_empty()
             || !self.file.state_types.is_empty()
             || !self.file.function_types.is_empty()
     }

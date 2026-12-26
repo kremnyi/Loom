@@ -36,7 +36,6 @@ impl DecodeProfile {
 
 #[derive(Debug, Default)]
 pub struct Constants<'a> {
-    pub(crate) vectors: Vec<loom_vectors::vector::Picture<'a>>,
     strings: Vec<&'a str>,
     values: Vec<Value>,
     keys: Vec<StringId>,

@@ -252,11 +252,7 @@ fn indentation_preserves_repeated_multiline_strings_and_source_positions() {
   """)
 
  Text("""
- second verbatim
-""")
-  // bracket in a comment [
- Text("Value \(3 + 2)")
-}"##;
+ second verbatim"##;
     let expected = r##"VStack {
     Text("""
   Café 👩🏽‍💻 (unchanged)
@@ -264,64 +260,11 @@ fn indentation_preserves_repeated_multiline_strings_and_source_positions() {
   """)
 
     Text("""
- second verbatim
-""")
-    // bracket in a comment [
-    Text("Value \(3 + 2)")
-}"##;
+ second verbatim"##;
     for ending in ["\n", "\r\n"] {
         let source = source.replace('\n', ending);
         let expected = expected.replace('\n', ending);
         assert_eq!(format(&source, "    ", 1).0, expected);
-        assert_eq!(format(&expected, "    ", 1).0, expected);
-    }
-}
-
-#[test]
-fn recovery_preserves_multiline_strings_after_invalid_characters() {
-    let lines = [
-        r#"VStack {"#,
-        r#"Text("Café") #"#,
-        r#"Text(""""#,
-        "      <svg>",
-        "",
-        "",
-        "    {  ",
-        r#"""")"#,
-        r#"Text("first"#,
-        r#"      second")"#,
-        "Spacer()",
-        "}",
-    ];
-    let expected = [
-        "VStack {",
-        r#"    Text("Café") #"#,
-        r#"    Text(""""#,
-        "      <svg>",
-        "",
-        "",
-        "    {  ",
-        r#"""")"#,
-        r#"    Text("first"#,
-        r#"      second")"#,
-        "    Spacer()",
-        "}",
-    ];
-    for ending in ["\n", "\r\n"] {
-        let text = expected.join(ending);
-        assert_eq!(format(&lines.join(ending), "    ", 1).0, text);
-        assert_eq!(format(&text, "    ", 1).0, text);
-    }
-}
-
-#[test]
-fn truncated_last_raw_string_recovers_by_line() {
-    let source =
-        "VStack {\n Text(\"\"\"\n  Café 👩🏽‍💻 (unchanged)\n    café [indent]\n  \"\"\")\n\n Text(\"\"\"\n second verbatim";
-    let expected = "VStack {\n    Text(\"\"\"\n  Café 👩🏽‍💻 (unchanged)\n    café [indent]\n  \"\"\")\n\n    Text(\"\"\"\n        second verbatim";
-    for ending in ["\n", "\r\n"] {
-        let expected = expected.replace('\n', ending);
-        assert_eq!(format(&source.replace('\n', ending), "    ", 1).0, expected);
         assert_eq!(format(&expected, "    ", 1).0, expected);
     }
 }

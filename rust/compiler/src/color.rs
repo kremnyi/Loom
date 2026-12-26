@@ -7,26 +7,13 @@ pub enum ColorRef {
     Themed(Box<ColorRef>, Box<ColorRef>),
     Alpha(Box<ColorRef>, f64),
     Fixed(Box<ColorRef>, f64),
-    Shade(Box<ColorRef>, f64),
-    Blend(Box<ColorRef>, Box<ColorRef>, f64, BlendMode),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum BlendMode {
-    Premultiplied,
-    Rgb,
-    Hsb,
 }
 
 impl ColorRef {
     pub const MAX_LENGTH: usize = 64;
 
     pub fn parse(s: &str) -> Option<ColorRef> {
-        if s.is_empty()
-            || s == "clear"
-            || s == "none"
-            || (s.len() > Self::MAX_LENGTH && (s.len() > 160 || !(s.starts_with("mix") || s.contains("|mix"))))
-        {
+        if s.is_empty() || s == "clear" || s == "none" || s.len() > Self::MAX_LENGTH {
             return None;
         }
         if let Some((light, dark)) = s.split_once('|') {
@@ -39,66 +26,18 @@ impl ColorRef {
     }
 
     fn side(side: &str) -> Option<ColorRef> {
-        if let Some((args, mode)) = side
-            .strip_prefix("mix(")
-            .map(|a| (a, BlendMode::Rgb))
-            .or_else(|| side.strip_prefix("mixhsb(").map(|a| (a, BlendMode::Hsb)))
-        {
-            let (a, rest) = Self::next_color(args)?;
-            let (b, rest) = Self::next_color(rest)?;
-            let (amount, tail) = rest.split_once(')')?;
-            let t: f64 = amount.parse().ok()?;
-            if !t.is_finite() {
+        if let Some((base, opacity)) = side.split_once('@') {
+            let base = Self::base(base)?;
+            if let Some(alpha) = opacity.strip_prefix('=') {
+                return Self::with_alpha(base, alpha.parse().ok()?);
+            }
+            let o: f64 = opacity.parse().ok()?;
+            if !o.is_finite() {
                 return None;
             }
-            let mixed = Self::Blend(Box::new(a), Box::new(b), t.clamp(0., 1.), mode);
-            return if tail.is_empty() { Some(mixed) } else { Self::fade(mixed, tail.strip_prefix('@')?) };
+            return Some(Self::with_opacity(base, o));
         }
-        if let Some((a, rest)) = side.split_once('+') {
-            let (b, amount) = rest.rsplit_once('~')?;
-            if rest.contains('+') {
-                return None;
-            }
-            return Self::operand(a)?.blend(Self::operand(b)?, amount.parse().ok()?, BlendMode::Premultiplied);
-        }
-        Self::operand(side)
-    }
-
-    fn next_color(s: &str) -> Option<(Self, &str)> {
-        let mut depth = 0usize;
-        for (i, b) in s.bytes().enumerate() {
-            match b {
-                b'(' => depth += 1,
-                b')' => depth = depth.checked_sub(1)?,
-                b',' if depth == 0 => return Some((Self::side(&s[..i])?, &s[i + 1..])),
-                _ => {}
-            }
-        }
-        None
-    }
-
-    fn operand(side: &str) -> Option<Self> {
-        let (base, opacity) = side.split_once('@').map_or((side, None), |(b, o)| (b, Some(o)));
-        let color = if let Some((name, factor)) = base.split_once('*') {
-            Self::base(name)?.shaded(factor.parse().ok()?)?
-        } else {
-            Self::base(base)?
-        };
-        match opacity {
-            Some(o) => Self::fade(color, o),
-            None => Some(color),
-        }
-    }
-
-    fn fade(base: Self, opacity: &str) -> Option<Self> {
-        if let Some(alpha) = opacity.strip_prefix('=') {
-            return Self::with_alpha(base, alpha.parse().ok()?);
-        }
-        let o: f64 = opacity.parse().ok()?;
-        if !o.is_finite() {
-            return None;
-        }
-        Some(Self::with_opacity(base, o))
+        Self::base(side)
     }
 
     fn base(base: &str) -> Option<ColorRef> {
@@ -121,88 +60,6 @@ impl ColorRef {
         Some(ColorRef::Rgba(n))
     }
 
-    fn channels(v: u32) -> [f64; 4] {
-        v.to_be_bytes().map(|b| f64::from(b) / 255.)
-    }
-
-    fn packed(v: [f64; 4]) -> Self {
-        Self::Rgba(u32::from_be_bytes(v.map(|c| (c.clamp(0., 1.) * 255.).round() as u8)))
-    }
-
-    pub fn shaded(self, factor: f64) -> Option<Self> {
-        if !factor.is_finite() {
-            return None;
-        }
-        let k = factor.clamp(0., 4.);
-        if k == 1. {
-            return Some(self);
-        }
-        Some(match self {
-            Self::Rgba(v) => {
-                let mut c = Self::channels(v);
-                let peak = c[0].max(c[1]).max(c[2]);
-                if peak > 0. {
-                    let scale = (peak * k).min(1.) / peak;
-                    for x in &mut c[..3] {
-                        *x *= scale;
-                    }
-                }
-                Self::packed(c)
-            }
-            Self::Token(_) => Self::Shade(Box::new(self), k),
-            Self::Shade(base, old) => base.shaded(old * k)?,
-            Self::Fixed(base, o) => Self::with_alpha(base.shaded(k)?, o)?,
-            Self::Alpha(base, o) => Self::with_opacity(base.shaded(k)?, o),
-            Self::Themed(l, d) => Self::Themed(Box::new(l.shaded(k)?), Box::new(d.shaded(k)?)),
-            Self::Blend(a, b, t, mode) => a.shaded(k)?.blend(b.shaded(k)?, t, mode)?,
-        })
-    }
-
-    fn is_mix(&self) -> bool {
-        match self {
-            Self::Blend(..) => true,
-            Self::Fixed(base, _) | Self::Alpha(base, _) | Self::Shade(base, _) => base.is_mix(),
-            Self::Themed(l, d) => l.is_mix() || d.is_mix(),
-            _ => false,
-        }
-    }
-
-    pub fn blend(self, other: Self, amount: f64, mode: BlendMode) -> Option<Self> {
-        if !amount.is_finite() {
-            return None;
-        }
-        let t = amount.clamp(0., 1.);
-        if t == 0. {
-            return Some(self);
-        }
-        if t == 1. {
-            return Some(other);
-        }
-        let themed = |a: Self, b: Self, c: Self, d: Self| {
-            Some(Self::Themed(Box::new(a.blend(c, t, mode)?), Box::new(b.blend(d, t, mode)?)))
-        };
-        match (self, other) {
-            (Self::Themed(a, b), Self::Themed(c, d)) => themed(*a, *b, *c, *d),
-            (Self::Themed(a, b), y) => themed(*a, *b, y.clone(), y),
-            (x, Self::Themed(c, d)) => themed(x.clone(), x, *c, *d),
-            (Self::Rgba(x), Self::Rgba(y)) if mode == BlendMode::Premultiplied => {
-                let (a, b) = (Self::channels(x), Self::channels(y));
-                let alpha = a[3] + (b[3] - a[3]) * t;
-                if alpha <= 0. {
-                    return Some(Self::Rgba(0));
-                }
-                let mut c = [0., 0., 0., alpha];
-                for i in 0..3 {
-                    let from = a[i] * a[3];
-                    c[i] = (from + (b[i] * b[3] - from) * t) / alpha;
-                }
-                Some(Self::packed(c))
-            }
-            (a, b) if mode == BlendMode::Premultiplied && (a.is_mix() || b.is_mix()) => None,
-            (a, b) => Some(Self::Blend(Box::new(a), Box::new(b), t, mode)),
-        }
-    }
-
     pub fn with_alpha(color: ColorRef, alpha: f64) -> Option<ColorRef> {
         if !alpha.is_finite() {
             return None;
@@ -215,7 +72,6 @@ impl ColorRef {
                 ColorRef::Themed(Box::new(Self::with_alpha(*light, alpha)?), Box::new(Self::with_alpha(*dark, alpha)?))
             }
             ColorRef::Alpha(base, _) | ColorRef::Fixed(base, _) => Self::with_alpha(*base, alpha)?,
-            Self::Blend(_, _, _, BlendMode::Premultiplied) => return None,
             _ => ColorRef::Fixed(Box::new(color), alpha),
         })
     }
@@ -238,28 +94,13 @@ impl ColorRef {
             ColorRef::Themed(l, d) => {
                 ColorRef::Themed(Box::new(Self::with_opacity(*l, o)), Box::new(Self::with_opacity(*d, o)))
             }
-            Self::Blend(a, b, t, BlendMode::Premultiplied) => Self::Blend(
-                Box::new(Self::with_opacity(*a, o)),
-                Box::new(Self::with_opacity(*b, o)),
-                t,
-                BlendMode::Premultiplied,
-            ),
-            _ if o == 1.0 => c,
-            _ => ColorRef::Alpha(Box::new(c), o),
+            ColorRef::Token(_) if o == 1.0 => c,
+            ColorRef::Token(_) => ColorRef::Alpha(Box::new(c), o),
         }
     }
 
     pub fn string(&self) -> String {
         match self {
-            Self::Shade(base, k) => format!("{}*{}", base.string(), Self::format(*k)),
-            Self::Blend(a, b, t, mode) => {
-                let (a, b, t) = (a.string(), b.string(), Self::format(*t));
-                match mode {
-                    BlendMode::Premultiplied => format!("{a}+{b}~{t}"),
-                    BlendMode::Rgb => format!("mix({a},{b},{t})"),
-                    BlendMode::Hsb => format!("mixhsb({a},{b},{t})"),
-                }
-            }
             ColorRef::Token(t) => t.clone(),
             ColorRef::Rgba(v) => format!("#{v:08x}"),
             ColorRef::Themed(l, d) => format!("{}|{}", l.string(), d.string()),
@@ -276,12 +117,12 @@ impl ColorRef {
         match self {
             ColorRef::Token(name) => vec![name],
             ColorRef::Rgba(_) => vec![],
-            Self::Blend(l, d, _, _) | ColorRef::Themed(l, d) => {
+            ColorRef::Themed(l, d) => {
                 let mut out = l.tokens();
                 out.extend(d.tokens());
                 out
             }
-            Self::Shade(base, _) | ColorRef::Alpha(base, _) | ColorRef::Fixed(base, _) => base.tokens(),
+            ColorRef::Alpha(base, _) | ColorRef::Fixed(base, _) => base.tokens(),
         }
     }
 

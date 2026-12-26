@@ -21,19 +21,18 @@ fn parts(body: &str) -> Vec<&str> {
     }
     parts
 }
-fn unhex(tail: &str) -> Text {
-    let bytes = (0..tail.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&tail[i..i + 2], 16).unwrap())
-        .collect();
-    Text::from_utf8(bytes).unwrap()
-}
 fn decode(input: &str, arena: &mut Arena) -> Value {
     let (tag, tail) = input.split_at(1);
     match tag {
         "i" => Int(tail.parse().unwrap()),
         "d" => Double(f64::from_bits(u64::from_str_radix(tail, 16).unwrap())),
-        "s" => arena.string(unhex(tail)).unwrap(),
+        "s" => {
+            let bytes = (0..tail.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&tail[i..i + 2], 16).unwrap())
+                .collect();
+            arena.string(Text::from_utf8(bytes).unwrap()).unwrap()
+        }
         "[" => {
             let text = tail.strip_suffix(']').unwrap();
             let values: Vec<_> = parts(text)
@@ -113,258 +112,31 @@ fn clusters(s: &str) -> Vec<super::graphemes::Cluster> {
         })
         .collect()
 }
-struct Replay(Option<batch::Reply>);
-impl batch::Host for Replay {
-    fn provides_localization(&self) -> bool {
-        false
-    }
-    fn observes_seeds(&self) -> bool {
-        false
-    }
-    fn resolve(
-        &mut self,
-        _: &Constants<'_>,
-        _: &mut Arena,
-        requests: &[batch::Request<'_>],
-        answers: &mut Vec<batch::Reply>,
-    ) -> Result<()> {
-        assert_eq!(requests.len(), 1);
-        answers.push(self.0.take().ok_or(Error::InvalidReference)?);
-        Ok(())
-    }
-}
-fn replay(
-    c: &Constants<'_>,
-    arena: &mut Arena,
-    opcode: u8,
-    args: &[Value],
-    reply: batch::Reply,
-) -> Result<Value> {
-    let mut output = Vec::new();
-    batch::evaluate(
-        c,
-        arena,
-        &[batch::Request {
-            opcode,
-            arguments: args,
-        }],
-        &mut Replay(Some(reply)),
-        &mut output,
-    )?;
-    Ok(output[0])
-}
-fn compare(corpus: &str, overrides: &str) {
-    let mut variants = overrides
-        .lines()
-        .map(|row| {
-            let (index, line) = row.split_once('\t').unwrap();
-            (index.parse::<usize>().unwrap(), line)
-        })
-        .peekable();
+fn compare(corpus: &str) {
     assert!(!corpus.is_empty());
     let constants = Constants::default();
     let mut mismatch = 0;
     for (i, line) in corpus.lines().enumerate() {
         let mut arena = Arena::default();
-        let (input, mut expected) = line.rsplit_once('\t').unwrap();
-        if let Some((_, native)) = variants.next_if(|(n, _)| *n == i + 1) {
-            let (source, result) = native.rsplit_once('\t').unwrap();
-            assert_eq!(input, source);
-            expected = result;
-        }
+        let (input, expected) = line.rsplit_once('\t').unwrap();
         let mut fields = input.split('\t');
         let op = fields.next().unwrap().parse().unwrap();
-        let oversized = if matches!(op, 2 | 3 | 24) {
-            fields
-                .clone()
-                .next()
-                .and_then(|arg| arg.strip_prefix('s'))
-                .filter(|s| s.len() > 2 * STRING_BYTES)
-        } else {
-            None
-        };
-        let args: Vec<_> = if oversized.is_some() {
-            Vec::new()
-        } else {
-            fields.map(|arg| decode(arg, &mut arena)).collect()
-        };
+        let args: Vec<_> = fields.map(|arg| decode(arg, &mut arena)).collect();
         let mut facts = expected.split('|');
         let expected = facts.next().unwrap();
-        let result = if let Some(large) = oversized {
-            text::transform(op, &unhex(large)).and_then(|out| arena.string(out.into_owned()))
-        } else if op == 207 {
-            let name = Values {
-                constants: &constants,
-                arena: &arena,
-            }
-            .text(args[0])
-            .unwrap();
-            standard::call(&constants, &mut arena, &name, &args[1..])
-        } else if op == 206 {
-            struct Recorded(Vec<Value>);
-            impl spans::markdown::Provider for Recorded {
-                fn parse(
-                    &mut self,
-                    c: &Constants<'_>,
-                    a: &mut Arena,
-                    inputs: &[Value],
-                    _: &str,
-                    _: &str,
-                ) -> Result<Vec<Value>> {
-                    if inputs.len() != self.0.len() {
-                        return Err(Error::InvalidReference);
-                    }
-                    self.0
-                        .iter()
-                        .map(|&v| spans::rich::parse(c, a, v))
-                        .collect()
-                }
-            }
-            let List(r) = decode(facts.next().unwrap(), &mut arena) else {
-                panic!()
-            };
-            let v = Values {
-                constants: &constants,
-                arena: &arena,
-            };
-            let mut provider = Recorded(v.list(r).unwrap().to_vec());
-            let mode = v.text(args[1]).unwrap();
-            let weight = v.text(args[3]).unwrap();
-            let ink = color::canonical(&constants, &mut arena, args[2], true).unwrap();
-            match spans::markdown::compose(
-                &constants,
-                &mut arena,
-                args[0],
-                &mode,
-                ink,
-                &weight,
-                &mut provider,
-            ) {
-                Ok(Spans(id)) => spans::rich::as_list(&constants, &mut arena, id),
+        let result = if let Some(source) = facts.next() {
+            let part = facts.next().unwrap();
+            match call(&constants, &mut arena, op, &args) {
+                Err(Error::Unsupported(_)) => super::graphemes::resolve(
+                    &constants,
+                    &mut arena,
+                    op,
+                    &args,
+                    &clusters(source),
+                    &clusters(part),
+                ),
                 answer => answer,
             }
-        } else if facts.clone().next() == Some("F") {
-            facts.next();
-            let primitive: Vec<_> = facts.map(|f| decode(f, &mut arena)).collect();
-            replay(
-                &constants,
-                &mut arena,
-                op,
-                &args,
-                batch::Reply::Format(primitive),
-            )
-        } else if facts.clone().next() == Some("C") {
-            facts.next();
-            let values: Vec<_> = facts.map(|item| decode(item, &mut arena)).collect();
-            let v = Values {
-                constants: &constants,
-                arena: &arena,
-            };
-            let forms = canonical::Forms::new(
-                values
-                    .chunks_exact(2)
-                    .map(|p| (v.text(p[0]).unwrap(), v.text(p[1]).unwrap())),
-            )
-            .unwrap();
-            replay(
-                &constants,
-                &mut arena,
-                op,
-                &args,
-                batch::Reply::Canonical(forms),
-            )
-        } else if matches!(op, 204 | 205) {
-            let List(r) = args[0] else { panic!() };
-            let v = Values {
-                constants: &constants,
-                arena: &arena,
-            };
-            let keys: Vec<_> = v
-                .list(r)
-                .unwrap()
-                .iter()
-                .map(|&item| v.lookup(item, "k").unwrap())
-                .collect();
-            collection::finish_each(
-                &constants,
-                &mut arena,
-                if op == 204 { 3 } else { 12 },
-                args[0],
-                &keys,
-            )
-        } else if matches!(op, 202 | 203) {
-            let Spans(id) = spans::rich::parse(&constants, &mut arena, args[0]).unwrap() else {
-                panic!()
-            };
-            if op == 202 {
-                let ends: Vec<u32> = facts
-                    .next()
-                    .unwrap()
-                    .split(',')
-                    .filter(|s| !s.is_empty())
-                    .map(|i| i.parse().unwrap())
-                    .collect();
-                let (Int(start), Int(length)) = (args[1], args[2]) else {
-                    panic!()
-                };
-                match spans::ranges::slice(&constants, &mut arena, id, start, length, Some(&ends)) {
-                    Ok(Spans(id)) => spans::rich::as_list(&constants, &mut arena, id),
-                    result => result,
-                }
-            } else {
-                use spans::ranges::Attribute::*;
-                let mut groups = Vec::new();
-                for attr in [Link, Emoji, Image, Quote, Spoiler] {
-                    let v = Values {
-                        constants: &constants,
-                        arena: &arena,
-                    };
-                    let mut group = Vec::new();
-                    for r in spans::ranges::regions(v, id, attr).unwrap() {
-                        let val = if attr == Quote {
-                            Values {
-                                constants: &constants,
-                                arena: &arena,
-                            }
-                            .lookup(r.value, "id")
-                            .unwrap()
-                        } else {
-                            r.value
-                        };
-                        group.push(
-                            arena
-                                .list(&[
-                                    Int(i64::from(r.units.start)),
-                                    Int(i64::from(r.units.end - r.units.start)),
-                                    val,
-                                ])
-                                .unwrap(),
-                        );
-                    }
-                    groups.push(arena.list(&group).unwrap());
-                }
-                arena.list(&groups)
-            }
-        } else if op == 101 {
-            let properties = facts
-                .next()
-                .map(|s| s.bytes().map(|b| b - b'0').collect::<Vec<_>>());
-            replay(
-                &constants,
-                &mut arena,
-                op,
-                &args,
-                batch::Reply::Emoji(properties.unwrap_or_default()),
-            )
-        } else if let Some(source) = facts.next() {
-            let part = facts.next().unwrap();
-            replay(
-                &constants,
-                &mut arena,
-                op,
-                &args,
-                batch::Reply::Graphemes(clusters(source), clusters(part)),
-            )
         } else if op == 201 {
             super::spans::highlight::paint_only(
                 Values {
@@ -419,20 +191,13 @@ fn compare(corpus: &str, overrides: &str) {
             mismatch += 1;
         }
     }
-    assert!(variants.next().is_none());
     assert_eq!(mismatch, 0);
 }
 #[test]
 fn swift_reference() {
-    let native = if cfg!(target_os = "linux") {
-        include_str!("reference-linux.tsv")
-    } else {
-        ""
-    };
-    compare(include_str!("reference.tsv"), native);
-    compare(include_str!("sorting.tsv"), "");
+    compare(include_str!("reference.tsv"));
     if let Some(path) = std::env::var_os("LOOM_BUILTIN_CORPUS") {
-        compare(&std::fs::read_to_string(path).unwrap(), "")
+        compare(&std::fs::read_to_string(path).unwrap())
     }
 }
 
@@ -479,26 +244,17 @@ fn expression_benchmark() {
         _ => panic!(),
     };
     let mut arena = Arena::default();
-    let mut raw = b"LOOM\x01\0\x03\x80\x20".to_vec();
-    raw.extend_from_slice("abCd".repeat(1024).as_bytes());
-    let needle = if name == "same" { "xyz" } else { "C" };
-    raw.push(needle.len() as u8);
-    raw.extend_from_slice(needle.as_bytes());
-    raw.extend_from_slice(b"\x02xx");
-    let constants = crate::binary::Reader::new(&raw, crate::binary::DecodeProfile::Standard)
-        .unwrap()
-        .constants;
     let mut args = if op == 95 {
         vec![Int(0), Int(47)]
     } else {
         vec![
-            String(StringId(0)),
-            String(StringId(1)),
-            String(StringId(2)),
+            arena.string("abCd".repeat(1024)).unwrap(),
+            arena
+                .string(if name == "same" { "xyz" } else { "C" }.into())
+                .unwrap(),
+            arena.string("xx".into()).unwrap(),
         ]
     };
-    let mut mark = arena.mark();
-    let discard = std::env::var_os("LOOM_BUILTIN_DISCARD").is_some();
     let mut program = Program::default();
     program.expressions.push(TableRange {
         start: 0,
@@ -512,7 +268,7 @@ fn expression_benchmark() {
         program,
         slots: vec![],
         functions: vec![],
-        constants,
+        constants: Constants::default(),
         tree: Default::default(),
         root: NodeId(0),
         title: StringId(0),
@@ -530,10 +286,6 @@ fn expression_benchmark() {
             args[0] = Int(i)
         }
 
-        if discard {
-            arena.rewind(mark);
-            mark = arena.mark();
-        }
         reads.clear();
         let mut budget = Budget::frame();
         let mut machine = Machine {
@@ -561,140 +313,4 @@ fn expression_benchmark() {
         }
     }
     println!("{name} {count} {sum} {}", start.elapsed().as_nanos());
-}
-
-#[test]
-fn value_and_work_limits() {
-    let c = Constants::default();
-    let mut a = Arena::default();
-    let text = a.string("x".repeat(STRING_BYTES)).unwrap();
-    let v = Values {
-        constants: &c,
-        arena: &a,
-    };
-    assert_eq!(cost(v, 0, &[text]), Ok(STRING_BYTES >> 5));
-    assert_eq!(
-        cost(v, 15, &[Int(i64::MIN), Int(i64::MAX)]),
-        Ok(COLLECTION_LIMIT >> 4)
-    );
-    assert_eq!(cost(v, 65, &[text]), Ok(256));
-    let mut value = Null;
-    for _ in 0..32 {
-        value = a.list(&[value]).unwrap();
-    }
-    assert_eq!(
-        collection::admit(
-            Values {
-                constants: &c,
-                arena: &a
-            },
-            value
-        ),
-        Ok(value)
-    );
-    value = a.list(&[value]).unwrap();
-    assert_eq!(
-        collection::admit(
-            Values {
-                constants: &c,
-                arena: &a
-            },
-            value
-        ),
-        Ok(Null)
-    );
-    let values = a.list(&[Int(1); 128]).unwrap();
-    assert_eq!(
-        cost(
-            Values {
-                constants: &c,
-                arena: &a
-            },
-            19,
-            &[values]
-        ),
-        Ok(64)
-    );
-    let values = a.list(&vec![values; 8192]).unwrap();
-    assert_eq!(
-        collection::admit(
-            Values {
-                constants: &c,
-                arena: &a
-            },
-            values
-        ),
-        Ok(Null)
-    );
-    let key = a.string("x".into()).unwrap();
-    let expansion = a.string("xx".into()).unwrap();
-    assert_eq!(call(&c, &mut a, 45, &[text, key, expansion]), Ok(Null));
-    for op in [44, 97] {
-        assert_eq!(call(&c, &mut a, op, &[text, key]), Ok(Null));
-    }
-    let items = a.list(&[text, key]).unwrap();
-    assert_eq!(call(&c, &mut a, 12, &[items]), Ok(Null));
-    for op in [50, 53, 62, 64, 69, 70] {
-        assert_eq!(call(&c, &mut a, op, &[text, key]), Ok(Null));
-    }
-}
-
-#[test]
-fn unchanged_results_keep_their_indices() {
-    let c = Constants::default();
-    let mut a = Arena::default();
-    let original = a.string("unchanged".into()).unwrap();
-    let other = a.string("other".into()).unwrap();
-    let items = a.list(&[Int(0), Int(1)]).unwrap();
-    let bytes = a.used_bytes();
-    for op in [1, 3, 24, 31, 45, 99, 101, 108] {
-        let args = if op == 45 {
-            vec![original, other, original]
-        } else {
-            vec![original]
-        };
-        assert_eq!(call(&c, &mut a, op, &args), Ok(original), "{op}");
-    }
-    for op in [19, 41] {
-        assert_eq!(call(&c, &mut a, op, &[items]), Ok(items));
-    }
-    assert_eq!(a.used_bytes(), bytes);
-}
-
-#[test]
-fn regex_charges_expansion_before_evaluation() {
-    let constants = Constants::default();
-    let mut arena = Arena::default();
-    let text = arena.string("x".repeat(256)).unwrap();
-    let pattern = arena.string("x{32}".into()).unwrap();
-    let values = Values {
-        constants: &constants,
-        arena: &arena,
-    };
-    for op in [50, 69, 70] {
-        let charge = cost(values, op, &[text, pattern]).unwrap();
-        assert_eq!(charge, loom_regex::evaluation_cost(256, "x{32}"));
-        assert!(charge > 257 * 6);
-    }
-    let all = call(&constants, &mut arena, 70, &[text, pattern]).unwrap();
-    let List(range) = all else { panic!() };
-    assert_eq!(
-        Values {
-            constants: &constants,
-            arena: &arena
-        }
-        .list(range)
-        .unwrap()
-        .len(),
-        8
-    );
-    let rejected = arena
-        .string("x".repeat(loom_regex::INPUT_LIMIT + 1))
-        .unwrap();
-    for op in [50, 69, 70] {
-        assert_eq!(
-            call(&constants, &mut arena, op, &[rejected, pattern]),
-            Ok(Null)
-        );
-    }
 }

@@ -11,55 +11,6 @@ use std::{
 fn main() -> ExitCode {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
-        [cmd, args @ ..] if cmd == "mcp" => {
-            let name = match args {
-                [] => None,
-                [flag, name] if flag == "--name" => Some(name.clone()),
-                _ => {
-                    eprintln!("Usage: loom mcp [--name <name>]");
-                    return ExitCode::FAILURE;
-                }
-            };
-            let mut server = loom_tools::mcp::Server::new(name, |_, _, _| {
-                Err(loom_tools::mcp::client::UNAVAILABLE.into())
-            });
-            match server.serve(io::stdin().lock(), io::stdout().lock()) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(e) => {
-                    eprintln!("{e}");
-                    ExitCode::FAILURE
-                }
-            }
-        }
-        [cmd, args @ ..] if cmd == "lsp" => {
-            use loom_tools::{
-                arguments::{Arguments, OPTIONS},
-                lsp::server::Server,
-            };
-            let configured = (|| {
-                let parsed = Arguments::parse("lsp", args, OPTIONS, &["--stdio"])?;
-                parsed.require("lsp", 0..=0)?;
-                parsed.environment()
-            })();
-            let mut server = Server::default();
-            match configured {
-                Err(e) => {
-                    eprintln!("{e}");
-                    return ExitCode::from(2);
-                }
-                Ok(config) => {
-                    server.environment = config.env;
-                    if let Some((Some(path), source)) = config.prelude {
-                        server.bind_prelude(source, &path)
-                    }
-                }
-            }
-            ExitCode::from(
-                loom_tools::lsp::stream::serve(io::stdin(), io::stdout().lock(), server)
-                    .unwrap_or(1),
-            )
-        }
-
         [cmd, args @ ..] if cmd == "check" => check_command::run(args),
         [cmd, args @ ..] if cmd == "docs" => {
             use loom_tools::docs::{lookup, quote, topics};
@@ -86,7 +37,7 @@ fn main() -> ExitCode {
                 }
                 return ExitCode::SUCCESS;
             }
-            if let Some(text) = lookup(&topic, cfg!(target_os = "macos") && !json) {
+            if let Some(text) = lookup(&topic) {
                 if json {
                     println!(
                         "{{\"ok\":true,\"text\":{},\"topic\":{}}}",

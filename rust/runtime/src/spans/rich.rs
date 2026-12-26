@@ -182,7 +182,7 @@ fn style(c: &Constants<'_>, a: &mut Arena, item: Value) -> Result<Value> {
         a.record(c, &keys, &values)
     }
 }
-pub(super) fn attribute_bytes(v: Values<'_>, style: Value) -> Result<u32> {
+fn attribute_bytes(v: Values<'_>, style: Value) -> Result<u32> {
     let mut bytes = 0usize;
     for key in ["link", "emoji", "image", "style", "name", "weight"] {
         if let Value::String(id) = v.lookup(style, key)? {
@@ -282,9 +282,6 @@ pub(crate) fn parse(c: &Constants<'_>, a: &mut Arena, value: Value) -> Result<Va
         if text.is_empty() {
             continue;
         }
-        if let Some(previous) = single.take() {
-            combined.push_str(v.string(previous)?);
-        }
         if combined.len() + text.len() > STRING_BYTES {
             return Err(Error::Limit("combined span text"));
         }
@@ -298,9 +295,7 @@ pub(crate) fn parse(c: &Constants<'_>, a: &mut Arena, value: Value) -> Result<Va
         } else {
             single = None
         }
-        if single.is_none() {
-            combined.push_str(&text);
-        }
+        combined.push_str(&text);
         let style = style(c, a, item)?;
         let v = Values {
             constants: c,

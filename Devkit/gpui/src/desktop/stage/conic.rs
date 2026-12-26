@@ -42,21 +42,6 @@ pub struct LoomConic {
     opacity: f32,
 }
 
-#[cfg(feature = "runtime-render")]
-pub(super) fn placed(p: loom_render::geometry::GradientPlacement) -> bool {
-    let [cx, cy] = p.center;
-    let [rx, ry] = p.radius;
-    let [a, b, c, d, tx, ty] = p.local;
-    let [width, height] = p.size;
-    let [tl, tr, br, bl] = p.corners;
-    let [clip_tl, clip_tr, clip_br, clip_bl] = p.clip;
-    let r = p.area;
-    loom_conic(r.x as f32, r.y as f32, r.width as f32, r.height as f32, LoomConic {
-        cx, cy, rx, ry, a, b, c, d, tx, ty, width, height, tl, tr, br, bl,
-        clip_tl, clip_tr, clip_br, clip_bl, opacity: p.opacity, transformed: p.transformed,
-    })
-}
-
 fn texels_per_radius(stops: &[Stop]) -> f32 {
     let (mut texels, mut last) = (0_f32, None::<(f32, [f32; 4])>);
     for &(at, color) in stops {

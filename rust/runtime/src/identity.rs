@@ -104,54 +104,38 @@ fn address(
     })
 }
 
-pub(crate) struct Identities {
-    old: HashMap<Address, VecDeque<InstanceId>>,
-    next: u64,
-    left: usize,
-}
-
-impl Identities {
-    pub(crate) fn new(next: u64) -> Self {
-        Self {
-            old: HashMap::new(),
-            next,
-            left: STATE_BYTES,
-        }
-    }
-
-    pub(crate) fn resume(next: u64, prior: &[Instance], values: Values<'_>) -> Result<Self> {
-        let mut ids = Self::new(next);
+pub(crate) fn assign(
+    previous: Option<(&[Instance], Values<'_>)>,
+    instances: &mut [Instance],
+    values: Values<'_>,
+    mut next: u64,
+) -> Result<u64> {
+    let mut old: HashMap<Address, VecDeque<InstanceId>> = HashMap::new();
+    if let Some((prior, previous_values)) = previous {
         let mut left = STATE_BYTES;
         for (index, i) in prior.iter().enumerate() {
-            ids.old
-                .entry(address(prior, index, values, &mut left)?)
+            old.entry(address(prior, index, previous_values, &mut left)?)
                 .or_default()
                 .push_back(i.identity);
         }
-        Ok(ids)
     }
-
-    pub(crate) fn next(&self) -> u64 {
-        self.next
+    let mut left = STATE_BYTES;
+    for index in 0..instances.len() {
+        let saved = if old.is_empty() {
+            None
+        } else {
+            old.get_mut(&address(instances, index, values, &mut left)?)
+                .and_then(VecDeque::pop_front)
+        };
+        instances[index].identity = if let Some(id) = saved {
+            id
+        } else {
+            let id = InstanceId(next);
+            next = next
+                .checked_add(1)
+                .ok_or(Error::Limit("instance identities"))?;
+            id
+        };
     }
-
-    pub(crate) fn assign(
-        &mut self,
-        instances: &[Instance],
-        index: usize,
-        values: Values<'_>,
-    ) -> Result<InstanceId> {
-        if !self.old.is_empty() {
-            let address = address(instances, index, values, &mut self.left)?;
-            if let Some(id) = self.old.get_mut(&address).and_then(VecDeque::pop_front) {
-                return Ok(id);
-            }
-        }
-        let id = InstanceId(self.next);
-        self.next = self
-            .next
-            .checked_add(1)
-            .ok_or(Error::Limit("instance identities"))?;
-        Ok(id)
-    }
+    Ok(next)
 }

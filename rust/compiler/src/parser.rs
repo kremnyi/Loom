@@ -427,7 +427,6 @@ impl Parser {
         } else if self.is_ident("shader") && self.peek_ident(1).is_some() {
             let mut l = self.loc();
             self.next();
-            let declaration = self.loc();
             let name = self.ident()?;
             let TokenKind::String(source) = &self.tok().kind else {
                 return Err(self.error(format!("expected \"\"\" Metal source \"\"\" after shader {name}")));
@@ -436,7 +435,7 @@ impl Parser {
             l.line = self.tok().content_line;
             self.next();
             if f.shaders.iter().any(|s| s.name == name) {
-                return Err(Self::error_at(format!("shader {name} is declared twice"), declaration));
+                return Err(self.error(format!("shader {name} is declared twice")));
             }
             f.shaders.push(Shader { name, source, loc: l });
         } else if self.is_ident("component") {
@@ -1306,6 +1305,26 @@ impl Parser {
                     let current = read(&name, &index, &field, l, field_location);
                     return Ok(store(name, index, field, Expr::Call("removeAt".into(), vec![current, e], l), l));
                 }
+                "move" => {
+                    let usage = format!("{target}.move takes from: and to:, as {target}.move(from: from, to: to)");
+                    self.expect("(")?;
+                    let mut ends = Vec::with_capacity(2);
+                    for label in ["from", "to"] {
+                        if !self.is_ident(label) {
+                            return Err(self.error(usage));
+                        }
+                        self.next();
+                        self.expect(":")?;
+                        ends.push(self.expr()?);
+                        if label == "from" {
+                            self.expect(",")?;
+                        }
+                    }
+                    self.expect(")")?;
+                    let current = read(&name, &index, &field, l, field_location);
+                    ends.insert(0, current);
+                    return Ok(store(name, index, field, Expr::Call("#moveAt".into(), ends, l), l));
+                }
                 _ => {
                     return Err(self.error(format!(
                         "unknown mutation .{method}(): {target} takes = value, += value, -= value, *= value, .toggle(), .append(value) or .remove(at: index)"
@@ -1387,12 +1406,7 @@ impl Parser {
             }
             if parser.is_symbol("-") {
                 parser.next();
-                let minimum = parser.tok().integer_magnitude.is_some_and(|n| n.get() == i64::MIN.unsigned_abs());
-                let operand = parser.unary()?;
-                if minimum && matches!(operand, Expr::Literal(Value::Double(_))) {
-                    return Ok(Expr::Literal(Value::Int(i64::MIN)));
-                }
-                return Ok(Expr::Unary(UnaryOp::Neg, Box::new(operand)));
+                return Ok(Expr::Unary(UnaryOp::Neg, Box::new(parser.unary()?)));
             }
             if parser.is_ident("await") {
                 return parser.await_expr();
@@ -1517,10 +1531,6 @@ impl Parser {
         match &self.tok().kind {
             TokenKind::Number(v, is_int) => {
                 let (v, is_int) = (*v, *is_int);
-                if let Some(value) = self.tok().integer_magnitude.and_then(|n| i64::try_from(n.get()).ok()) {
-                    self.next();
-                    return Ok(Expr::Literal(Value::Int(value)));
-                }
                 self.next();
                 Ok(Expr::Literal(if is_int && v < 9e15 { Value::Int(v as i64) } else { Value::Double(v) }))
             }

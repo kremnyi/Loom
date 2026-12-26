@@ -121,7 +121,7 @@ pub(crate) fn parse_double(text: &str) -> Option<f64> {
 
 fn fixed(number: f64, digits: usize) -> std::string::String {
     if number.is_nan() {
-        return if !cfg!(target_vendor = "apple") && number.is_sign_negative() {
+        return if number.is_sign_negative() {
             "-nan"
         } else {
             "nan"

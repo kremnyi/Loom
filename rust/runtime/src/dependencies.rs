@@ -1,7 +1,6 @@
 use crate::model::{PropertyValue, SlotId};
 
 pub(crate) struct Consumer {
-    pub instance: u32,
     pub property: usize,
     pub source: PropertyValue,
     pub reads: Vec<SlotId>,
@@ -14,13 +13,7 @@ pub(crate) struct Dependencies {
 }
 
 impl Dependencies {
-    pub(crate) fn add(
-        &mut self,
-        instance: u32,
-        property: usize,
-        source: PropertyValue,
-        reads: &mut Vec<SlotId>,
-    ) {
+    pub(crate) fn add(&mut self, property: usize, source: PropertyValue, reads: &mut Vec<SlotId>) {
         if reads.is_empty() {
             return;
         }
@@ -35,7 +28,6 @@ impl Dependencies {
             self.by_slot[slot].push(index);
         }
         self.consumers.push(Consumer {
-            instance,
             property,
             source,
             reads: reads.clone(),

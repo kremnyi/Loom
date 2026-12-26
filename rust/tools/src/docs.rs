@@ -279,74 +279,18 @@ pub fn quote(text: &str) -> String {
     out
 }
 
-pub fn lookup(query: &str, desktop: bool) -> Option<Cow<'static, str>> {
+pub fn lookup(query: &str) -> Option<Cow<'static, str>> {
     if query == "prelude" {
         return Some(Cow::Borrowed(PRELUDE));
     }
     let words: Vec<_> = query.split_whitespace().collect();
     match words.as_slice() {
-        ["libraries"] | ["libraries", _] if words.len() == 1 || words[1].parse::<i64>().is_ok() => {
-            let part = words
-                .get(1)
-                .and_then(|n| n.parse::<i64>().ok())
-                .unwrap_or(1)
-                .max(1) as usize;
-            Some(Cow::Owned(catalog::with(|c| {
-                bounded("libraries", c.reference(), part).into_owned()
-            })))
-        }
-        ["search", terms @ ..] if !terms.is_empty() => {
-            let query = terms.join(" ");
-            catalog::with(|c| {
-                c.index()
-                    .search(&query, 6000)
-                    .or_else(|| sections::grep(&query, c.reference()))
-            })
-            .map(Cow::Owned)
-        }
-        [id] | [id, _]
-            if (id.contains('/') || id.contains('.'))
-                && (words.len() == 1 || words[1].parse::<i64>().is_ok()) =>
-        {
-            let part = words
-                .get(1)
-                .and_then(|n| n.parse::<i64>().ok())
-                .unwrap_or(1)
-                .max(1) as usize;
-            catalog::with(|c| c.index().read(id, part))
-                .or_else(|| catalog::symbol(query))
-                .map(Cow::Owned)
-        }
-        ["reference"] | ["reference", _] if words.len() == 1 || words[1].parse::<i64>().is_ok() => {
-            let part = words
-                .get(1)
-                .and_then(|s| s.parse::<i64>().ok())
-                .unwrap_or(1)
-                .max(1) as usize;
-            Some(Cow::Owned(
-                bounded("reference", &reference::reference(desktop), part).into_owned(),
-            ))
-        }
-        ["grep", terms @ ..] if !terms.is_empty() => {
-            catalog::with(|c| sections::grep(&terms.join(" "), c.reference())).map(Cow::Owned)
-        }
-        [topic] => page(topic)
-            .map(|p| bounded(topic, p, 1))
-            .or_else(|| catalog::symbol(query).map(Cow::Owned)),
-        [topic, number] if number.parse::<i64>().is_ok() => Some(bounded(
+        [topic] => Some(bounded(topic, page(topic)?, 1)),
+        [topic, number] => Some(bounded(
             topic,
             page(topic)?,
             number.parse::<i64>().ok()?.max(1) as usize,
         )),
-        [topic, rest @ ..] if !rest.is_empty() => {
-            sections::section(page(topic)?, &rest.join(" ")).map(Cow::Owned)
-        }
         _ => None,
     }
 }
-pub mod catalog;
-pub mod index_sources;
-pub mod reference;
-pub mod search;
-mod sections;
-mod vocabulary;

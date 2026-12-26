@@ -27,49 +27,10 @@ pub struct Binding<'a> {
     pub replies: &'a [Reply<'a>],
 }
 
-#[derive(Clone, Copy)]
-struct Resolved<'a> {
-    binding: Binding<'a>,
-    standard: bool,
-}
-
-fn standard(name: &str) -> Option<Resolved<'_>> {
-    let (min_arguments, max_arguments) = match name {
-        "format.bytes"
-        | "format.duration"
-        | "format.number"
-        | "format.dateTime"
-        | "format.time"
-        | "format.double"
-        | "text.trimCharacters"
-        | "text.double"
-        | "text.digits"
-        | "text.number" => (1, 1),
-        "format.percent" | "format.languageName" | "format.regionName" | "format.scriptName" => {
-            (1, 2)
-        }
-        "format.currency" => (2, 3),
-        "text.find" => (2, 2),
-        "text.replacing" => (3, 3),
-        _ => return None,
-    };
-    Some(Resolved {
-        binding: Binding {
-            name,
-            kind: Kind::Pure,
-            access: Trust::Untrusted,
-            min_arguments,
-            max_arguments,
-            replies: &[],
-        },
-        standard: true,
-    })
-}
-
-pub(crate) struct Hosts<'a>(Vec<Option<Resolved<'a>>>);
+pub(crate) struct Hosts<'a>(Vec<Option<Binding<'a>>>);
 
 impl<'a> Hosts<'a> {
-    pub(crate) fn resolve(document: &Document<'a>, bindings: &[Binding<'a>]) -> Result<Self> {
+    pub(crate) fn resolve(document: &Document<'_>, bindings: &[Binding<'a>]) -> Result<Self> {
         let mut names = std::collections::HashMap::new();
         for &binding in bindings {
             if binding.min_arguments > binding.max_arguments
@@ -84,16 +45,10 @@ impl<'a> Hosts<'a> {
                 .functions
                 .iter()
                 .map(|&id| {
-                    document.constants.string(id).and_then(|name| {
-                        names
-                            .get(name)
-                            .copied()
-                            .map(|binding| Resolved {
-                                binding,
-                                standard: false,
-                            })
-                            .or_else(|| standard(name))
-                    })
+                    document
+                        .constants
+                        .string(id)
+                        .and_then(|name| names.get(name).copied())
                 })
                 .collect(),
         ))
@@ -111,8 +66,7 @@ impl<'a> Hosts<'a> {
             .get(function as usize)
             .copied()
             .flatten()
-            .ok_or(Error::UnboundFunction(function))?
-            .binding;
+            .ok_or(Error::UnboundFunction(function))?;
         if b.access > trust || b.kind != kind {
             return Err(Error::AccessDenied);
         }
@@ -131,9 +85,6 @@ impl<'a> Hosts<'a> {
         trust: Trust,
     ) -> Result<Value> {
         let b = self.get(function, Kind::Pure, args.len(), trust)?;
-        if self.0[function as usize].is_some_and(|f| f.standard) {
-            return crate::builtins::standard::call(&doc.constants, arena, b.name, args);
-        }
         for reply in b.replies {
             if reply.arguments.len() != args.len() {
                 continue;
@@ -164,17 +115,6 @@ impl<'a> Hosts<'a> {
 
 #[derive(Debug)]
 pub enum Effect {
-    Await {
-        request: u64,
-        branch: u8,
-        function: u32,
-        args: Vec<Value>,
-        deadline: f64,
-    },
-    CancelAwait {
-        request: u64,
-        branch: u8,
-    },
     Action {
         function: u32,
         args: Vec<Value>,

@@ -177,6 +177,3 @@ mod workspace;
 pub fn surface_lifecycle() -> bool {
     lifecycle::check()
 }
-
-#[cfg(feature = "runtime-render")]
-pub use stage::runtime_render;

@@ -39,7 +39,6 @@ pub mod formatter;
 mod lexer;
 pub mod libraries;
 mod parser;
-pub mod shader;
 pub mod syntax;
 mod text;
 
@@ -81,9 +80,5 @@ pub fn contract(source: &str, options: &Options) -> Result<contract::Contract, C
 }
 
 pub fn compile(source: &str, options: &Options) -> Result<Compiled, CompileError> {
-    codegen::compile(source, options, false)
-}
-
-pub fn compile_with_performance_checks(source: &str, options: &Options) -> Result<Compiled, CompileError> {
-    codegen::compile(source, options, true)
+    codegen::compile(source, options)
 }

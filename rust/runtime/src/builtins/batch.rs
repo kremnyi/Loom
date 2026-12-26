@@ -1,9 +1,4 @@
-use super::{
-    call,
-    canonical::Forms,
-    collection, emoji, format_host,
-    graphemes::{self, Cluster},
-};
+use super::call;
 use crate::binary::Constants;
 use crate::model::Value;
 use crate::values::{Arena, COLLECTION_LIMIT, Error, Result, STATE_BYTES, Values};
@@ -13,39 +8,6 @@ pub(crate) struct Request<'a> {
     pub(crate) opcode: u8,
     pub(crate) arguments: &'a [Value],
 }
-pub(crate) enum Reply {
-    Value(Value),
-    Format(Vec<Value>),
-    Graphemes(Vec<Cluster>, Vec<Cluster>),
-    Emoji(Vec<u8>),
-    Canonical(Forms),
-}
-
-pub(crate) fn finish(
-    constants: &Constants<'_>,
-    arena: &mut Arena,
-    req: Request<'_>,
-    answer: Reply,
-) -> Result<Value> {
-    let args = req.arguments;
-    match (req.opcode, answer) {
-        (_, Reply::Value(value)) => Ok(value),
-        (op, Reply::Format(facts)) => format_host::finish(constants, arena, op, args, &facts),
-        (op, Reply::Graphemes(source, part)) => {
-            graphemes::resolve(constants, arena, op, args, &source, &part)
-        }
-        (101, Reply::Emoji(properties)) => emoji::normalize(
-            constants,
-            arena,
-            args.first().copied().unwrap_or(Value::Null),
-            Some(&properties),
-        ),
-        (op @ (11 | 19 | 22 | 41 | 74), Reply::Canonical(forms)) => {
-            collection::with_forms(constants, arena, op, args, &forms)
-        }
-        _ => Err(Error::InvalidReference),
-    }
-}
 pub(crate) trait Host {
     fn provides_localization(&self) -> bool;
     fn observes_seeds(&self) -> bool;
@@ -54,28 +16,10 @@ pub(crate) trait Host {
         constants: &Constants<'_>,
         arena: &mut Arena,
         requests: &[Request<'_>],
-        answers: &mut Vec<Reply>,
+        answers: &mut Vec<Value>,
     ) -> Result<()>;
 }
-fn supports_host(op: u8) -> bool {
-    matches!(op,0..=5|11|19|20|22|24|31..=33|41|46|47|49|55..=60|63|65..=67|74|75|81..=87|96|101..=103|105..=108|112)
-}
 pub(crate) fn evaluate(
-    constants: &Constants<'_>,
-    arena: &mut Arena,
-    calls: &[Request<'_>],
-    host: &mut impl Host,
-    output: &mut Vec<Value>,
-) -> Result<()> {
-    let mark = arena.mark();
-    let result = run(constants, arena, calls, host, output);
-    if result.is_err() {
-        arena.rewind(mark);
-    }
-    result
-}
-
-fn run(
     constants: &Constants<'_>,
     arena: &mut Arena,
     calls: &[Request<'_>],
@@ -100,7 +44,9 @@ fn run(
                     result.push(v);
                     continue;
                 }
-                Err(Error::Unsupported(_)) if supports_host(req.opcode) => (),
+                Err(Error::Unsupported(_)) if matches!(req.opcode,0..=5|11|19|20|24|31..=33|41|46|47|49|55..=60 | 63|65..=67|74|81..=87|96|101..=103|105..=108|112) => {
+                    ()
+                }
                 Err(e) => return Err(e),
             }
         }
@@ -115,10 +61,10 @@ fn run(
             return Err(Error::InvalidReference);
         }
         let mut remaining = STATE_BYTES;
+        let values = Values { constants, arena };
         for (index, answer) in positions.into_iter().zip(answers) {
-            let value = finish(constants, arena, calls[index], answer)?;
-            Values { constants, arena }.charge_state(value, &mut remaining, 0)?;
-            result[index] = value;
+            values.charge_state(answer, &mut remaining, 0)?;
+            result[index] = answer;
         }
     }
     *output = result;
@@ -147,13 +93,13 @@ mod tests {
             _: &Constants<'_>,
             _: &mut Arena,
             calls: &[Request<'_>],
-            answers: &mut Vec<Reply>,
+            answers: &mut Vec<Value>,
         ) -> Result<()> {
             self.packets += 1;
             for call in calls {
                 self.seen.push(call.opcode);
                 if !self.missing {
-                    answers.push(Reply::Value(Int(self.seen.len() as i64)))
+                    answers.push(Int(self.seen.len() as i64))
                 }
             }
             Ok(())
@@ -188,17 +134,10 @@ mod tests {
         assert_eq!(host.seen, [55, 60]);
         assert_eq!(output, [Int(1), Int(5), Int(2), Null]);
         host.missing = true;
-        let before = a.used_bytes();
-        let mut calls = calls;
-        calls[1] = Request {
-            opcode: 1,
-            arguments: &[Int(10)],
-        };
         assert_eq!(
             evaluate(&c, &mut a, &calls, &mut host, &mut output),
             Err(Error::InvalidReference)
         );
         assert_eq!(output, [Int(1), Int(5), Int(2), Null]);
-        assert_eq!(before, a.used_bytes());
     }
 }
