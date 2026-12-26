@@ -9,25 +9,25 @@ typealias FlatPlan = FlatDrawing<LoomTheme>
 extension TextBox: FlatText {}
 
 extension LoomTheme: FlatTheme {
-    func image(for e: Element, size: CGSize, scale: CGFloat) -> CGImage? {
+    package func image(for e: Element, size: CGSize, scale: CGFloat) -> CGImage? {
         ImageLayer.image(for: e, size: size, theme: self, scale: scale)
     }
 
-    static func faded(_ color: CGColor, by opacity: CGFloat) -> CGColor {
+    package static func faded(_ color: CGColor, by opacity: CGFloat) -> CGColor {
         color.copy(alpha: color.alpha * opacity) ?? color
     }
 
-    static func drawnCorners(_ s: ElementStyle) -> LoomCornerRadii? {
+    package static func drawnCorners(_ s: ElementStyle) -> LoomCornerRadii? {
         guard let radii = LoomCornerRadii(s.corners, fallback: s.cornerRadius), radii.drawn else { return nil }
         return radii
     }
 
-    static func text(_ e: Element, refreshedBy system: TextSystem?) -> TextBox? {
+    package static func text(_ e: Element, refreshedBy system: TextSystem?) -> TextBox? {
         if e.textStamp != e.styleStamp { system?.refreshPaintOnly(e) }
         return e.textLayout as? TextBox
     }
 
-    static func prepared(_ vector: LoomVector) -> VectorPrepared {
+    package static func prepared(_ vector: LoomVector) -> VectorPrepared {
         LoomVectorRender.prepared(vector)
     }
 }
