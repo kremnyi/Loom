@@ -5,11 +5,16 @@ import random
 import re
 import struct
 import subprocess
+import sys
 import zlib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
+import library
+
 parser = argparse.ArgumentParser(description="Give Rust and Swift the same bytes and compare every result and refusal.")
 parser.add_argument("out", type=Path, help="directory for build products and the Swift reference driver")
+parser.add_argument("--swift-tree", type=Path, default=Path(__file__).resolve().parents[2], help="another checkout of Loom with the Swift sources")
 args = parser.parse_args()
 out = args.out.resolve()
 out.mkdir(parents=True, exist_ok=True)
@@ -106,9 +111,9 @@ env = dict(os.environ, CARGO_TARGET_DIR=str(out / "target"))
 suffix = ".exe" if os.name == "nt" else ""
 swift_program = out / f"swift-reference{suffix}"
 rust_program = out / "target" / "release" / "examples" / f"compare{suffix}"
-modules = sorted((root / "Sources/LoomWireBytes").glob("*.swift"))
-subprocess.run([os.environ.get("SWIFTC", "swiftc"), "-O", "-package-name", "loom", "-module-cache-path", out / "modules", *modules, reference,
-                "-o", swift_program], check=True, cwd=out)
+modules = sorted((args.swift_tree.resolve() / "Sources/LoomWireBytes").glob("*.swift"))
+subprocess.run([os.environ.get("SWIFTC", "swiftc"), "-O", "-package-name", "loom", "-module-cache-path", out / "modules", *library.include, *modules, reference,
+                *library.build(out / "target"), "-o", swift_program], check=True, cwd=out)
 subprocess.run(["cargo", "build", "--release", "--offline", "--manifest-path", crate / "Cargo.toml", "--example", "compare"], env=env, check=True)
 
 rng = random.Random(1951)

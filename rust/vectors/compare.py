@@ -8,6 +8,9 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
+import library
+
 parser = argparse.ArgumentParser(description="Give Rust and Swift the same paths, pictures and tables and compare every bit and refusal.")
 parser.add_argument("out", type=Path, help="directory for build products and the Swift reference driver")
 parser.add_argument("parts", nargs="*", help="only these parts: paths, pictures, tables, effects, texts")
@@ -24,11 +27,11 @@ env = dict(os.environ, CARGO_TARGET_DIR=str(out / "target"))
 
 def build():
     swiftc = os.environ.get("SWIFTC", "swiftc")
-    flags = ["-O", "-swift-version", "5", "-package-name", "loom", "-module-cache-path", out / "modules", "-I", out]
+    flags = ["-O", "-swift-version", "5", "-package-name", "loom", "-module-cache-path", out / "modules", "-I", out, *library.include]
     if sys.platform == "darwin":
         found = subprocess.run(["xcrun", "--find", "swiftc"], check=True, capture_output=True, text=True).stdout.strip()
         flags += ["-Xlinker", "-rpath", "-Xlinker", Path(found).parents[1] / "lib" / "swift-6.2" / "macosx"]
-    libraries = []
+    libraries = library.build(out / "target")
     for name in ("LoomGeometry", "LoomWireBytes", "LoomPortableSIMD", "LoomSIMD", "LoomGame", "LoomCoreAnimation", "LoomCore"):
         library = out / (f"{name}.lib" if os.name == "nt" else f"lib{name}.a")
         sources = sorted((root / "Sources" / name).rglob("*.swift"))

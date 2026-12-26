@@ -1,6 +1,8 @@
 #![allow(unsafe_code)]
 
-use crate::{DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, find, free, read, spelling};
+use crate::{
+    DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, find, free, read, spelling, wire_bytes,
+};
 use std::{
     mem::forget,
     panic::{AssertUnwindSafe, catch_unwind},
@@ -116,6 +118,33 @@ extern "C" fn loom_bridge_free(id: u64) -> bool {
 #[unsafe(no_mangle)]
 extern "C" fn loom_spelling_words(text: *const u16, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || lend(text, length, spelling::words))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_wire_bytes_unpack(
+    kind: u32,
+    input: *const u8,
+    count: usize,
+    output: *mut u8,
+    length: usize,
+) -> u32 {
+    fill(input, count, output, length, |input, output| {
+        wire_bytes::unpack(kind, input, output)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_wire_bytes_checksum(
+    kind: u32,
+    bytes: *const u8,
+    count: usize,
+    start: usize,
+    end: usize,
+    sum: *mut u64,
+) -> u32 {
+    fill(bytes, count, sum, 1, |bytes, sum| {
+        wire_bytes::checksum(kind, &bytes[start..end], sum)
+    })
 }
 
 #[cfg(test)]

@@ -3146,6 +3146,7 @@ name = "loom-bridge"
 version = "0.1.0"
 dependencies = [
  "loom-spelling",
+ "loom-wire-bytes",
 ]
 
 [[package]]
@@ -3207,6 +3208,10 @@ dependencies = [
 
 [[package]]
 name = "loom-spelling"
+version = "0.1.0"
+
+[[package]]
+name = "loom-wire-bytes"
 version = "0.1.0"
 
 [[package]]

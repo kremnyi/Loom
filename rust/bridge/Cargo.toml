@@ -10,3 +10,4 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 loom-spelling = { path = "../spelling" }
+loom-wire-bytes = { path = "../wire-bytes" }

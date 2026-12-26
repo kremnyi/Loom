@@ -2,6 +2,10 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
+import library
 
 parser = argparse.ArgumentParser()
 parser.add_argument("out", type=Path)
@@ -96,10 +100,10 @@ if args.count == 4 {
 }
 """
 (out / "main.swift").write_text(driver)
-swift = [os.environ.get("SWIFTC","swiftc"),"-O","-j","6","-package-name","Loom","-I",out,"-module-cache-path",out/"modules"]
+swift = [os.environ.get("SWIFTC","swiftc"),"-O","-j","6","-package-name","Loom","-I",out,*library.include,"-module-cache-path",out/"modules"]
 if args.target:
     swift.extend(["-target",args.target])
-objects = []
+objects = library.build(out/"target")
 for module, files in [("LoomWireBytes",["LoomInflater.swift","ByteWords.swift","WireBytes.swift"]),("LoomGame",["Sprites.swift","PixelArt.swift"])]:
     obj = out / (module + (".obj" if os.name == "nt" else ".o"))
     subprocess.run([*swift,"-parse-as-library","-whole-module-optimization","-emit-object","-emit-module","-module-name",module,

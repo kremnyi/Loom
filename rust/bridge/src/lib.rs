@@ -2,6 +2,7 @@
 
 mod border;
 mod spelling;
+mod wire_bytes;
 
 use std::{
     any::Any,
