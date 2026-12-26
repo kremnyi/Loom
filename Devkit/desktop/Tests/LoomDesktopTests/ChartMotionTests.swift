@@ -291,6 +291,6 @@ final class ChartMotionTests: XCTestCase {
     }
 }
 
-private extension Element {
+extension Element {
     func first(_ kind: NodeKind) -> Element? { self.kind == kind ? self : children.lazy.compactMap { $0.first(kind) }.first }
 }

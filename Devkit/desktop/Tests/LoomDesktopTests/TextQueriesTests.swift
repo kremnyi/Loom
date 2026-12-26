@@ -469,9 +469,7 @@ final class TextQueriesTests: ScreenTestCase {
                 let document = "VStack { \(shown).font(size: 13).lineLimit(\(limit)).frame(width: 90) }"
                 let screen = try Screen(document: LoomCompiler.compile(document), title: "", size: CGSize(width: 200, height: 200), state: [:])
                 screen.frame(CGSize(width: 200, height: 200), scale: 1, time: 0)
-                var text: Element?
-                screen.change(0) { $0.root.forEachDescendant { if $0.kind == .text { text = $0 } } }
-                let block = screen.type.block(try XCTUnwrap(text), width: 90), queries = TextQueries(screen.type)
+                let block = screen.type.block(try XCTUnwrap(screen.runtime.root.first(.text)), width: 90), queries = TextQueries(screen.type)
                 XCTAssertEqual(block.truncated, limit == 2)
                 XCTAssertGreaterThan(block.lines, 1)
                 XCTAssertEqual(column(queries.lines([source, 13, 90]), "text").compactMap(\.asString).joined(), words)
@@ -514,9 +512,7 @@ final class TextQueriesTests: ScreenTestCase {
         let size = CGSize(width: 660, height: 80)
         let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:])
         screen.frame(size, scale: 2, time: 0)
-        var label: Element?
-        screen.change(0) { $0.root.forEachDescendant { if $0.kind == .text { label = $0 } } }
-        let placed = screen.type.placed(try XCTUnwrap(label))
+        let placed = screen.type.placed(try XCTUnwrap(screen.runtime.root.first(.text)))
         XCTAssertGreaterThan(placed.width, 332)
         XCTAssertEqual(placed.block.lines, 1)
         XCTAssertFalse(placed.block.truncated)

@@ -120,17 +120,14 @@ final class DustTests: XCTestCase {
         for (replacement, shown) in [("||NNNN||", [0.0]), ("NNNN", []), ("MMMM", []), ("M||MM||M", [0.0])] {
             var events: [String] = []
             let screen = try open("Text(message).markdown(.rich)", state: "state message = \"||MMMM||\"") { events.append($0) }
-            var label: Element?
-            screen.change(0) { $0.root.forEachDescendant { if $0.kind == .text { label = $0 } } }
-            let text = try XCTUnwrap(label)
+            let text = try XCTUnwrap(screen.runtime.root.first(.text))
             screen.click(middle)
             screen.frame(size, scale: 1, time: 1)
             XCTAssertEqual(screen.type.content(text).marks.first?.shown, 1)
 
             screen.change(0) { $0.set("message", .string(replacement)) }
             screen.frame(size, scale: 1, time: 2)
-            screen.change(0) { $0.root.forEachDescendant { if $0.kind == .text { label = $0 } } }
-            XCTAssertTrue(text === label)
+            XCTAssertTrue(text === screen.runtime.root.first(.text))
             XCTAssertEqual(text.style.rawText, replacement)
             XCTAssertEqual(screen.type.content(text).marks.map(\.shown), shown, replacement)
 
@@ -149,9 +146,7 @@ final class DustTests: XCTestCase {
         """
         let runtime = LoomRuntime(document: try LoomCompiler.compile(source))
         _ = runtime.flush()
-        var element: Element?
-        runtime.root.forEachDescendant { if $0.kind == .text { element = $0 } }
-        let text = try XCTUnwrap(element)
+        let text = try XCTUnwrap(runtime.root.first(.text))
         let type = try Typesetter(palette: Palette(file: nil, name: "Day"), images: Images(icons: nil, media: nil))
         type.spoilers.reveal(text)
         type.spoilers.time = Spoilers.duration
@@ -175,9 +170,7 @@ final class DustTests: XCTestCase {
         """
         let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:])
         screen.frame(size, scale: 1, time: 0)
-        var element: Element?
-        screen.change(0) { $0.root.forEachDescendant { if $0.kind == .text { element = $0 } } }
-        let text = try XCTUnwrap(element)
+        let text = try XCTUnwrap(screen.runtime.root.first(.text))
         screen.type.spoilers.reveal(text)
         screen.frame(size, scale: 1, time: 1)
         XCTAssertEqual(screen.type.content(text).marks.first?.shown, 1)
@@ -192,9 +185,7 @@ final class DustTests: XCTestCase {
     func testHiddenTextHasNoInkUntilItIsRevealed() throws {
         let runtime = LoomRuntime(document: try LoomCompiler.compile("VStack { Text { Span(\"Code \"); Span(\"1234\").background(.red).spoiler() } }"))
         _ = runtime.flush()
-        var text: Element?
-        runtime.root.forEachDescendant { if $0.kind == .text { text = $0 } }
-        let label = try XCTUnwrap(text)
+        let label = try XCTUnwrap(runtime.root.first(.text))
         let type = try Typesetter(palette: Palette(file: nil, name: "Day"), images: Images(icons: nil, media: nil))
         XCTAssertEqual(type.content(label).spans.map(\.ink.a), [1, 0])
         XCTAssertEqual(type.content(label).backgrounds.map(\.color.a), [0])

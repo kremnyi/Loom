@@ -9,9 +9,7 @@ final class SpanStyleTests: DesktopTextTestCase {
         let size = CGSize(width: 300, height: 100)
         let screen = try Screen(document: LoomCompiler.compile("VStack { \(text) }"), title: "", size: size, state: [:])
         screen.frame(size, scale: 1, time: 0)
-        var found: Element?
-        screen.change(0) { $0.root.forEachDescendant { if $0.kind == .text { found = $0 } } }
-        return screen.type.content(try XCTUnwrap(found)).spans.map(\.face)
+        return screen.type.content(try XCTUnwrap(screen.runtime.root.first(.text))).spans.map(\.face)
     }
 
     func testAStyleTheThemeDoesNotKnowIsIgnored() throws {
@@ -58,9 +56,7 @@ final class SpanStyleTests: DesktopTextTestCase {
         func width(_ spans: String) throws -> CGFloat {
             let screen = try Screen(document: LoomCompiler.compile("VStack { Text { \(spans) } }"), title: "", size: CGSize(width: 300, height: 100), state: [:])
             screen.frame(CGSize(width: 300, height: 100), scale: 1, time: 0)
-            var found: Element?
-            screen.change(0) { $0.root.forEachDescendant { if $0.kind == .text { found = $0 } } }
-            return screen.type.measureText(try XCTUnwrap(found), maxWidth: .infinity).width
+            return screen.type.measureText(try XCTUnwrap(screen.runtime.root.first(.text)), maxWidth: .infinity).width
         }
         for (placeholder, look) in [("🙂", ""), ("🤡", ".fontSize(24)"), ("👩‍👩‍👧", ".fontSize(9)"), ("#", ".fontWeight(.bold)"), ("🙂", ".kerning(3)")] {
             let plain = try width("Span(\"a\"); Span(\"\(placeholder)\")\(look); Span(\" b\")")

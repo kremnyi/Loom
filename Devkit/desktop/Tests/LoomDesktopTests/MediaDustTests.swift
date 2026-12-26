@@ -64,9 +64,23 @@ final class MediaDustTests: ScreenTestCase {
         XCTAssertEqual(dust.update(revealed: false, at: 2.41), 1)
     }
 
+    private let views = ["true", "false"].map { "Rect().frame(width: 120, height: 80).particles(style: \"spoiler\", stationary: \($0), revealed: false)" } + ["Text { Span(\"Hidden words\").spoiler() }.font(24)"]
+
+    func testTheHostMovesTheDustWithoutTheScreen() throws {
+        hold(RenderWindows.parts, [:]) { RenderWindows.parts = $0 }
+        for view in views {
+            let stage = try PaintStage(view, paper: .clear)
+            stage.painter.isActive = { true }
+            let later = try stage.shot(1.25)
+            _ = try stage.shot(1)
+            XCTAssertNil(stage.painter.wake, view)
+            let step = try XCTUnwrap(RenderWindows.parts.values.first?.max { $0.key < $1.key }?.value, view)
+            XCTAssertEqual(try paintedData(stage.size) { _ in XCTAssertEqual(step(0.25), Dust.frame) }, later, view)
+        }
+    }
+
     func testDustGoesOnFromTheSamePictureWhenTheWindowIsActiveAgain() throws {
-        let views = ["true", "false"].map { "Rect().frame(width: 120, height: 80).particles(style: \"spoiler\", stationary: \($0), revealed: false)" }
-        for view in views + ["Text { Span(\"Hidden words\").spoiler() }.font(24)"] {
+        for view in views {
             let stage = try PaintStage(view)
             let before = try stage.shot(1)
             stage.painter.isActive = { false }

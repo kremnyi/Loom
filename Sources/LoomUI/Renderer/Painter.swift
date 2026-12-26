@@ -312,7 +312,7 @@ public final class Painter {
         loom_part_begin()
         let wait = draw(0), part = loom_part_end(wait ?? -1) { RenderWindows.parts[RenderWindows.current.id]?[$0]?($1) ?? -1 }
         guard let wait else { return }
-        guard part > 0 else { return wait > 0 ? pace(wait) : again(1.0 / 60) }
+        guard part > 0 else { return 0 < wait && wait < Dust.frame ? pace(wait) : again(max(wait, 1.0 / 60)) }
         RenderWindows.parts[RenderWindows.current.id, default: [:]][part] = draw
         spoil()
     }
@@ -1514,10 +1514,12 @@ public final class Painter {
         let stationary = fields["stationary"]?.isTruthy == true
         let holes = stationary ? [] : dustHoles(e)
         let ink = Ink(1, 1, 1).faded(opacity)
-        var specks = Specks(c, ink, within: Area(MediaDustLayout(bounds, moving: !stationary).frame))
-        dust.draw(bounds, stationary: stationary, time: dustClock.now, limit: dustLimit, holes: holes) { specks.add(x: $0, y: $1, side: $2, $3) }
-        specks.paint()
-        if active { again(Dust.frame) }
+        let area = Area(MediaDustLayout(bounds, moving: !stationary).frame), limit = dustLimit
+        playDust { time in
+            var specks = Specks(c, ink, within: area)
+            dust.draw(bounds, stationary: stationary, time: time, limit: limit, holes: holes) { specks.add(x: $0, y: $1, side: $2, $3) }
+            specks.paint()
+        }
     }
 
     private func dustHoles(_ e: Element) -> [MediaDust.Hole] {
@@ -2217,17 +2219,23 @@ public final class Painter {
     private func dust(_ e: Element, _ c: Canvas, _ placed: Typesetter.Placed) {
         let hidden = placed.content.marks.filter { $0.spoiler && $0.shown < 1 }
         guard let shown = hidden.first?.shown else { return }
-        spoil()
-        let rects = hidden.flatMap { placed.rects($0.start..<$0.end, for: .spoiler) }
-        Dust(rects, on: c, in: window).paint(c, palette.ink(foreground(e), "text").faded(1 - shown), time: dustClock.now)
-        if shown > 0 { again(1.0 / 60) } else if active { again(Dust.frame) }
+        cover(hidden.flatMap { placed.rects($0.start..<$0.end, for: .spoiler) }, c, palette.ink(foreground(e), "text").faded(1 - shown))
+        if shown > 0 { again(1.0 / 60) }
     }
 
     func cover(_ rects: [CGRect], _ c: Canvas, _ ink: Ink) {
         guard !rects.isEmpty else { return }
+        let dust = Dust(rects, on: c, in: window)
+        playDust { dust.paint(c, ink, time: $0) }
+    }
+
+    private func playDust(_ draw: @escaping (Double) -> Void) {
         spoil()
-        Dust(rects, on: c, in: window).paint(c, ink, time: dustClock.now)
-        if active { again(Dust.frame) }
+        let now = dustClock.now, wait = active ? Dust.frame : nil
+        play { elapsed in
+            draw(now + elapsed)
+            return wait
+        }
     }
 
     private func blur(of e: Element, _ look: Look, _ shown: Moving?) -> Double {

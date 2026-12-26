@@ -47,9 +47,7 @@ final class ContentTransitionTests: XCTestCase {
         func size(_ modifiers: String, width: Int = 40) throws -> CGSize {
             let stage = try Stage("ZStack { VStack { Text(\"1234 5678 9012 3456\")\(modifiers) }.frame(width: \(width)) }")
             XCTAssertNil(stage.paint(at: 0))
-            var text: Element?
-            stage.session.runtime.root.forEachDescendant { if $0.kind == .text { text = $0 } }
-            let placed = stage.painter.type.placed(try XCTUnwrap(text))
+            let placed = stage.painter.type.placed(try XCTUnwrap(stage.session.runtime.root.first(.text)))
             XCTAssertEqual(placed.string, "1234 5678 9012 3456")
             return placed.block.size
         }
@@ -63,9 +61,7 @@ final class ContentTransitionTests: XCTestCase {
     func testAnEmptyCounterIsEmpty() throws {
         let stage = try Stage("VStack { Text(\"\").counter() }")
         XCTAssertNil(stage.paint(at: 0))
-        var text: Element?
-        stage.session.runtime.root.forEachDescendant { if $0.kind == .text { text = $0 } }
-        XCTAssertEqual(stage.painter.type.placed(try XCTUnwrap(text)).string, "")
+        XCTAssertEqual(stage.painter.type.placed(try XCTUnwrap(stage.session.runtime.root.first(.text))).string, "")
         let screen = try Screen(document: LoomCompiler.compile("VStack { Text(\"\").counter() }"), title: "", size: CGSize(width: 200, height: 100), state: [:])
         screen.frame(CGSize(width: 200, height: 100), scale: 1, time: 0)
         XCTAssertEqual(screen.accessNodes().count, 0)

@@ -54,9 +54,7 @@ final class SpanBackgroundTests: XCTestCase {
         _ = try shot("Text(\"a\")")
         let screen = try open(body)
         screen.frame(CGSize(width: 320, height: 160), scale: 1, time: 0)
-        var label: Element?
-        screen.change(0) { $0.root.forEachDescendant { if $0.kind == .text { label = $0 } } }
-        let element = try XCTUnwrap(label)
+        let element = try XCTUnwrap(screen.runtime.root.first(.text))
         return (screen, element, screen.type.placed(element))
     }
 
