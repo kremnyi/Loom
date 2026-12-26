@@ -30,6 +30,7 @@ name = "loom-bridge"
 version = "0.1.0"
 dependencies = [
  "loom-charts",
+ "loom-physics-ffi",
  "loom-runtime",
  "loom-spelling",
 ]
