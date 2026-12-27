@@ -1071,6 +1071,54 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testAResizedPictureStaysVisibleUntilItsNewSizeArrives() throws {
+        let images = FakeImageSource()
+        images.synchronous = false
+        let document = try LoomCompiler.compile(#"Image("peer:1").fillWidth().fillHeight()"#)
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 40, height: 40), images: images, rendersInitially: false)
+        let previous = ProcessInfo.processInfo.environment["TG_RUST_UI"]
+        setenv("TG_RUST_UI", "1", 1)
+        let page = LoomRustPage(view)
+        if let previous { setenv("TG_RUST_UI", previous, 1) } else { unsetenv("TG_RUST_UI") }
+        func picture(in layer: CALayer) -> ImageLayer? {
+            if let image = layer as? ImageLayer { return image }
+            for child in layer.sublayers ?? [] {
+                if let image = picture(in: child) { return image }
+            }
+            return nil
+        }
+
+        page.sync(.open)
+        let root = try XCTUnwrap(view.layer)
+        let first = try XCTUnwrap(picture(in: root))
+        let small = try XCTUnwrap(images.loads.last)
+        XCTAssertEqual(small.size, CGSize(width: 40, height: 40))
+        let old = FakeImageSource.image("small")
+        small.update(old, false)
+        XCTAssertTrue(first.contents as AnyObject? === old)
+
+        view.setBoundsSize(CGSize(width: 80, height: 80))
+        page.sync(.scroll)
+        let resized = try XCTUnwrap(picture(in: root))
+        XCTAssertTrue(resized === first)
+        let large = try XCTUnwrap(images.loads.last)
+        XCTAssertEqual(large.name, small.name)
+        XCTAssertEqual(large.size, CGSize(width: 80, height: 80))
+        XCTAssertTrue(resized.contents as AnyObject? === old)
+        small.update(FakeImageSource.image("late picture"), false)
+        XCTAssertTrue(resized.contents as AnyObject? === old)
+        let fresh = FakeImageSource.image("large picture")
+        large.update(fresh, false)
+        XCTAssertTrue(resized.contents as AnyObject? === fresh)
+
+        view.setBoundsSize(CGSize(width: 60, height: 60))
+        page.sync(.scroll)
+        XCTAssertTrue(try XCTUnwrap(picture(in: root)) === first)
+        XCTAssertEqual(first.bounds.size, CGSize(width: 60, height: 60))
+        XCTAssertTrue(first.contents as AnyObject? === fresh)
+        XCTAssertEqual(images.loads.count, 2)
+    }
+
     private func apply(_ changes: [Value], to old: Value) throws -> (value: Value, rows: Int) {
         var result = old, rows = 0
         for change in changes {
