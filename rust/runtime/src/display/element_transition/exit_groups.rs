@@ -157,6 +157,18 @@ pub struct Sample {
 }
 
 impl Sample {
+    pub fn since(&self, entered: Option<Pose>) -> (Pose, Affine) {
+        let pose = entered.map_or(self.pose, |drawn| self.pose.since(drawn));
+        let (scale, center) = (pose.scale, [self.frame.x + self.frame.width / 2., self.frame.y + self.frame.height / 2.]);
+        let about = |scale: f64, [x, y]: [f64; 2]| Affine::moved(-x, -y).then(Affine::scaled(scale, scale)).then(Affine::moved(x, y));
+        let inner = match (&self.geometry, self.zoom) {
+            (Some(geometry), _) => geometry.delta,
+            (None, Some((zoom, at))) => about(zoom, at),
+            _ => Affine::moved(0., 0.),
+        };
+        (pose, inner.then(about(scale, center)).then(Affine::moved(pose.offset.x, pose.offset.y)))
+    }
+
     fn painted_at(&self, commands: &[Command]) -> usize {
         let end = || commands.iter().rev().find_map(|command| match command.step {
             Step::Group { effect: Effect::Clip(_) | Effect::Opacity(_) | Effect::Blur(_), end }
@@ -209,8 +221,17 @@ struct Found {
     any: u32,
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Exits {
+    #[default]
+    Drawn,
+    Hosted,
+    Skipped,
+}
+
 #[derive(Default)]
 pub struct ExitGroups {
+    pub(in crate::display) is_hosted: bool,
     pub unseen: Vec<usize>,
     pub sources: Vec<Source>,
     pub samples: Vec<Sample>,
@@ -883,7 +904,9 @@ impl ExitGroups {
                     continue;
                 }
                 let is_unseen = self.unseen.binary_search(&start).is_ok();
-                let fade = if is_unseen {
+                let fade = if self.is_hosted {
+                    None
+                } else if is_unseen {
                     page.movers.channel_track(command.element, Channel::Opacity).map(ExitOpacity::unseen)
                 } else {
                     commands.get(start..at).and_then(|steps| page.exit_fade(steps, now))
@@ -892,12 +915,12 @@ impl ExitGroups {
                 let hidden = is_unseen.then_some(command.element);
                 let shown = start + usize::from(is_unseen);
                 let command = commands.get(shown).unwrap_or(command);
-                let scaling = commands.get(shown..at).and_then(|steps| {
+                let scaling = commands.get(shown..at).filter(|_| !self.is_hosted).and_then(|steps| {
                     let ([fill] | [_, fill]) = steps else { return None };
                     let Step::Fill { shell, .. } = fill.step else { return None };
                     page.exit_scale(command, &commands[..start], fill.element, now, Some(shell.frame))
                 });
-                let color = commands.get(start..at).and_then(|steps| page.exit_color(steps, now)).map(|color| (start..at, color));
+                let color = commands.get(start..at).filter(|_| !self.is_hosted).and_then(|steps| page.exit_color(steps, now)).map(|color| (start..at, color));
                 let kept = open.iter().zip(chain.iter().rev()).take_while(|((element, _), owner)| element == *owner).count();
                 open.truncate(kept);
                 for (_, source) in &open {
@@ -947,7 +970,7 @@ impl ExitGroups {
         }
         self.dressed.sort_unstable();
         self.dressed.dedup();
-        if tracks {
+        if tracks && !self.is_hosted {
             self.follow(page, commands, changed);
         }
         if !self.samples.is_empty() {

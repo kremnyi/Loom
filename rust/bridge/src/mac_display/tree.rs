@@ -10,6 +10,10 @@ pub(super) struct Tree {
     pub(super) nodes: Vec<(u64, Node)>,
     pub(super) places: Vec<Place>,
     pub(super) underlays: HashSet<(u64, u64)>,
+    pub(super) exits: Vec<(u64, u32, u32)>,
+    pub(super) matched: Vec<(u64, u64, u32)>,
+    pub(super) entered: Vec<(u64, loom_motion::element_transition::Pose)>,
+    pub(super) left: Vec<super::leaving::Left>,
     pub(super) labels: Vec<String>,
     pub(super) child_lists: Vec<Vec<u64>>,
     pub(super) stop_lists: Vec<Vec<[f64; 5]>>,
@@ -90,6 +94,10 @@ impl Tree {
         }
         self.places.clear();
         self.underlays.clear();
+        self.exits.clear();
+        self.matched.clear();
+        self.entered.clear();
+        self.left.clear();
         self
     }
 }
