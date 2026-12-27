@@ -490,6 +490,68 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    private func textPictures(_ view: LoomView) -> [CGImage] {
+        func pictures(_ layer: CALayer) -> [CGImage] {
+            guard layer.opacity > 0, !layer.isHidden else { return [] }
+            let own = layer.contents.flatMap { CFGetTypeID($0 as CFTypeRef) == CGImage.typeID ? [$0 as! CGImage] : nil } ?? []
+            return own + (layer.sublayers ?? []).flatMap(pictures)
+        }
+        let all = view.layer.map(pictures) ?? [], widest = all.map(\.width).max()
+        return all.filter { $0.width == widest }
+    }
+
+    func testAGrowingTextDrawsOnlyItsNewEndUnderRust() throws {
+        let source = "state answer = []\nScrollView(anchor: .bottom) { VStack(spacing: 8) { Text(\"above\") Text(spans: answer).markdown(.rich).font(size: 14) } }"
+        func span(_ text: String, _ style: [String: Value] = [:]) -> Value { .record(LoomRecord(style.merging(["text": .string(text)]) { $1 })) }
+        let long = (0 ..< 240).map { span("the answer goes on with more words and a mark ", ["weight": .string($0 % 5 == 0 ? "bold" : "regular")]) }
+        var grown = [long]
+        for n in 0 ..< 13 { grown.append(grown[n] + [n % 4 == 3 ? span("code ", ["code": .bool(true)]) : span("more words ")]) }
+        var changed = grown[13]
+        changed[120] = span("another part in the middle ", ["italic": .bool(true)])
+        let steps = grown + [changed, Array(changed.prefix(150)), [span("short")], long]
+        func shown(rust: Bool) throws -> [[CGImage]] {
+            TextRasterizer.shared.purge()
+            let (view, window) = try makeHostedView(source, state: ["answer": .list(steps[0])], size: CGSize(width: 320, height: 400))
+            defer { window.close() }
+            return try steps.enumerated().map { n, step in
+                if n > 0 { view.runtime.set("answer", .list(step)); view.updateNow(); flush(view) }
+                XCTAssertEqual(view.rustPage?.isLive ?? false, rust, "step \(n)")
+                return textPictures(view)
+            }
+        }
+        var ours: [[CGImage]] = []
+        try withRustUI { ours = try shown(rust: true) }
+        let wasOn = LoomRustPage.isOn
+        LoomRustPage.isOn = false; defer { LoomRustPage.isOn = wasOn }
+        let reference = try shown(rust: false)
+        for n in steps.indices {
+            XCTAssertEqual(ours[n].map(\.height), reference[n].map(\.height), "step \(n)")
+            XCTAssertTrue(zip(ours[n], reference[n]).allSatisfy { $0.dataProvider?.data == $1.dataProvider?.data }, "step \(n)")
+        }
+        for n in 2 ..< grown.count {
+            let drawn = ours[n].filter { new in !ours[n - 1].contains { $0 === new } }
+            XCTAssertGreaterThan(ours[n].reduce(0) { $0 + $1.height }, 4 * StreamedText.bandHeight, "step \(n)")
+            XCTAssertLessThanOrEqual(drawn.reduce(0) { $0 + $1.height }, 2 * StreamedText.bandHeight, "step \(n)")
+        }
+    }
+
+    func testTheMarkOfASelectedTextStandsBelowItsStrips() throws {
+        try withRustUI {
+            var spans = [Value.record(["text": .string(String(repeating: "the answer goes on with more words ", count: 300))])]
+            let (view, window) = try makeHostedView("state answer = []\nScrollView(anchor: .bottom) { Text(spans: answer).font(size: 14).selectable().id(\"t\") }", state: ["answer": .list(spans)], size: CGSize(width: 320, height: 400))
+            defer { window.close() }
+            spans.append(.record(["text": .string("more words")]))
+            view.runtime.set("answer", .list(spans)); view.updateNow(); flush(view)
+            let element = try XCTUnwrap(view.element(id: "t"))
+            view.setTextSelection(element, NSRange(location: 0, length: 9000)); flush(view)
+            func marks(_ layer: CALayer) -> [CAShapeLayer] { (layer.sublayers ?? []).flatMap { ($0 as? CAShapeLayer).map { [$0] } ?? marks($0) } }
+            let root = try XCTUnwrap(view.content.superlayer?.sublayers?.first { $0 !== view.content && !marks($0).isEmpty })
+            let mark = try XCTUnwrap(marks(root).first), layers = try XCTUnwrap(mark.superlayer?.sublayers)
+            XCTAssertGreaterThan(layers.count, 4)
+            XCTAssertTrue(layers.first === mark)
+        }
+    }
+
     func testRevealByIdLandsRustOnSameRowAsSwift() throws {
         try withRustUI {
             let source = "state messages = []\nScrollView(anchor: .bottom) { List(spacing: 4) { for m in messages key m.id { VStack { Text(m.body) }.padding(8).fillWidth().id(\"m\\(m.id)\") } } }"
