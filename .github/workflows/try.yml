@@ -1,0 +1,71 @@
+name: Release benchmarks on Apple silicon
+on: push
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        run: [2]
+    env:
+      PYTHONUNBUFFERED: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '3'
+    steps:
+      - name: Choose Xcode with Swift 6.2
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
+          test -d /Applications/Xcode_26.3.app
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: TelegramMessenger/Loom
+          ref: 01a5f998014db994fd16a153de07d3208ac19792
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: System and reference versions
+        working-directory: source
+        run: |
+          test "$(uname -m)" = arm64
+          mkdir ../results
+          { sw_vers; sysctl machdep.cpu.brand_string hw.ncpu hw.memsize; xcodebuild -version; swiftc --version; rustc -Vv; git rev-parse HEAD; } | tee ../results/system
+          git fetch -q --no-tags --depth=1 origin $(cat ../refs)
+          python3 ../prepare.py
+      - name: Animation and scenes
+        working-directory: source
+        run: bash ../run.sh animation-clock scene-2d
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scenes-${{ matrix.run }}
+          path: results
+      - name: Models, sprites, maps and glass
+        working-directory: source
+        run: bash ../run.sh aseprite-import gltf tiled-import glass
+      - uses: actions/upload-artifact@v4
+        with:
+          name: files-${{ matrix.run }}
+          path: results
+      - name: Audio
+        working-directory: source
+        run: bash ../run.sh audio-payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: other-${{ matrix.run }}
+          path: results
+      - name: Terrain and runtime
+        working-directory: source
+        run: bash ../run.sh terrain-particles runtime-proof shader-program
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: timings-${{ matrix.run }}
+          path: results
