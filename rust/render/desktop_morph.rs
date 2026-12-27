@@ -349,14 +349,16 @@ impl Labels {
         let (mut source, starts, mut taken) = match self.previous.remove(&key) {
             Some(last) if sample.is_some() => {
                 if last.target.value != target.value {
-                    (Some(last.target), last.shown, last.taken)
-                } else {
-                    let mut source = last.source;
-                    if let Some(source) = &mut source {
-                        source.local.x += target.local.x - last.target.local.x;
-                        source.local.y += target.local.y - last.target.local.y;
+                    let mut source = last.target;
+                    let (old, new) = (source.local, local);
+                    if (old.x - new.x).abs() <= old.width.max(new.width)
+                        && (old.y - new.y).abs() <= old.height.max(new.height)
+                    {
+                        source.frame = frame;
                     }
-                    (source, last.starts, last.taken)
+                    (Some(source), last.shown, last.taken)
+                } else {
+                    (last.source, last.starts, last.taken)
                 }
             }
             _ => (None, Vec::new(), Vec::new()),
@@ -411,16 +413,8 @@ fn draw_cached(
     output: &mut TextOutput<'_>,
 ) -> Result<(), Error> {
     let lines = old.lines.len().max(new.lines.len());
-    let mut sx = new.frame.x - old.frame.x;
-    let mut sy = new.frame.y - old.frame.y;
-    let dx = old.local.x - new.local.x;
-    let dy = old.local.y - new.local.y;
-    if dx.abs() <= old.local.width.max(new.local.width)
-        && dy.abs() <= old.local.height.max(new.local.height)
-    {
-        sx += dx;
-        sy += dy;
-    }
+    let sx = new.frame.x - old.frame.x;
+    let sy = new.frame.y - old.frame.y;
     if old.block.truncated || new.block.truncated || old.ranges.len() + new.ranges.len() > 600 {
         shown.clear();
         for (run, entering) in [(&*old, false), (&*new, true)] {
@@ -564,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn leaving_letters_follow_a_label_that_moves_after_its_text_changed() {
+    fn leaving_letters_follow_a_label_that_moves_with_or_after_its_text() {
         crate::desktop::text::tests::install_bundled();
         let surface = PageSurface {
             viewport: Size {
@@ -591,10 +585,12 @@ mod tests {
                 if !drawn.is_empty() {
                     return Ok(());
                 }
-                for (value, x, sample) in [
-                    ("5.3 GB", 255., None),
-                    ("1.1 GB", 255., Some(TextMorph::default())),
-                    ("1.1 GB", 243., Some(TextMorph::default())),
+                for (value, x, local, sample) in [
+                    ("5.3 GB", 255., 221., None),
+                    ("1.1 GB", 255., 221., Some(TextMorph::default())),
+                    ("1.1 GB", 243., 209., Some(TextMorph::default())),
+                    ("5.3 GB", 243., 209., None),
+                    ("1.1 GB", 243., 197., Some(TextMorph::default())),
                 ] {
                     let place = |x| Frame {
                         x,
@@ -621,7 +617,7 @@ mod tests {
                         &mut paragraphs,
                         &request,
                         place(x),
-                        place(x - 34.),
+                        place(local),
                         sample,
                         block,
                         None,
@@ -633,9 +629,10 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        let [_, before, after] = &drawn[..] else {
-            panic!("three draws, not {}", drawn.len())
+        let [_, before, after, _, moving] = &drawn[..] else {
+            panic!("five draws, not {}", drawn.len())
         };
+        assert_eq!(after, moving);
         assert!(!before.is_empty());
         assert_eq!(before.len(), after.len());
         for (before, after) in before.iter().zip(after) {
