@@ -3010,6 +3010,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         renderer.hoverBackground = e
         if let old = old, old.renderObject != nil { applyStateBackground(old, pressed: pressed === old) }
         if let e = e { applyStateBackground(e, pressed: pressed === e) }
+        rustPage?.showLooks()
     }
 
     private func hoverTargets(at p: CGPoint?) -> LoomHoverTargets {
@@ -3050,7 +3051,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    private func hoverLocal(_ e: Element, _ p: CGPoint) -> CGPoint {
+    func hoverLocal(_ e: Element, _ p: CGPoint) -> CGPoint {
         let frame = absoluteFrame(e)
         return CGPoint(x: p.x - frame.minX, y: p.y - frame.minY)
     }
@@ -3069,6 +3070,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if (renderer.pressTarget === e) != on {
             renderer.pressTarget = on ? e : nil
             if renderer.statefulTargets.contains(e) { renderer.applyStateContent(e) }
+            rustPage?.showLooks()
         }
         let recolors = LoomPressFeedback.recolors(e, byDefault: e.defaultHoverFeedback)
         if recolors { applyStateBackground(e, pressed: on) }

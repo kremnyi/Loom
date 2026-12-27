@@ -1856,6 +1856,29 @@ extern "C" fn loom_ca_inside(handle: u64, page: u64, node: u32, ordinal: u32, co
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_ca_look(
+    handle: u64,
+    page: u64,
+    hovered: u64,
+    pressed: u64,
+    waved: u64,
+    wave: u32,
+    x: f64,
+    y: f64,
+    flags: u32,
+    scale: f64,
+    context: usize,
+    sink: Option<crate::mac_display::Sink>,
+) -> bool {
+    guard(false, || {
+        let [hovered, pressed, waved] = [hovered, pressed, waved].map(|name| (name != u64::MAX).then_some(((name >> 32) as u32, name as u32)));
+        let down = waved.filter(|_| x.is_finite() && y.is_finite());
+        let down = down.map(|name| crate::mac_display::Touchdown { name, serial: wave, point: [x, y] });
+        sink.and_then(|sink| crate::mac_display::look(handle, page, crate::mac_display::Asked { names: [hovered, pressed], down, flags }, scale, context, sink)) == Some(true)
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_page_requirements(
     document: *const u8,
     length: usize,

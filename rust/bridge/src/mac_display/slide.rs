@@ -17,6 +17,21 @@ impl Plan {
     pub(super) fn moved(&self, id: u64) -> bool {
         self.is_used && (self.parent == id || self.fixed.iter().any(|&(fixed, _)| fixed == id))
     }
+
+    pub(super) fn holds_views(&self) -> bool {
+        self.is_used && !self.fixed.is_empty()
+    }
+
+    pub(super) fn holds(&self, id: u64) -> bool {
+        self.fixed.iter().any(|&(fixed, _)| fixed == id)
+    }
+
+    pub(super) fn find_again(&mut self, tree: &Tree) -> bool {
+        let at = |id: u64| tree.nodes.iter().position(|node| node.0 == id);
+        let Some(parent) = at(self.parent) else { return false };
+        self.parent_at = parent;
+        self.fixed.iter_mut().all(|(id, place)| at(*id).map(|at| *place = at).is_some())
+    }
 }
 
 fn plan(tree: &Tree, s: &Snapshot<'_, '_>, scroll: u32, inside: &mut Map<u64, bool>) -> Option<Plan> {

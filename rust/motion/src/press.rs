@@ -7,12 +7,22 @@ pub const PRESS_DURATION: f64 = 0.3;
 pub const RIPPLE_GROWTH: f64 = 0.65;
 pub const RIPPLE_FADE: f64 = 0.2;
 
-static PRESS_SPRING: LazyLock<SpringCurve> =
-    LazyLock::new(|| SpringCurve::settling_in(5.0, 900.0, 88.0, PRESS_DURATION));
-const RIPPLE_CURVE: TimingCurve = TimingCurve::new([0.22, 1.0, 0.36, 1.0]);
+pub const PRESS_SPRING_VALUES: [f64; 3] = [5.0, 900.0, 88.0];
+
+static PRESS_SPRING: LazyLock<SpringCurve> = LazyLock::new(|| {
+    let [mass, stiffness, damping] = PRESS_SPRING_VALUES;
+    SpringCurve::settling_in(mass, stiffness, damping, PRESS_DURATION)
+});
+pub const RIPPLE_CONTROLS: [f64; 4] = [0.22, 1.0, 0.36, 1.0];
+const RIPPLE_CURVE: TimingCurve = TimingCurve::new(RIPPLE_CONTROLS);
 
 pub fn press_remaining(elapsed: f64) -> f64 {
     if elapsed < PRESS_DURATION { PRESS_SPRING.remaining(max(0.0, elapsed)) } else { 0.0 }
+}
+
+pub fn ripple_reach(point: [f64; 2], size: [f64; 2]) -> f64 {
+    let [x, y] = [0, 1].map(|axis| max(point[axis].abs(), (size[axis] - point[axis]).abs()));
+    max(1.0, x.hypot(y))
 }
 
 pub fn fade_duration(pressed: bool) -> f64 {

@@ -11,7 +11,7 @@ const FOUR: &str = "4c4f4f4d06000c00026f6e05636f756e7401780564656c617905616c7068
 type Layers = Vec<(u64, Style, Vec<u64>)>;
 
 fn frame(presenter: &mut Presenter, page: u64) -> Layers {
-    let tree = crate::with_page_snapshot(page, |s| presenter.collect(s, 2., &mut None)).flatten();
+    let tree = crate::with_page_snapshot(page, |s| presenter.collect(&s, 2., &mut None)).flatten();
     let tree = tree.unwrap_or_else(|| panic!("refused {}", presenter.reason));
     let layers = tree.nodes.iter().map(|(id, node)| (*id, node.style.clone(), node.children.clone())).collect();
     presenter.previous = tree;

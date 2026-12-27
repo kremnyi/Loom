@@ -22,7 +22,7 @@ fn boxes() -> Vec<Style> {
     let page: Vec<u8> = digits.map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
     let id = crate::page::open(Some(&page), 2, Some(&config())).id;
     let mut presenter = Presenter::default();
-    let tree = crate::with_page_snapshot(id, |s| presenter.collect(s, 2., &mut None)).flatten();
+    let tree = crate::with_page_snapshot(id, |s| presenter.collect(&s, 2., &mut None)).flatten();
     assert!(crate::free(id));
     let tree = tree.unwrap_or_else(|| panic!("{}", presenter.reason));
     tree.nodes.into_iter().map(|(_, node)| node.style).filter(|style| style.kind == 4).collect()
