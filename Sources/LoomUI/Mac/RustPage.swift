@@ -995,14 +995,30 @@ final class LoomRustPage {
         return .list([.int(7), .int(slot), field, .null, .list(splices(before, after))])
     }
 
+    private static func splice(_ at: Int, _ count: Int, _ rows: ArraySlice<Value>) -> Value {
+        let list: [Value] = [Value.int(5), Value.int(at), Value.int(count), Value.list(Array(rows))]
+        return Value.list(list)
+    }
+
     private static func splices(_ old: [Value], _ new: [Value]) -> [Value] {
-        func splice(_ at: Int, _ count: Int, _ rows: ArraySlice<Value>) -> Value { .list([.int(5), .int(at), .int(count), .list(Array(rows))]) }
-        guard old.count != new.count else { return new.indices.filter { !same(old[$0], new[$0]) }.map { splice($0, 1, new[$0 ... $0]) } }
-        let shared = min(old.count, new.count)
-        let start = (0 ..< shared).first { !same(old[$0], new[$0]) } ?? shared
-        var end = 0
-        while end < shared - start, same(old[old.count - 1 - end], new[new.count - 1 - end]) { end += 1 }
-        return [splice(start, old.count - start - end, new[start ..< new.count - end])]
+        if old.count == new.count {
+            var changed: [Value] = []
+            for index in new.indices where !same(old[index], new[index]) { changed.append(splice(index, 1, new[index ..< index + 1])) }
+            return changed
+        }
+        let shared: Int = min(old.count, new.count)
+        var start: Int = 0
+        while start < shared, same(old[start], new[start]) { start += 1 }
+        let rest: Int = shared - start
+        var end: Int = 0
+        while end < rest {
+            let before: Value = old[old.count - 1 - end], after: Value = new[new.count - 1 - end]
+            if !same(before, after) { break }
+            end += 1
+        }
+        let removed: Int = old.count - start - end
+        let last: Int = new.count - end
+        return [splice(start, removed, new[start ..< last])]
     }
 
     private func step(_ events: [Value], _ scrolls: [Value]) -> Bool {
