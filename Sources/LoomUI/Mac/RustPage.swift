@@ -582,6 +582,9 @@ final class LoomRustPage {
     private var flying: [(key: String, content: CALayer, layers: [CALayer])] = []
     private let fieldPlaces = NSHashTable<CALayer>.weakObjects(), looseFields = NSHashTable<Element>.weakObjects()
     private let placedFields = NSMapTable<Element, CALayer>.weakToWeakObjects()
+    private var touched = (hovered: UInt64.max, pressed: UInt64.max, wave: UInt32(0))
+    private var wave: (element: Element, point: CGPoint)?, waves: UInt32 = 0
+    private var looksWait = false
 
     init(_ view: LoomView) {
         self.view = view
@@ -1116,6 +1119,55 @@ final class LoomRustPage {
         visit(view.runtime.root, 0)
     }
 
+    private func name(of element: Element?) -> UInt64 {
+        guard let element else { return .max }
+        var list: Element?, inside = element
+        while let parent = inside.parent {
+            if parent.kind == .forEach { list = inside }
+            inside = parent
+        }
+        guard inside === view.runtime.root else { return .max }
+        let row = list.map { UInt32(truncatingIfNeeded: ($0.locals.last?.asInt ?? -1) + 1) } ?? 0
+        var place: UInt32 = 0
+        func isBefore(_ other: Element) -> Bool {
+            if other === element { return false }
+            if other.node == element.node { place += 1 }
+            return other.children.allSatisfy { list == nil && other.kind == .forEach || isBefore($0) }
+        }
+        _ = isBefore(list ?? view.runtime.root)
+        return UInt64(UInt32(bitPattern: element.node)) << 32 | UInt64(row << 12 | place & 4095)
+    }
+
+    func beginWave(_ element: Element, at point: CGPoint) -> Bool {
+        guard isLive else { return false }
+        waves &+= 1
+        wave = (element, point)
+        showLooks()
+        return true
+    }
+
+    func endWave() {
+        guard wave != nil else { return }
+        wave = nil
+        showLooks()
+    }
+
+    func showLooks(afterFrame: Bool = false) {
+        guard isLive else { return }
+        guard waiting == nil, !isWorking, let page else { looksWait = true; return }
+        let next = (hovered: name(of: view.hovered), pressed: name(of: view.renderer.pressTarget), wave: wave == nil ? 0 : waves)
+        guard looksWait || next != touched else { return }
+        looksWait = false
+        touched = next
+        let flags: UInt32 = (LoomView.buttonFeedback ? 1 : 0) | (LoomView.buttonHoverFallback ? 2 : 0)
+        if !display.look(page: page.id, hovered: next.hovered, pressed: next.pressed, waved: name(of: wave?.element), wave: next.wave, point: wave?.point ?? .zero, flags: flags, scale: view.renderer.scale) {
+            guard !afterFrame else { return }
+            looksWait = true
+            routesChanged = true
+            sync(.update)
+        }
+    }
+
     private func showPinned() {
         pinnedLayers = [:]
         guard let pins = view.plugin(LoomRowPins.self) else { return }
@@ -1210,9 +1262,14 @@ final class LoomRustPage {
         guard !isWorking, !view.bounds.isEmpty else { return }
         waiting = nil
         if observing, let commitObserver { observing = false; CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitObserver, .commonModes) }
-        isWorking = true; defer { isWorking = false }
+        isWorking = true
+        defer {
+            isWorking = false
+            if looksWait { showLooks(afterFrame: true) }
+        }
         let opened = page != nil, start = CACurrentMediaTime()
         LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); TextRasterizer.shared.endSync() }
+        looksWait = looksWait || !opened && touched != (.max, .max, 0)
         let spent = (CACurrentMediaTime() - start) * 1000
         LoomRustTimes.spent += spent
         if isLive { LoomRustTimes.note(view.runtime.document, opened ? reason : .open, swift: swift, rust: spent) }

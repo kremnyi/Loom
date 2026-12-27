@@ -42,8 +42,8 @@ pub use linear::{
 pub use momentum::{Momentum, MomentumInput};
 pub use navigation::{Flight, Jump, NavigationPlan, REVEAL_DURATION, clamped, slide_curve};
 pub use press::{
-    PRESS_DURATION, PressFade, PressScale, PressTransform, RIPPLE_FADE, RIPPLE_GROWTH, RippleWave, fade_duration,
-    press_remaining,
+    PRESS_DURATION, PressFade, PressScale, PressTransform, RIPPLE_CONTROLS, RIPPLE_FADE,
+    RIPPLE_GROWTH, RippleWave, fade_duration, press_remaining, ripple_reach,
 };
 pub use radial::{
     BodyKey, Content, Frame, Frames, Glyph, RadialProgress, RadialState, RingKey, RingPicture, Spin, SpinChange,

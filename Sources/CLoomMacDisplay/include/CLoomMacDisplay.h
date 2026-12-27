@@ -37,6 +37,7 @@ id LoomMacPaintDeferred(NSInteger job, CGFloat scale, CALayerContentsGravity gra
 @property (nonatomic, copy, nullable) void (^bindDeferredPaint)(NSInteger job, CALayer *layer);
 - (NSArray<CALayer *> *)layersInsidePage:(uint64_t)page node:(uint32_t)node ordinal:(uint32_t)ordinal NS_SWIFT_NAME(layers(page:node:ordinal:));
 - (BOOL)slidePage:(uint64_t)page scroll:(uint32_t)scroll distance:(double)distance scale:(CGFloat)scale NS_SWIFT_NAME(slide(page:scroll:distance:scale:));
+- (BOOL)lookPage:(uint64_t)page hovered:(uint64_t)hovered pressed:(uint64_t)pressed waved:(uint64_t)waved wave:(uint32_t)wave point:(CGPoint)point flags:(uint32_t)flags scale:(CGFloat)scale NS_SWIFT_NAME(look(page:hovered:pressed:waved:wave:point:flags:scale:));
 - (LoomMacDisplayResult)presentPage:(uint64_t)page scale:(CGFloat)scale NS_SWIFT_NAME(present(page:scale:));
 @end
 

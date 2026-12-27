@@ -65,6 +65,8 @@ mod glass;
 pub use glass::{GlassStyle, GlassTints, glass_fill};
 pub use mask::{MaskBand, MaskOperand};
 mod paint;
+mod state_look;
+pub use state_look::{StateLook, Touch};
 mod scene;
 pub(crate) use scene::sprite::Note as SpriteNote;
 pub(crate) use scene::physics::events::{Heard as PhysicsHeard, advance as advance_physics};

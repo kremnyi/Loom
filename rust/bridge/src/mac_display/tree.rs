@@ -164,7 +164,7 @@ mod tests {
         let id = crate::page::open(Some(&page), 2, Some(&config())).id;
         let mut presenter = Presenter::default();
         for frame in 0..3 {
-            let next = crate::with_page_snapshot(id, |s| presenter.collect(s, 2., &mut None)).flatten();
+            let next = crate::with_page_snapshot(id, |s| presenter.collect(&s, 2., &mut None)).flatten();
             let next = next.unwrap_or_else(|| panic!("{}", presenter.reason));
             let kinds: Vec<u32> = next.nodes.iter().map(|(_, node)| node.style.kind).collect();
             assert_eq!(kinds, [0, 0, 0, 1, 4, 15, 15, 4, 4, 15]);

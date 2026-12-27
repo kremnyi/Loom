@@ -5,9 +5,15 @@ mod card_tests;
 mod copy_tests;
 #[cfg(test)]
 mod shader_tests;
+mod looks;
+#[cfg(test)]
+mod looks_tests;
 mod places;
 mod slide;
 mod tree;
+mod waves;
+pub(crate) use looks::{Asked, look};
+pub(crate) use waves::Touchdown;
 pub(crate) use slide::{inside, slide};
 use places::Change;
 use tree::{Place, Tree};
@@ -171,6 +177,7 @@ struct Presenter {
     next: u64,
     previous: Tree,
     slide: Option<slide::Plan>,
+    looks: looks::Looks,
     pictures: loom_render::scene_pictures::ScenePictures,
     scene: Scene,
     reason: String,
@@ -523,18 +530,20 @@ struct LayerKeys {
     sides: bool,
 }
 
+fn row(list: &[loom_runtime::session::Instance], at: usize) -> Option<u32> {
+    let mut found = None;
+    let mut next = Some(at as u32);
+    for _ in 0..=list.len() {
+        let Some(item) = next.and_then(|at| list.get(at as usize)) else { break };
+        found = item.row_index.or(found);
+        next = item.parent;
+    }
+    found
+}
+
 fn name(list: &[loom_runtime::session::Instance], at: usize) -> u32 {
     const PLACES: u32 = 12;
-    let row = |at: usize| {
-        let mut found = None;
-        let mut next = Some(at as u32);
-        for _ in 0..=list.len() {
-            let Some(item) = next.and_then(|at| list.get(at as usize)) else { break };
-            found = item.row_index.or(found);
-            next = item.parent;
-        }
-        found
-    };
+    let row = |at: usize| row(list, at);
     let own = row(at);
     let before = (0..at).filter(|&other| list[other].node == list[at].node && row(other) == own).count() as u32;
     own.map_or(0, |row| row.wrapping_add(1) << PLACES) | before & ((1 << PLACES) - 1)
@@ -715,7 +724,7 @@ fn shadow_group_end(
 impl Presenter {
     fn collect(
         &mut self,
-        s: Snapshot<'_, '_>,
+        s: &Snapshot<'_, '_>,
         scale: f64,
         command: &mut Option<(usize, u32, u32)>,
     ) -> Option<Tree> {
@@ -787,7 +796,7 @@ impl Presenter {
                 }
             }
         }
-        if self.pictures.prepare(&s, scale).is_err() {
+        if self.pictures.prepare(s, scale).is_err() {
             self.reason = "3D scene picture unavailable".into();
             return None;
         }
@@ -2405,7 +2414,9 @@ fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink) -> Option
         if Some(stamp) == state.stamp {
             return Some((stamp, None));
         }
-        Some((stamp, Some(state.collect(s, scale, &mut command)?)))
+        let mut next = state.collect(&s, scale, &mut command)?;
+        state.dress(&mut next, &s, scale)?;
+        Some((stamp, Some(next)))
     });
     let Some(Some((stamp, next))) = snapshot else {
         let name = if !state.reason.is_empty() {

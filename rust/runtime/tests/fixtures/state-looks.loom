@@ -1,0 +1,9 @@
+state taps = 0
+VStack(spacing: 10) {
+    HStack { Rect().frame(width: 20, height: 10).background("#101010") }.frame(width: 120, height: 40).background("#dddddd").cornerRadius(8).hoverColor("#ff8800").pressColor("#ff0000").animation(duration: 0.15).onTap { taps += 1 }.id("colors")
+    HStack { Rect().frame(width: 20, height: 10).background("#101010") }.frame(width: 120, height: 40).cornerRadius(6).hoverColor("#00ff00").onTap { taps += 1 }.id("bare")
+    HStack { Rect().frame(width: 20, height: 10).background("#101010") }.frame(width: 120, height: 40).onTap { taps += 1 }.accessibility("Mark", role: "button").id("mark")
+    HStack { Rect().frame(width: 20, height: 10).background("#101010") }.frame(width: 120, height: 40).hoverColor("#0000ff").disabled(true).onTap { taps += 1 }.id("off")
+    HStack { Rect().frame(width: 20, height: 10).background("#101010") }.frame(width: 120, height: 40).background("#eeeeee").cornerRadius(8).ripple("#0000ff").onTap { taps += 1 }.id("wave")
+    for i in range(3) key i { HStack { Rect().frame(width: 20, height: 10).background("#101010") }.frame(width: 120, height: 20).hoverColor("#ffff00").onTap { taps += 1 } }
+}

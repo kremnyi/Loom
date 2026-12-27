@@ -11,6 +11,7 @@ extern uint32_t loom_ca_present(uint64_t,uint64_t,double,uintptr_t,Sink) __attri
 extern bool loom_ca_slide(uint64_t,uint64_t,uint32_t,double,double,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_inside(uint64_t,uint64_t,uint32_t,uint32_t,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_route(uint64_t,uint64_t,uint32_t,uint32_t,uint32_t) __attribute__((weak_import));
+extern bool loom_ca_look(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint32_t,double,double,uint32_t,double,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_bridge_free(uint64_t) __attribute__((weak_import));
 
 typedef struct { double scale, x, y; } Placement;
@@ -773,6 +774,7 @@ id LoomMacPaintDeferred(NSInteger job, CGFloat scale, CALayerContentsGravity gra
     NSMutableSet<NSString *> *_missingPictures;
     NSMapTable<NSNumber *,CALayer *> *_pinned;
     NSArray<CALayer *> *_found;
+    NSHashTable<CALayer *> *_lent;
 }
 
 static inline uint32_t poolBucketForKind(uint32_t kind) {
@@ -836,8 +838,21 @@ static LoomDisplayLayer *dequeuePlain(LoomMacDisplay *display, uint32_t kind) {
     return dl;
 }
 
+static void lend(LoomMacDisplay *display, CALayer *layer) {
+    if (!layer) return;
+    if (!display->_lent) display->_lent = [NSHashTable weakObjectsHashTable];
+    [display->_lent addObject:layer];
+}
+
 static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
     if (!layer) return;
+    if (display->_lent.count && [display->_lent containsObject:layer]) {
+        [layer removeFromSuperlayer];
+        layer.sublayers = nil;
+        if (layer.mask) { retireObject(layer.mask); layer.mask = nil; }
+        retireObject(layer);
+        return;
+    }
     if ([layer isKindOfClass:LoomDisplayLayer.class]) {
         LoomDisplayLayer *dl = (LoomDisplayLayer *)layer;
         uint32_t d = dl->_dirty;
@@ -1060,6 +1075,38 @@ static BOOL isHostedField(LoomMacDisplay *display, const LayerStyle *s) {
     return ((s->flags & 4) && display.providesSearchFields) || ((s->flags & 128) && display.providesTextFields);
 }
 
+static void playLook(CALayer *layer, const LayerStyle *s) {
+    if (!layer) return;
+    CALayer *shown = layer.presentationLayer;
+    if (s->kind == 1) {
+        if (s->args[0] <= 0) return;
+        BOOL isInk = [layer isKindOfClass:CAShapeLayer.class];
+        NSString *path = isInk ? @"fillColor" : @"backgroundColor";
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:path];
+        fade.fromValue = shown && [layer animationForKey:path] ? (__bridge id)(isInk ? ((CAShapeLayer *)shown).fillColor : shown.backgroundColor) : (__bridge id)srgb(s->color);
+        fade.duration = s->args[0];
+        fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [layer addAnimation:fade forKey:path];
+    } else if (s->kind == 4) {
+        CABasicAnimation *scale = [CABasicAnimation animationWithKeyPath:@"transform.scale"], *place = [CABasicAnimation animationWithKeyPath:@"position"];
+        scale.fromValue = @0;
+        scale.toValue = @1;
+        place.fromValue = [NSValue valueWithPoint:NSMakePoint(s->args[1], s->args[1])];
+        place.toValue = [NSValue valueWithPoint:NSZeroPoint];
+        place.additive = YES;
+        for (CABasicAnimation *part in @[scale, place]) {
+            part.duration = s->args[0];
+            part.timingFunction = [CAMediaTimingFunction functionWithControlPoints:s->radii[0] :s->radii[1] :s->radii[2] :s->radii[3]];
+            [layer addAnimation:part forKey:part == scale ? @"look.wave" : @"look.wave.place"];
+        }
+    } else {
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"backgroundColor"];
+        fade.fromValue = (__bridge id)srgb(s->color);
+        fade.duration = s->args[0];
+        [layer addAnimation:fade forKey:@"look.vanish"];
+    }
+}
+
 static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64_t identity, uint32_t instance,
                   const LayerStyle *s, const uint8_t *bytes, size_t length, const uint64_t *children, size_t count) {
     LoomMacDisplay *display = (__bridge LoomMacDisplay *)(void *)context;
@@ -1204,7 +1251,9 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             NSMutableArray *found = [NSMutableArray arrayWithCapacity:count];
             for (size_t i=0;i<count;i++) {
                 CALayer *layer = getLayer(display->_layers, children[i]);
-                if (layer) [found addObject:layer];
+                if (!layer) continue;
+                lend(display, layer);
+                [found addObject:layer];
             }
             display->_found = found;
             return true;
@@ -1216,6 +1265,12 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             }
             if (display->_preparedSources && CFDictionaryGetCount(display->_preparedSources)) CFDictionaryRemoveAllValues(display->_preparedSources);
             return true;
+        case 11: {
+            CALayer *layer = getLayer(display->_layers, identifier);
+            lend(display, layer);
+            playLook(layer, s);
+            return true;
+        }
         case 7:
             display->_fallbackReason = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
             return true;
@@ -2035,6 +2090,10 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
 
 - (BOOL)slidePage:(uint64_t)page scroll:(uint32_t)scroll distance:(double)distance scale:(CGFloat)scale {
     return NSThread.isMainThread && _handle && loom_ca_slide && loom_ca_slide(_handle,page,scroll,distance,scale,(uintptr_t)(__bridge void *)self,apply);
+}
+
+- (BOOL)lookPage:(uint64_t)page hovered:(uint64_t)hovered pressed:(uint64_t)pressed waved:(uint64_t)waved wave:(uint32_t)wave point:(CGPoint)point flags:(uint32_t)flags scale:(CGFloat)scale {
+    return NSThread.isMainThread && _handle && loom_ca_look && loom_ca_look(_handle,page,hovered,pressed,waved,wave,point.x,point.y,flags,scale,(uintptr_t)(__bridge void *)self,apply);
 }
 
 - (LoomMacDisplayResult)presentPage:(uint64_t)page scale:(CGFloat)scale {
