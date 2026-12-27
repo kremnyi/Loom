@@ -58,7 +58,11 @@ struct LoomRustPacket {
     let bytes: [UInt8]
 
     init(_ value: Value) {
+        #if compiler(>=6.4)
         if #available(macOS 26.0, *) { bytes = Self.encodeFast(value) } else { bytes = Self.encodeFallback(value) }
+        #else
+        bytes = Self.encodeFallback(value)
+        #endif
     }
 
     static func size(_ size: CGSize) -> [UInt8] {
@@ -115,6 +119,7 @@ struct LoomRustPacket {
         }
     }
 
+    #if compiler(>=6.4)
     @available(macOS 26.0, *)
     private static func encodeFast(_ value: Value) -> [UInt8] {
         var shapes = ShapeTable(), spans: [Value] = []
@@ -355,6 +360,8 @@ struct LoomRustPacket {
             return write(list, into: &span, at: p, shapes: shapes, keys: keys, longSpan: longSpan, spans: spans, spanIndex: &spanIndex, lastId: &lastId, lastIndex: &lastIndex)
         }
     }
+
+    #endif
 
     static func encodeFallback(_ value: Value) -> [UInt8] {
         var shapes = ShapeTable(), spans: [Value] = []
