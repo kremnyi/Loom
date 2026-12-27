@@ -17,7 +17,7 @@ use crate::{LoomBridgeAnswer, find, keep, with_page_snapshot};
 use loom_render::page_paint::PagePaint;
 use loom_runtime::display::{AlphaFilter, Effect, MaskKind, MaskOperand, Mixing, Op, Outline, Scene, Shell, Step};
 use loom_runtime::hashing::Map;
-use loom_runtime::layout::tree::Kind;
+use loom_runtime::layout::tree::{Kind, NIL};
 use loom_runtime::model::{Frame, Value};
 use loom_runtime::page::Snapshot;
 use std::{collections::HashMap, sync::Mutex};
@@ -2385,6 +2385,40 @@ pub(crate) fn letters(handle: u64, page: u64, node: u32, ordinal: u32) -> Option
     let state = state.try_lock().ok()?;
     let mut nodes = state.previous.nodes.iter();
     nodes.find(|(_, node)| node.style.kind == 9 && node.identity == identity).map(|(id, _)| *id)
+}
+
+#[repr(C)]
+#[derive(Default, Debug, PartialEq)]
+pub(crate) struct Viewport {
+    pub(crate) last: u64,
+    pub(crate) frame: [f64; 4],
+}
+
+pub(crate) fn viewport(handle: u64, page: u64, scroll: u32) -> Option<Viewport> {
+    let state = find::<Mutex<Presenter>>(handle)?;
+    let state = state.try_lock().ok()?;
+    let nodes = &state.previous.nodes;
+    with_page_snapshot(page, |s| {
+        let scroll = s.layout.element(scroll as usize)?;
+        let holds = |id: u64, node: &Node| {
+            let own = (!is_root(id)).then(|| s.layout.element(node.instance as usize)).flatten();
+            own.is_some_and(|e| s.layout.is_inside(e, scroll))
+        };
+        let mut last = nodes.iter().rev().find(|(id, node)| holds(*id, node))?.0;
+        while let Some((id, _)) = nodes.iter().find(|(id, node)| node.children.contains(&last) && holds(*id, node)) {
+            last = *id;
+        }
+        let tree = &s.layout.layout.tree;
+        let mut frame = tree.n(scroll).frame;
+        let mut at = tree.n(scroll).parent;
+        while at != NIL {
+            let (outer, offset) = (tree.n(at).frame, tree.offset(at));
+            frame.x += outer.x - offset.x;
+            frame.y += outer.y - offset.y;
+            at = tree.n(at).parent;
+        }
+        Some(Viewport { last, frame: [frame.x, frame.y, frame.width, frame.height] })
+    })?
 }
 
 pub(crate) fn route(handle: u64, page: u64, index: usize, element: Option<(u32, u32)>) -> Option<()> {

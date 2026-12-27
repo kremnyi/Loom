@@ -96,7 +96,7 @@ extension LoomLayerScrollMotion {
             place(e, y)
         }
         movedUnderPointer = e
-        if !view.rustDeferredLayout { (e.renderObject as? ScrollLayer)?.flashIndicator() }
+        (e.renderObject as? ScrollLayer)?.flashIndicator()
     }
 
     func releaseTrackpad(_ e: Element, _ s: State) {
