@@ -50,6 +50,8 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
             leave_local: optional_point(leave)?,
             content_changed,
         },
+        &[Input::Int(2), Input::Null] => Control::HoverAction(None),
+        &[Input::Int(2), x, y] => Control::HoverAction(Some(point(x, y)?)),
         &[
             Input::Int(3),
             x,

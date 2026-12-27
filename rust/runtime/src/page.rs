@@ -511,8 +511,15 @@ impl<'doc> Page<'doc> {
             return Err(Error::PageFault);
         }
         let before = self.session.revision();
+        let hovers = self.interaction.as_mut().filter(|state| state.controls.keeps_hover());
+        let held = hovers.map(|state| (state.controls.capture(&mut self.session), state));
         let answer = catch_unwind(AssertUnwindSafe(|| run(&mut self.session)));
-        self.host_changed |= self.session.revision() != before;
+        if self.session.revision() != before {
+            self.host_changed = true;
+            if let Some((captured, state)) = held {
+                state.controls.rebind(captured, &mut self.session);
+            }
+        }
         answer.unwrap_or_else(|_| {
             self.failed = true;
             Err(Error::PageFault)
@@ -1301,6 +1308,26 @@ impl<'doc> Page<'doc> {
             .interaction
             .as_ref()
             .and_then(|state| state.view.tooltip_for_identity(identity)))
+    }
+
+    pub fn hover_moves(&mut self, point: Point, slide: Option<(u32, f64)>) -> Result<bool> {
+        self.sync_controls()?;
+        let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = interaction.view.scene().ok_or(Error::PageFault)?;
+        if !interaction.controls.hears_hover(&scene) {
+            return Ok(false);
+        }
+        let place = slide.and_then(|(scroll, distance)| {
+            let known = scene.tree.nodes.get_mut(scroll as usize)?.scroll_offset.as_mut()?;
+            let place = *known;
+            known.y += distance;
+            Some((scroll, place))
+        });
+        let moves = interaction.controls.hover_moves(&scene, point);
+        if let Some((scroll, place)) = place {
+            scene.tree.nodes[scroll as usize].scroll_offset = Some(place);
+        }
+        Ok(moves)
     }
 
     pub fn set_keeps_hovered(&mut self, on: bool) {

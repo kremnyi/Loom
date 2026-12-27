@@ -161,7 +161,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let event = super::interaction::control(event)?;
                     let point = match event {
                         Control::ClickPress { point, .. } | Control::Hover { point, .. } => Some(point),
-                        Control::MovePress { .. } | Control::Release { .. } | Control::CancelPress => None,
+                        Control::MovePress { .. } | Control::Release { .. } | Control::CancelPress | Control::HoverAction(_) => None,
                         _ => return None,
                     };
                     if let Some(point) = point {
@@ -173,6 +173,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let window = Point { x: number(wx)?, y: number(wy)? };
                     let allows_focus = match event { Control::ClickPress { point, .. } => !live.page.declines_focus_at(point).ok()?, _ => false };
                     let revision = live.page.snapshot().ok()?.revision;
+                    live.page.set_keeps_hovered(true);
                     let (snapshot, changes) = live.page.step_inputs(&[], &[TimedInput { time: surface.now, event }], surface, &mut live.metrics,
                         |_, local, _| Tap { local: local.unwrap_or_default(), window, modifiers }).ok()?;
                     let changed = revision != snapshot.revision || !changes.is_empty() || live.metrics.missing;

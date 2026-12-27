@@ -3082,8 +3082,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func updateHover(_ p: CGPoint?, scrolled scroll: Element? = nil) {
         renderer.pointerTransforms?.move(to: p)
+        if scroll == nil { followRustHover(p) }
         var found = hoverTargets(at: p)
-        if runtime.hoverHandlers,
+        if runtime.hoverHandlers, rustPage?.hearsHover != true,
            hoverHandler.update(found.action, cause: scroll == nil ? .move : .content, leavingAt: { old in p.map { hoverLocal(old, $0) } },
                                perform: { runtime.perform(action: $0, on: $1, arguments: $2) }, searchAgain: { if let scroll { refreshHover(scrolled: scroll) } }) { found = hoverTargets(at: p) }
         if runtime.scrubHandlers { updateScrubHover(found.scrub, at: p) }
@@ -3099,9 +3100,22 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard let point = hoverWindowPoint, hearsPointer,
               pointerLockState == nil, !Self.primaryButtonDown(), !isHiddenOrHasHiddenAncestor, !isCoveredByViewAbove(at: point) else { return }
         let local = convert(point, from: nil)
+        followRustHover(local, scrolled: true)
         withPointerHits(at: local) {
             if hit(runtime.root, local, { $0 === scroll }) != nil { updateHover(local, scrolled: scroll) }
         }
+    }
+
+    private func followRustHover(_ p: CGPoint?, scrolled: Bool = false) {
+        guard let page = rustPage, page.hearsHover, runtime.document.uses(.onHover), p != nil || rustHover else { return }
+        endSwiftHover()
+        rustHover = p != nil
+        page.hover(at: p, window: hoverWindowPoint ?? .zero, scrolled: scrolled)
+    }
+
+    private func endSwiftHover() {
+        guard hoverHandler.element != nil else { return }
+        hoverHandler.update(nil, cause: .move, leavingAt: { _ in nil }, perform: { runtime.perform(action: $0, on: $1, arguments: $2) }, searchAgain: {})
     }
 
     private func hoverLocal(_ e: Element, _ p: CGPoint) -> CGPoint {
@@ -5501,7 +5515,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             onHostPointerMove?(p)
             return
         }
-        leaveRustHover()
         prepareInput()
         withPointerHits(at: p) {
             updateLinkCursor(p)
@@ -5519,7 +5532,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard trackPointerHover(at: windowPoint) else { return }
         let p = convert(windowPoint, from: nil)
         if !(tracksPointerDuringDrag && LoomView.primaryButtonDown()), !followPageHover(event, at: p) {
-            leaveRustHover()
             prepareInput()
             updateHover(p)
             updateChartHover(p)
@@ -5530,6 +5542,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func mouseExited(with event: NSEvent) { clearPointerHover() }
 
     private func followPageHover(_ event: NSEvent, at point: CGPoint) -> Bool {
+        if rustPage?.hearsHover == true { endSwiftHover() }
         guard let name = pagePointer(2, event: event, extra: [.null, .bool(false)])?.cursor else { return false }
         rustHover = true
         let cursor = pointerCursor.map { $0(point) } ?? Self.cursor(named: name)
@@ -5538,14 +5551,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return true
     }
 
-    private func leaveRustHover() {
-        guard rustHover else { return }
-        rustHover = false
-        _ = rustPage?.pointer(2, at: CGPoint(x: bounds.minX - 1, y: bounds.minY - 1), window: hoverWindowPoint ?? .zero, flags: 0, extra: [.null, .bool(false)])
-    }
-
     private func clearPointerHover() {
-        leaveRustHover()
         hoverWindowPoint = nil
         updateLinkCursor(nil)
         updateTextActionHover(nil)

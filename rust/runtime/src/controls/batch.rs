@@ -297,6 +297,7 @@ pub enum Input<'a> {
         leave_local: Option<Point>,
         content_changed: bool,
     },
+    HoverAction(Option<Point>),
     Finger {
         event: FingerEvent,
         point: Point,
@@ -1248,6 +1249,11 @@ impl Controls {
                 } => {
                     let relights = content_changed || !is_held || self.presses_view(scene);
                     self.hover(scene, point, leave_local, content_changed, relights, input.time);
+                }
+                Input::HoverAction(point) => {
+                    self.leave_removed();
+                    let hit = point.and_then(|p| self.hover_targets(scene, p, 1).targets[0]);
+                    self.hover_action(scene, hit.map(|h| Hit { instance: h.instance, point: h.local }), None, point, false);
                 }
                 Input::Finger {
                     event,
@@ -2309,19 +2315,9 @@ impl Controls {
         })
     }
 
-    fn hover(&mut self, scene: &Scene<'_>, p: Point, leave: Option<Point>, content: bool, relights: bool, time: f64) {
+    fn hover_targets(&mut self, scene: &Scene<'_>, p: Point, questions: u8) -> super::pointer::HoverTargets {
         use super::pointer::{HoverCandidate, HoverTargets};
-        if std::mem::take(&mut self.hover_is_removed) {
-            self.changes.push(Change::LeaveHovered);
-        }
-        let questions = scene
-            .targets
-            .get(scene.root as usize)
-            .and_then(|t| t.hover_questions)
-            .unwrap_or(u8::MAX);
-        let rests = self.press.is_none() && self.drag.as_ref().is_none_or(|drag| !drag.active);
-        let asks_tips = self.tips.is_some() && rests;
-        let mut targets = HoverTargets::new(if asks_tips { questions } else { questions & !64 });
+        let mut targets = HoverTargets::new(questions);
         if !targets.complete() && !self.holds_bar() {
             self.walk.first(&scene.tree, scene.root, p, |hit| {
                 if let Some(t) = scene.targets.get(hit.instance as usize) {
@@ -2342,6 +2338,40 @@ impl Controls {
             });
         }
         targets.drop_busy();
+        targets
+    }
+
+    pub(crate) fn hears_hover(&self, scene: &Scene<'_>) -> bool {
+        self.hover.is_some()
+            || self.hover_is_removed
+            || scene.targets.get(scene.root as usize).and_then(|t| t.hover_questions).unwrap_or(u8::MAX) & 1 != 0
+    }
+
+    pub(crate) fn hover_moves(&mut self, scene: &Scene<'_>, p: Point) -> bool {
+        if self.hover_is_removed {
+            return true;
+        }
+        let next = self.hover_targets(scene, p, 1).targets[0];
+        next.map(|h| h.instance) != self.hover
+            || next.is_some_and(|h| scene.targets[h.instance as usize].hover_point && h.local != self.hover_point)
+    }
+
+    fn leave_removed(&mut self) {
+        if std::mem::take(&mut self.hover_is_removed) {
+            self.changes.push(Change::LeaveHovered);
+        }
+    }
+
+    fn hover(&mut self, scene: &Scene<'_>, p: Point, leave: Option<Point>, content: bool, relights: bool, time: f64) {
+        self.leave_removed();
+        let questions = scene
+            .targets
+            .get(scene.root as usize)
+            .and_then(|t| t.hover_questions)
+            .unwrap_or(u8::MAX);
+        let rests = self.press.is_none() && self.drag.as_ref().is_none_or(|drag| !drag.active);
+        let asks_tips = self.tips.is_some() && rests;
+        let targets = self.hover_targets(scene, p, if asks_tips { questions } else { questions & !64 });
         let hit_for = |index: usize| {
             targets.targets[index].map(|h| Hit {
                 instance: h.instance,
@@ -2366,7 +2396,10 @@ impl Controls {
             self.changes.push(Change::HoverContent(content_target));
         }
         self.scrub_hover(scene, hit_for(3));
-        let hit = hit_for(0);
+        self.hover_action(scene, hit_for(0), leave, Some(p), content);
+    }
+
+    fn hover_action(&mut self, scene: &Scene<'_>, hit: Option<Hit>, leave: Option<Point>, p: Option<Point>, content: bool) {
         let next = hit.map(|h| h.instance);
         if self.hover == next {
             if let Some(h) = hit
@@ -2377,7 +2410,7 @@ impl Controls {
             }
             return;
         }
-        let leave = leave.or_else(|| self.point_in_left_view(scene, p));
+        let leave = leave.or_else(|| self.point_in_left_view(scene, p?));
         if let Some(old) = self.hover
             && self.emit_hover(scene, old, false, leave)
             && content
@@ -2410,6 +2443,10 @@ impl Controls {
         let [pressed, colored, content] = [self.press_look, self.hover_color, self.hover_content]
             .map(|index| instances.get(index? as usize).map(|instance| instance.identity));
         crate::layout::Pointed { pressed, colored, content }
+    }
+
+    pub(crate) fn keeps_hover(&self) -> bool {
+        self.keeps_hovered && self.hover.is_some()
     }
 
     pub(crate) fn capture(&self, session: &mut crate::session::Session<'_>) -> CapturedInstances {

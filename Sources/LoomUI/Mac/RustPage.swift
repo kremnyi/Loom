@@ -2342,6 +2342,21 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return (result.focus, result.cursor)
     }
 
+    var hearsHover: Bool { isLive && view.runtime.pageSession is LoomRustSession }
+
+    func hover(at p: CGPoint?, window: CGPoint, scrolled: Bool) {
+        guard !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return }
+        flushPendingSync()
+        let point = p.map(view.projectedPoint(fromView:))
+        if scrolled, let point, !view.runtime.hasPendingChanges {
+            var reader = observe([.string("hoverMoves"), .double(point.x), .double(point.y), slid.map(Value.int) ?? .null, .double(shown)])
+            if reader?.byte() == 0 { return }
+        }
+        if shown != 0 { surface = nil; sync(.scroll); flushPendingSync() }
+        guard let result = session.pointer([.int(2)] + (point.map { [.double($0.x), .double($0.y)] } ?? [.null]), window: window, flags: 0, time: frameTime), result.changed else { return }
+        surface = nil; view.updateIfPending(); sync(.update)
+    }
+
     func tooltipRegions(in clip: CGRect) -> [LoomTooltipRegion]? {
         guard var reader = answer([.string("tooltips"), .double(clip.minX), .double(clip.minY), .double(clip.width), .double(clip.height), slid.map(Value.int) ?? .null, .double(shown)]),
               let count = reader.count() else { return nil }

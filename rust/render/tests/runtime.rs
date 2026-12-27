@@ -9024,3 +9024,71 @@ ChartLegend(
     assert!(!page.snapshot().unwrap().moves_on);
 }
 
+
+#[test]
+fn a_row_that_scrolls_away_under_a_resting_pointer_hears_it() {
+    use loom_runtime::controls::{Point, batch::{Input, TimedInput}, actions::Tap};
+    use loom_runtime::page::{Page, Surface};
+    let rows = |action: &str| compiled(&format!(r##"
+state heard = ""
+ScrollView {{ List(spacing: 0) {{ for i in range(40) key i {{
+    Rect().fill("#204060").frame(height: 40).fillWidth(){action}
+}} }} }}.fillWidth().fillHeight().id("list")
+"##));
+    let surface = Surface { viewport: Size { width: 200., height: 300. }, ..Surface::default() };
+    let (rest, nowhere) = (Point { x: 100., y: 100. }, Point { x: 100., y: -50. });
+
+    let bytes = rows("");
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let list = page.scroll_instance(Some("list")).unwrap();
+    assert!(!page.hover_moves(rest, Some((list, 40.))).unwrap());
+
+    let bytes = rows(r#".onHover { heard = heard + (hovering ? "+" : "-") + str(i) }"#);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    page.set_keeps_hovered(true);
+    let send = |page: &mut Page<'_>, point| {
+        let input = TimedInput { time: 0., event: Input::HoverAction(point) };
+        page.step_inputs(&[], &[input], surface, &mut Room, |_, _, _| Tap::default()).unwrap();
+    };
+    let heard = |page: &Page<'_>| {
+        let session = page.snapshot().unwrap().session;
+        session.values().text(session.state()[0]).unwrap()
+    };
+    assert!(!page.hover_moves(nowhere, None).unwrap());
+    send(&mut page, Some(rest));
+    let list = page.scroll_instance(Some("list")).unwrap();
+    assert!(!page.hover_moves(rest, None).unwrap());
+    assert!(!page.hover_moves(rest, Some((list, 10.))).unwrap());
+    assert!(page.hover_moves(rest, Some((list, 40.))).unwrap());
+    assert!(!page.hover_moves(rest, None).unwrap());
+    let below = Point { y: 140., ..rest };
+    send(&mut page, Some(below));
+    assert_eq!(heard(&page), "+2-2+3");
+    send(&mut page, None);
+    assert_eq!(heard(&page), "+2-2+3-3");
+}
+
+#[test]
+fn a_hovered_row_that_the_host_removes_hears_it() {
+    use loom_runtime::controls::{Point, batch::{Input, TimedInput}, actions::Tap};
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input as Value}, host::Effect};
+    let bytes = compiled(r##"
+state count = 40
+ScrollView { List(spacing: 0) { for i in range(count) key i {
+    Rect().fill("#204060").frame(height: 40).fillWidth().onHover { emit("hover", i, hovering) }
+} } }.fillWidth().fillHeight()
+"##);
+    let surface = Surface { viewport: Size { width: 200., height: 300. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    page.set_keeps_hovered(true);
+    let hover = |page: &mut Page<'_>, y| {
+        let input = TimedInput { time: 0., event: Input::HoverAction(Some(Point { x: 100., y })) };
+        page.step_inputs(&[], &[input], surface, &mut Room, |_, _, _| Tap::default()).unwrap();
+        let session = page.snapshot().unwrap().session;
+        session.effects().iter().filter(|effect| matches!(effect, Effect::Emit { .. })).count()
+    };
+    assert_eq!(hover(&mut page, 220.), 1);
+    page.with_session(|session| session.step(&[Event::Set(SlotId(0), Value::Int(2))]).map(drop)).unwrap();
+    page.step(&[], &[], surface, &mut Room).unwrap();
+    assert_eq!(hover(&mut page, 20.), 2);
+}
