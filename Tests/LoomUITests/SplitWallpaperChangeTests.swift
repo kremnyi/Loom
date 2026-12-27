@@ -60,6 +60,15 @@ final class SplitWallpaperChangeTests: XCTestCase {
         set(.color(white), false); spin(); split.view.isHidden = true; set(.color(dark), true); spin(); split.view.isHidden = false; check("hidden", [14, 22, 33, 255])
         set(.color(white), false); spin(); split.view.removeFromSuperview(); set(.color(dark), true); spin(); window.contentView!.addSubview(split.view); check("out of the window", [14, 22, 33, 255])
         set(.color(white), false); spin(); LoomAppearance.change { set(.color(dark), true); split.setFrame(990, split) ; split.layout() }; check("with a layout", [14, 22, 33, 255])
+        for (name, inChange) in [("appearance before", true), ("appearance after", false)] {
+            window.appearance = NSAppearance(named: .aqua); set(.color(white), false); check("day appearance", [255, 255, 255, 255])
+            LoomAppearance.change {
+                if inChange { window.appearance = NSAppearance(named: .darkAqua) }
+                set(.color(dark), true)
+                if !inChange { window.appearance = NSAppearance(named: .darkAqua) }
+            }
+            check(name, [14, 22, 33, 255])
+        }
         window.close()
     }
 }
