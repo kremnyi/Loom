@@ -40,6 +40,7 @@ final class SplitWallpaperChangeTests: XCTestCase {
             spin()
             let found = pixel(split.view)
             print("WALL", name, found, "live", split.view.rustPage?.isLive as Any, "failed", split.view.rustPage?.hasFailed as Any)
+            XCTAssertEqual([split.view.rustPage?.isLive, split.view.rustPage?.hasFailed], [true, false], "\(name): no Rust page", line: line)
             if zip(found, expected).contains(where: { abs($0 - $1) > 3 }) { print("WALLTREE", name, "\n" + tree(split.view.layer!)) }
             XCTAssertEqual(found.enumerated().filter { abs($0.element - expected[$0.offset]) > 3 }.count, 0, "\(name) \(found)", line: line)
         }

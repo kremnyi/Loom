@@ -463,7 +463,11 @@ final class LoomRustPage {
 
     private static func splices(_ old: [Value], _ new: [Value]) -> [Value] {
         func splice(_ at: Int, _ count: Int, _ rows: ArraySlice<Value>) -> Value { .list([.int(5), .int(at), .int(count), .list(Array(rows))]) }
-        guard old.count != new.count else { return new.indices.filter { old[$0] != new[$0] }.map { splice($0, 1, new[$0 ... $0]) } }
+        if old.count == new.count {
+            var changed: [Value] = []
+            for index in new.indices where old[index] != new[index] { changed.append(splice(index, 1, new[index ... index])) }
+            return changed
+        }
         let shared = min(old.count, new.count)
         let start = (0 ..< shared).first { old[$0] != new[$0] } ?? shared
         let end = (0 ..< shared - start).first { old[old.count - 1 - $0] != new[new.count - 1 - $0] } ?? shared - start
