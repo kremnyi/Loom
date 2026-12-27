@@ -216,7 +216,7 @@ final class LoomLayerScrollMotion {
         view.scrollByUser(e, by: dy)
         view.scrollMotionStep = false
         movedUnderPointer = e
-        if !view.rustDeferredLayout { (e.renderObject as? ScrollLayer)?.flashIndicator() }
+        (e.renderObject as? ScrollLayer)?.flashIndicator()
     }
 
     private func reportWheel(_ e: Element) {
@@ -360,7 +360,7 @@ final class LoomLayerScrollMotion {
         if view.rustDeferredLayout {
             guard e.kind != .hscroll, e.style.scrollIndicators else { return nil }
             return LoomScrollTrack(width: e.frame.width, height: e.frame.height, contentHeight: e.contentSize.height, scrollerInsets: e.shownScrollerInsets,
-                chromeInsets: (e.contentInsetTop, e.contentInsetBottom), style: LoomScrollIndicator.style, minimumTrack: LoomScroller.shortest).map { (nil, $0) }
+                chromeInsets: (e.contentInsetTop, e.contentInsetBottom), style: LoomScrollIndicator.style, minimumTrack: LoomScroller.shortest).map { (e.renderObject as? ScrollLayer, $0) }
         }
         guard let layer = e.renderObject as? ScrollLayer, !layer.horizontal, layer.showsIndicator else { return nil }
         return layer.scrollTrack(contentSize: e.contentSize).map { (layer, $0) }
@@ -413,7 +413,7 @@ final class LoomLayerScrollMotion {
     func scrollerMouseUp(at p: CGPoint) -> Bool {
         guard let drag = knobDrag else { return false }
         knobDrag = nil
-        if view?.rustDeferredLayout != true { (drag.element.renderObject as? ScrollLayer)?.flashIndicator() }
+        (drag.element.renderObject as? ScrollLayer)?.flashIndicator()
         hover(at: p)
         return true
     }
@@ -422,7 +422,7 @@ final class LoomLayerScrollMotion {
         guard let view, let name = LoomKeyNames.navigation(event.keyCode), let e = view.layerScrollTarget(at: nil),
               let step = LoomFocusedControlKey.scrollStep(for: name, back: event.eventModifiers.contains(.shift), page: e.pageDistance) else { return false }
         view.scroll(e, toOffset: e.clampedScrollOffset(e.scrollOffset.y + step), animated: !event.isARepeat)
-        if !view.rustDeferredLayout { (e.renderObject as? ScrollLayer)?.flashIndicator() }
+        (e.renderObject as? ScrollLayer)?.flashIndicator()
         return true
     }
 }
@@ -450,7 +450,7 @@ extension LoomView {
     }
 
     func didAutoscroll(_ e: Element) {
-        if !rustDeferredLayout { (e.renderObject as? ScrollLayer)?.flashIndicator() }
+        (e.renderObject as? ScrollLayer)?.flashIndicator()
     }
 
     var handlesLiveScroll: Bool { runtime.hasHandler(Self.liveScrollHandler) }
