@@ -188,6 +188,7 @@ enum {
 @public
     uint32_t _dirty;
     uint32_t _poolKind;
+    id _kept;
     CGRect _mBounds;
     CGPoint _mPos;
     float _mOpacity;
@@ -718,6 +719,7 @@ static BOOL beganFrame;
 @public
     CGImageRef _image;
     NSInteger _job;
+    LoomMacLayerPaint _paint;
     CGFloat _scale;
     CALayerContentsGravity _gravity;
     BOOL _clips, _antialiased;
@@ -746,6 +748,7 @@ static void recyclePaint(const void *key, const void *value, void *context) {
         LoomMacImagePaint *p = obj;
         if (p->_image) { CGImageRelease(p->_image); p->_image = NULL; }
         p->_gravity = nil;
+        p->_paint = nil;
         p->_job = -1;
         if (!paintPool) paintPool = [NSMutableArray arrayWithCapacity:64];
         if (paintPool.count < 256) [paintPool addObject:p];
@@ -773,6 +776,12 @@ id LoomMacPaintDeferred(NSInteger job, CGFloat scale, CALayerContentsGravity gra
     p->_clips = NO;
     p->_center = CGRectMake(0, 0, 1, 1);
     p->_antialiased = YES;
+    return p;
+}
+
+id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, LoomMacLayerPaint paint) {
+    LoomMacImagePaint *p = LoomMacPaintDeferred(-1, scale, gravity);
+    p->_paint = paint;
     return p;
 }
 
@@ -866,6 +875,7 @@ static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
     if (layer.animationKeys.count || layer.mask.name) { [layer removeFromSuperlayer]; retireObject(layer); return; }
     if ([layer isKindOfClass:LoomDisplayLayer.class]) {
         LoomDisplayLayer *dl = (LoomDisplayLayer *)layer;
+        dl->_kept = nil;
         uint32_t d = dl->_dirty;
         if (!(d & LoomDirtyUnpoolable)) {
             uint32_t bucket = dl->_poolKind;
@@ -1250,7 +1260,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             CALayer *parent = root ? contentLayer(root) : getLayer(display->_layers, identifier);
             if ([parent isKindOfClass:LoomDisplayLayer.class]) {
                 if (count > 0) ((LoomDisplayLayer *)parent)->_dirty |= LoomDirtySublayers;
-                else ((LoomDisplayLayer *)parent)->_dirty &= ~LoomDirtySublayers;
+                else if (!((LoomDisplayLayer *)parent)->_kept) ((LoomDisplayLayer *)parent)->_dirty &= ~LoomDirtySublayers;
             }
             if (s->kind == wallpaperPattern) {
                 NSMutableArray *order = [NSMutableArray arrayWithCapacity:count];
@@ -2012,7 +2022,10 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                     }
                     dlSetClips(dl, p->_clips || s->radii[0] > 0);
                     if (!CGRectEqualToRect(dl->_mCenter, p->_center)) { dl->_mCenter = p->_center; dl.contentsCenter = p->_center; }
-                    if (p->_job >= 0) {
+                    dl->_kept = p->_paint ? p->_paint(dl, dl->_kept) : nil;
+                    if (dl->_kept) {
+                        dl->_dirty |= LoomDirtySublayers;
+                    } else if (p->_job >= 0) {
                         if (display.bindDeferredPaint) display.bindDeferredPaint(p->_job, dl);
                     } else {
                         dl.contents = (__bridge id)p->_image;
@@ -2027,7 +2040,9 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                     BOOL clips = p->_clips || s->radii[0] > 0;
                     if (layer.masksToBounds != clips) layer.masksToBounds = clips;
                     if (!CGRectEqualToRect(layer.contentsCenter, p->_center)) layer.contentsCenter = p->_center;
-                    if (p->_job >= 0) {
+                    if (p->_paint) {
+                        p->_paint(layer, nil);
+                    } else if (p->_job >= 0) {
                         if (display.bindDeferredPaint) display.bindDeferredPaint(p->_job, layer);
                     } else {
                         layer.contents = (__bridge id)p->_image;
@@ -2037,6 +2052,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 break;
             }
             if (dl) {
+                dl->_kept = nil;
                 dlClearContents(dl);
                 dlSetEdges(dl, kAllEdges);
             } else if (layer.contents) {
