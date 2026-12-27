@@ -1,5 +1,6 @@
 #if LOOM_PORTABLE
 import LoomCore
+import LoomLayoutPlans
 import LoomNavigation
 @testable import LoomUI
 import XCTest
@@ -17,7 +18,7 @@ final class SplitHostTests: XCTestCase {
 
     private final class Columns: LoomSplitDelegate {
         let window: LoomViewWindow, split: LoomSplit, list = Pane(), chat = Pane()
-        var width: CGFloat = 300
+        var width: CGFloat = 300, reserved: CGFloat = 0, time = 0.0
 
         init(width total: CGFloat) {
             window = LoomViewWindow(size: CGSize(width: total, height: 300))
@@ -40,6 +41,23 @@ final class SplitHostTests: XCTestCase {
                 split.insert(pane: list, proportion: LoomSplitProportion(min: size, max: size), at: 0)
             }
             if !split.contains(pane: chat) { split.insert(pane: chat, proportion: LoomSplitProportion(min: 380, max: .greatestFiniteMagnitude), at: state == .single ? 0 : 1) }
+        }
+
+        func fold(_ width: CGFloat, folders: Pane, side: LoomSplitSidebarSide) {
+            split.updateSidebarLayout(animated: true) {
+                split.sidebarSide = side
+                split.setSidebarAccessory(pane: folders, side: side, width: width, collapsedWidth: width)
+            }
+        }
+
+        func seam(after seconds: Double, right: Bool = false, line: UInt = #line) -> CGFloat {
+            time += seconds
+            split.stepAnimations()
+            split.layoutSubtreeIfNeeded()
+            let list = list.splitPaneView.frame, page = chat.splitPaneView.frame, width = split.bounds.width
+            XCTAssertEqual(right ? list.minX : list.maxX, right ? page.maxX - chat.slot.1 + reserved : page.minX + chat.slot.0, line: line)
+            XCTAssertTrue(right ? page.minX + chat.slot.0 <= 0 : page.maxX >= width, line: line)
+            return right ? width - list.minX : list.maxX
         }
 
         func splitViewIsCanMinimisize() -> Bool { true }
@@ -160,6 +178,61 @@ final class SplitHostTests: XCTestCase {
         XCTAssertEqual(columns.chat.slot.1, 0)
         XCTAssertNil(info.splitPaneView.superview)
         XCTAssertEqual(info.events, ["shown", "hidden"])
+    }
+
+    private final class Owner: LoomSplitTrailingOwner {
+        let host = LoomView(document: LoomPlans.split, frame: CGRect(x: 0, y: 0, width: 1400, height: 300))
+        let splitOwnerIsCovered = false, splitOwnerNavigationMinY: CGFloat = 0
+        func splitTrailingHost(reservedWidth: CGFloat?) -> LoomView? { host }
+    }
+
+    func testTheChatSlidesWithTheListWhenTheFoldersChangeTheirWidth() throws {
+        for (old, new, side) in [(90, 40, .leading), (40, 90, .leading), (90, 40, .trailing), (40, 90, .trailing)] as [(CGFloat, CGFloat, LoomSplitSidebarSide)] {
+            let columns = Columns(width: 1400), split = columns.split, folders = Pane(), info = Pane(), owner = Owner(), button = LoomHostView(frame: CGRect(x: 500, y: 50, width: 20, height: 20)), right = side == .trailing
+            split.clockNow = { columns.time }
+            split.insert(pane: folders, proportion: LoomSplitProportion(min: old, max: old), at: 0)
+            for view in [owner.host, button] { columns.chat.splitPaneView.addSubview(view) }
+            columns.reserved = 320
+            split.setTrailing(pane: info, width: 320, minimumLeadingWidth: 380, owner: owner)
+            split.sidebarSide = side
+            split.setSidebarAccessory(pane: folders, side: side, width: old, collapsedWidth: old)
+            split.layout()
+            columns.fold(new, folders: folders, side: side)
+            var slots = Set<CGFloat>()
+            let seams = [0, 9, 0.05, 0.05, 0.05, 0.25].map { seconds -> CGFloat in
+                let seam = columns.seam(after: seconds, right: right), page = frame(columns.chat), place = right ? 1400 - seam : 1400
+                slots.insert(columns.chat.slot.0 + columns.chat.slot.1)
+                XCTAssertEqual(page.minX + frame(info).width + (info.splitPaneView.superview?.frame.minX ?? 0), place)
+                XCTAssertTrue(split.view.hitTest(CGPoint(x: page.minX + 501, y: 60)) === button)
+                return seam
+            }
+            XCTAssertEqual([seams[0], seams[1], seams[5]], [300 + old, 300 + old, 300 + new])
+            XCTAssertEqual(seams[3], 300 + (old + new) / 2, accuracy: 1)
+            XCTAssertEqual(Set(seams).count, 5)
+            XCTAssertLessThanOrEqual(slots.count, 2, "the chat is not laid out again on every frame")
+            XCTAssertFalse(split.isAnimating)
+        }
+    }
+
+    func testASlideTurnsWhereItIsAndEndsAtOnceWithAResizeOrWithoutMotion() {
+        defer { LoomPortableInput.shared.reducesMotion = false }
+        let columns = Columns(width: 1400), folders = Pane()
+        columns.split.clockNow = { columns.time }
+        columns.split.insert(pane: folders, proportion: LoomSplitProportion(min: 40, max: 40), at: 0)
+        columns.fold(40, folders: folders, side: .leading)
+        columns.split.setFrameSize(CGSize(width: 1300, height: 300))
+        columns.fold(90, folders: folders, side: .leading)
+        let half = [0, 0, 0.1].map { columns.seam(after: $0) }[2]
+        XCTAssertEqual(half, 365, accuracy: 1)
+        columns.fold(40, folders: folders, side: .leading)
+        XCTAssertEqual(columns.seam(after: 0), half)
+        XCTAssertGreaterThan(columns.seam(after: 0), 340)
+        columns.split.setFrameSize(CGSize(width: 1200, height: 300))
+        XCTAssertEqual(columns.seam(after: 0), 340)
+        LoomPortableInput.shared.reducesMotion = true
+        columns.fold(90, folders: folders, side: .leading)
+        XCTAssertEqual(columns.seam(after: 0), 390)
+        XCTAssertFalse(columns.split.isAnimating)
     }
 
     func testSplitHiddenHoverCursorAndVisibilityFollowHostState() {
