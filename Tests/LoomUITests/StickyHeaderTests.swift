@@ -142,6 +142,34 @@ final class StickyHeaderTests: XCTestCase {
         XCTAssertTrue(try views(view, row: 0).allSatisfy { $0.zPosition == 0 })
     }
 
+    func testPinnedRowsBehindARustPageRestAndAreHitWhereTheyStand() throws {
+        for source in [Self.source, Self.mixed] {
+            let (drawn, first) = try make(Self.rows(sections: 12), source: source)
+            let (resting, second) = try make(Self.rows(sections: 12), source: source)
+            defer { [first, second].forEach { $0.close() } }
+            resting.restRows(true)
+            for y in [0, 20, 100, 235, 264, 300, 1_500, 90, 0, 100] as [CGFloat] {
+                for view in [drawn, resting] { scroll(view, to: y) }
+                let pins = [drawn, resting].map { list($0)?.pinnedRow }
+                XCTAssertEqual(pins[0]?.row.locals.last?.asInt, pins[1]?.row.locals.last?.asInt, "\(y)")
+                XCTAssertEqual(pins[0]?.dy, pins[1]?.dy, "\(y)")
+                let rows = try XCTUnwrap(list(resting)).children
+                XCTAssertTrue(rows.allSatisfy { Renderer.topLayers($0).isEmpty && !$0.touched }, "\(y)")
+                for at in stride(from: CGFloat(1), to: 600, by: 9) {
+                    let hits = [drawn, resting].map { view in view.hit(view.runtime.root, CGPoint(x: 50, y: at)) { $0.kind == .rect } }
+                    XCTAssertEqual(hits[0]?.1, hits[1]?.1, "\(y) \(at)")
+                    XCTAssertEqual(hits[0]?.0.locals.last?.asInt, hits[1]?.0.locals.last?.asInt, "\(y) \(at)")
+                }
+            }
+            resting.restRows(false)
+            let places = try [drawn, resting].map { view in
+                try XCTUnwrap(list(view)?.lazyRows).prefix(14).map { $0.map(Renderer.topLayers)?.map { [$0.frame.minY, $0.frame.height, $0.zPosition] } ?? [] }
+            }
+            XCTAssertEqual(places[0], places[1])
+            XCTAssertEqual(places[1].first?.first?.last, 1)
+        }
+    }
+
     func testAnAnimatedUpdateLeavesThePinnedHeaderOfAMixedRowAtRest() throws {
         let (view, window) = try make(Self.rows(sections: 12), source: Self.mixed)
         defer { window.close() }

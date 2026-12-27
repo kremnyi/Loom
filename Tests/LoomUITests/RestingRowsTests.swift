@@ -84,6 +84,21 @@ final class RestingRowsTests: XCTestCase {
         XCTAssertEqual(LoomRestingRows.row(of: nested)?.parent?.isLazy, true)
     }
 
+    func testAShiftOfTheListLeavesRestingRowsUntouched() throws {
+        let view = try makeList()
+        let scroll = try XCTUnwrap(view.firstScroll()), rows = try XCTUnwrap(view.runtime.lazyForEaches.first)
+        view.restRows(true)
+        let awake = try XCTUnwrap(view.element(id: "row 1"))
+        view.drawForItself(awake)
+        scroll.touchRows(of: [rows], except: view.renderer.restingRows.rests)
+        XCTAssertEqual(rows.children.filter(\.touched).count, 1)
+        XCTAssertTrue(awake.touched && rows.touched)
+        scroll.touchRows(of: [rows])
+        XCTAssertTrue(rows.children.allSatisfy(\.touched))
+        view.updateNow()
+        XCTAssertEqual(drawn(view), 1)
+    }
+
     func testRowsWithControlsKeepTheirLayers() throws {
         let view = try makeList("Text(item.name); Toggle(value: false)")
         let before = drawn(view)
