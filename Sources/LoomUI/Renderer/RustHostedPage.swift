@@ -42,6 +42,25 @@ final class RustHostedPage {
         Self.pages[host] = nil
     }
 
+    static func everyReason(_ document: Document, _ runtime: LoomRuntime) -> String {
+        var found: [String: Int] = [:]
+        func add(_ reason: String) { found[reason, default: 0] += 1 }
+        if !document.sources.isEmpty { add("sources") }
+        if runtime.hasHandler("loadMore") { add("loadMore") }
+        if runtime.hasGeometryBindings { add("geometry") }
+        if runtime.hasBusy { add("busy") }
+        if runtime.dropTargets { add("drop") }
+        for name in document.functions where LoomScrollRequest.actions[name] != nil { add("call " + name) }
+        for node in document.nodes {
+            switch node.kind {
+            case .scroll, .hscroll, .textField, .searchField, .tokenField, .timePicker, .codeField, .keyEntry, .particles, .scene3D, .media: add("\(node.kind)")
+            default: break
+            }
+            for p in node.props where [.physics, .onScroll, .scrollBinding, .scrollPath, .onChangeOf, .onAppear, .onDisappear, .particles].contains(p.key) { add("." + "\(p.key)") }
+        }
+        return "ALL " + found.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+    }
+
     static func refusal(_ document: Document, _ runtime: LoomRuntime) -> String? {
         if runtime.dropTargets { return "drop target" }
         if document.uses(.scrollPath) { return "scroll path" }

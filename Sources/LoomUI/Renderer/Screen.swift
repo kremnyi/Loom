@@ -29,6 +29,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     static var rustDrawing = false
     #endif
     var hostedPage: RustHostedPage?
+    var reasonsOf: ObjectIdentifier?
     var hostedRefusal: (runtime: ObjectIdentifier, reason: String)?
     private var swiftPointerNeed: (runtime: ObjectIdentifier, needs: Bool)?
     private var staticPage: (CGSize, LoomInterfaceScale, [Int], LoomBridgeObject?)?
@@ -59,6 +60,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         rustPagePlace = nil
         rustPageTime = nil
         guard Self.rustDrawing || RustHostedPage.isOn else { return false }
+        if reasonsOf != ObjectIdentifier(runtime) {
+            reasonsOf = ObjectIdentifier(runtime)
+            loom_host_page_fallback(document.title, RustHostedPage.everyReason(document, runtime))
+        }
         guard !isSecret, !isShielded, !isHeldFromCapture(), !painter.leavesOutProtected,
               !document.uses(.secretField, .secretText) else { return fallback("protected surface") }
         guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return fallback("canvas transform or blend") }
@@ -112,7 +117,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if hostedPage != nil { hostedRefusal = (ObjectIdentifier(runtime), "display or native resource unavailable") }
             return fallback("display or native resource unavailable")
         }
-        fallbackReason = nil
+        if fallbackReason != "HELD" { loom_host_page_fallback(document.title, "HELD \(Int(size.width))x\(Int(size.height)) at \(Int(canvas.t.tx)),\(Int(canvas.t.ty)) asks \(document.nodes.count)") }
+        fallbackReason = "HELD"
         drawsRustPage = true
         rustPagePlace = page.children.isEmpty ? (page.handle, size, scale) : nil
         if let hostedPage, hostedPage.isMoving { redraw() }
@@ -662,7 +668,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         shown = true
         drawing = true
         defer { drawing = false }
-        #if DEBUG && (os(Linux) || os(Windows))
+        #if os(Linux) || os(Windows)
         if drawRustPage(size, scale: scale, time: time, canvas: canvas) { return finishRustPage(at: time) }
         #endif
         follow(scale: scale)
@@ -2604,7 +2610,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             wheelPath = WheelPath()
         }
         if top.painter.menu != nil { return true }
-        #if DEBUG && (os(Linux) || os(Windows))
+        #if os(Linux) || os(Windows)
         if let moved = turnRustPage(p, dx: dx, dy: dy, precise: precise) { return moved }
         #endif
         if precise, pullEdge(p, dx: dx, dy: dy) { return false }
