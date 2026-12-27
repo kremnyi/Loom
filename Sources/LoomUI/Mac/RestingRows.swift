@@ -58,17 +58,21 @@ struct LoomRestingRows {
 
 extension Renderer {
     func leavesUndrawn(_ row: Element) -> Bool {
-        guard !walkingPin, lifted == nil, row.parent?.pinnedRow?.row !== row, !restingRows.isAwake(row), needsNoLayers(row, onlyFresh: restingRows.rests(row)) else {
-            if restingRows.rests(row) { detach(row) }
+        let rests = restingRows.rests(row)
+        if rests, lifted == nil, !LoomRestingRows.isFresh(row), !isHostedElsewhere(row) { return true }
+        guard lifted == nil, !restingRows.isAwake(row), needsNoLayers(row, onlyFresh: rests) else {
+            if rests { detach(row) }
             return false
         }
-        if !restingRows.rests(row) {
+        if !rests {
             if row.children.contains(where: { $0.rendered || $0.renderObject != nil }) { detach(row) }
             restingRows.rest(row)
         }
         LoomRestingRows.settle(row)
         return true
     }
+
+    func leavesPinUndrawn(_ row: Element) -> Bool { restingRows.isOn && LoomRestingRows.isRow(row) && leavesUndrawn(row) }
 
     private func needsNoLayers(_ element: Element, onlyFresh: Bool) -> Bool {
         LoomRestingRows.needsNoLayer(element) && !isHostedElsewhere(element)

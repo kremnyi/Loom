@@ -1949,7 +1949,7 @@ final class Renderer {
 
     private func applyPin(_ e: Element, _ pin: (row: Element, dy: CGFloat)?, host: CALayer, offset: CGPoint, visible v: CGRect, forced: Bool = false) {
         let old = e.pinnedRow
-        if let o = old?.row, o !== pin?.row {
+        if let o = old?.row, o !== pin?.row, !leavesPinUndrawn(o) {
             setPinnedZ(o, 0)
             if let i = o.locals.last?.asInt, let rows = e.lazyRows, i >= 0, i < rows.count, rows[i] === o {
                 for c in o.children { Renderer.touchTops(c) }
@@ -1961,7 +1961,7 @@ final class Renderer {
         e.pinnedRow = pin
         let scrollLayer = ScrollLayer.holding(host)
         if let o = old?.row, o !== pin?.row, let sl = scrollLayer, !sl.counterKeys.isEmpty { sl.syncPinned([], unpinned: Renderer.topLayers(o)) }
-        guard let p = pin else { return }
+        guard let p = pin, !leavesPinUndrawn(p.row) else { return }
         if !forced && old?.row === p.row && old?.dy == p.dy && p.row.children.allSatisfy({ $0.rendered && !$0.touched }) { return }
         for c in p.row.children { Renderer.touchTops(c) }
         walkingPin = true

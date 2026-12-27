@@ -4646,7 +4646,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 let d = s.scrollOffset.y - y
                 traceGlideShift(s, d, source: "settle")
                 renderer.addRowShift(ObjectIdentifier(s), d)
-                s.touchRows(of: runtime.lazyForEaches)
+                s.touchRows(of: runtime.lazyForEaches, except: renderer.restingRows.rests)
                 if let l = s.renderObject as? ScrollLayer {
                     if l.activeTrail != nil { l.shiftTrail(d); trailMoved = true }
                     if let from = l.revealFrom { l.revealFrom = CGPoint(x: from.x, y: from.y + d); trailMoved = true }
@@ -4710,7 +4710,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             } else {
                 renderer.setRowShift(id, d)
                 guard s.kind == .scroll else { continue }
-                s.touchRows(of: runtime.lazyForEaches)
+                s.touchRows(of: runtime.lazyForEaches, except: renderer.restingRows.rests)
                 if let l = s.renderObject as? ScrollLayer {
                     l.shiftTrail(d)
                     if let from = l.revealFrom { l.revealFrom = CGPoint(x: from.x, y: from.y + d) }
