@@ -199,17 +199,28 @@ impl<S: ShapedField> FieldGeometry for FieldLayout<'_, S> {
         }
         let from = self.byte(units.start);
         let to = self.byte(units.end);
-        let start = self.lines.partition_point(|line| line.end <= from);
+        let start = self.lines.partition_point(|line| line.end < from);
         for (i, &line) in self.lines[start..].iter().enumerate() {
             if line.start >= to {
                 break;
             }
             let bytes = from.max(line.start)..to.min(line.end);
-            if bytes.is_empty() {
-                continue;
-            }
             let x = self.lead(line);
             let y = self.placement.top + line.baseline - self.ascent;
+            if bytes.is_empty() {
+                let next = self.lines.get(start + i + 1);
+                if from <= line.end && to > line.end && next.is_some_and(|l| l.start > line.end) {
+                    let area = self.placement.area;
+                    let edge = x + self.shape.glyph_x(start + i, line.end);
+                    emit(Frame {
+                        x: swift_min(edge, area.x + area.width - 4.0),
+                        y,
+                        width: 4.0,
+                        height: self.ascent + self.descent,
+                    });
+                }
+                continue;
+            }
             self.shape.extents(start + i, bytes, |part| {
                 emit(Frame {
                     x: x + *part.start(),
@@ -433,6 +444,41 @@ mod tests {
         };
         for (unit, x) in [0., 0., 9., 9., 18.].into_iter().enumerate() {
             assert_eq!(layout.caret(unit, None).x, x);
+        }
+    }
+
+    #[test]
+    fn a_selected_line_break_is_marked() {
+        let edit = TextEdit::new("ab\n\nc", 0, true);
+        let area = Frame {
+            x: 0.,
+            y: 0.,
+            width: 40.,
+            height: 24.,
+        };
+        let lines = [(0, 2), (3, 3), (4, 5)].map(|(start, end)| Line {
+            start,
+            end,
+            lead: 0.,
+            baseline: 6. + start as f64,
+        });
+        let layout = FieldLayout {
+            edit: &edit,
+            bytes: FieldBytes::Plain { prefix: 0 },
+            shape: &Shape,
+            lines: &lines,
+            placement: box_in(area).place(12., 24., 12.),
+            ascent: 6.,
+            descent: 2.,
+            hint_at_end: false,
+            wraps: true,
+            spot: None,
+        };
+        for (units, row) in [(2..3, (0., 4.)), (3..4, (3., 4.)), (4..5, (4., 1.))] {
+            let mut parts = Vec::new();
+            layout.rects(units, |r| parts.push(r));
+            assert_eq!(parts.len(), 1);
+            assert_eq!((parts[0].y - layout.placement.top, parts[0].width), row);
         }
     }
 }
