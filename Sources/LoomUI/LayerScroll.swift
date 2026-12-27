@@ -392,7 +392,8 @@ final class LoomLayerScrollMotion {
         guard let view, let (e, l, track, r) = scrollerTarget(at: p) else { return false }
         if hovered !== l { hovered?.setIndicatorExpanded(false); hovered = l }
         l?.setIndicatorExpanded(true)
-        let knob = track.rect(at: e.scrollOffset.y, expanded: l?.indicatorExpanded ?? true, scale: max(1, l?.contentsScale ?? view.renderer.scale)).offsetBy(dx: r.minX, dy: r.minY)
+        view.restSwiftScrolls()
+        let knob = (scroller(e, in: view)?.1 ?? track).rect(at: e.scrollOffset.y, expanded: l?.indicatorExpanded ?? true, scale: max(1, l?.contentsScale ?? view.renderer.scale)).offsetBy(dx: r.minX, dy: r.minY)
         switch LoomScrollerPress(at: p.y, knob: knob.minY, length: knob.height, jumps: LoomView.input.modifiers.contains(.option), page: e.pageDistance) {
         case let .holds(grab, moves):
             knobDrag = (e, grab)
@@ -406,8 +407,10 @@ final class LoomLayerScrollMotion {
     func scrollerMouseDragged(at p: CGPoint) -> Bool {
         guard let view, let drag = knobDrag else { return false }
         let e = drag.element
+        let top = view.rect(of: e).minY
+        view.restSwiftScrolls()
         guard let (l, track) = scroller(e, in: view) else { knobDrag = nil; return false }
-        let offset = track.offset(at: p.y - view.rect(of: e).minY, grab: drag.grabFraction, from: e.scrollOffset.y, scale: max(1, l?.contentsScale ?? view.renderer.scale))
+        let offset = track.offset(at: p.y - top, grab: drag.grabFraction, from: e.scrollOffset.y, scale: max(1, l?.contentsScale ?? view.renderer.scale))
         view.scroll(e, toOffset: offset, animated: false)
         l?.showIndicator()
         return true
@@ -424,6 +427,7 @@ final class LoomLayerScrollMotion {
     func keyDown(_ event: LoomInputEvent) -> Bool {
         guard let view, let name = LoomKeyNames.navigation(event.keyCode), let e = view.layerScrollTarget(at: nil),
               let step = LoomFocusedControlKey.scrollStep(for: name, back: event.eventModifiers.contains(.shift), page: e.pageDistance) else { return false }
+        view.restSwiftScrolls()
         let target = loomRustControls ? CGFloat(loom_scroll_shown(e.scrollPosition, step, e.maxScrollOffset)) : e.clampedScrollOffset(e.scrollOffset.y + step)
         view.scroll(e, toOffset: target, animated: !event.isARepeat)
         if !view.rustScrollSurface { (e.renderObject as? ScrollLayer)?.flashIndicator() }

@@ -51,7 +51,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public let layoutEngine: LayoutEngine
     let pipeline: LoomPipeline, renderer: Renderer, content = CALayer()
     private(set) var rustPage: LoomRustPage?
-    var rustDeferredLayout = false
+    var rustDeferredLayout = false { didSet { if rustDeferredLayout, !oldValue { rustPage?.holdSwiftScrolls() } } }
     private var wakingSwiftLayout = false, rustSyncsByRow = false
     private var rustDocumentBlocker: String?
     private(set) var rustNativeKinds: [Value] = []
@@ -1467,6 +1467,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if rustDeferredLayout { runtime.deferFlushForRust() }
             rustDeferredLayout = true
         } else if rustDeferredLayout || runtime.hasDeferredRust {
+            if rustDeferredLayout { wakeSwiftLayout() }
             runtime.restoreDeferredFlush()
             rustDeferredLayout = false
         }
@@ -4362,6 +4363,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func prefetchPass() {
         prefetchScheduled = false
+        guard !rustDeferredLayout else { return }
         completeHeldUpdate()
         let t0 = CACurrentMediaTime()
         defer {
@@ -4951,7 +4953,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         moveScroll(e, by: dy)
     }
 
-    func moveScroll(_ e: Element, by dy: CGFloat) { if e.moveScroll(by: dy) { applyScroll(e) } }
+    func moveScroll(_ e: Element, by dy: CGFloat) {
+        restSwiftScrolls()
+        if e.moveScroll(by: dy) { applyScroll(e) }
+    }
 
     public func scrollByUser(_ e: Element, by dy: CGFloat) {
         cancelPendingMinimalReveal()
@@ -5005,11 +5010,21 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var resumingNavigation = false
     public private(set) var scrollAppliedWithinListWindow = false
 
+    private var scrollsRestSwiftLayout: Bool {
+        rustPage?.isLive == true && rustOwnsLayout && !isLiveResizing && !runtime.isPreparingLazyRowResource && !retiringLazyRuntime
+    }
+
+    func restSwiftScrolls() {
+        guard !rustDeferredLayout, scrollsRestSwiftLayout else { return }
+        rustDeferredLayout = true
+        rustPage?.adoptRustScrolls()
+    }
+
     func applyScroll(_ e: Element) {
         applyingScrollDepth += 1
         scrollAppliedWithinListWindow = false
         defer { applyingScrollDepth -= 1 }
-        if rustPage?.isLive == true, rustOwnsLayout, !isLiveResizing, !runtime.isPreparingLazyRowResource, !retiringLazyRuntime {
+        if scrollsRestSwiftLayout {
             rustDeferredLayout = true
             let source = runtime
             invalidateRenderedText()
