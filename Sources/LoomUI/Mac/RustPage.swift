@@ -663,6 +663,19 @@ final class LoomRustPage {
     private struct Row { let node: Int32, index: Int, place: CGFloat }
     private struct Scroll { let instance: Int, node: Int32, offset: CGPoint, content: CGSize, size: CGSize; var row: Row? }
 
+    private struct Bar {
+        let layer: ScrollLayer, holder = CALayer()
+        var last: ObjectIdentifier?, place = CGPoint.zero
+
+        init(_ layer: ScrollLayer) {
+            self.layer = layer
+            holder.anchorPoint = .zero
+            holder.masksToBounds = true
+            holder.actions = ["position": NSNull(), "bounds": NSNull()]
+            holder.addSublayer(layer.indicator)
+        }
+    }
+
     private struct Place {
         weak var element: Element?, rows: Element?
         let instance: Int, offset: CGPoint, row: Row?, count: Int
@@ -708,6 +721,7 @@ final class LoomRustPage {
     private let fieldPlaces = NSHashTable<CALayer>.weakObjects(), looseFields = NSHashTable<Element>.weakObjects()
     private let placedFields = NSMapTable<Element, CALayer>.weakToWeakObjects()
     private let selectionMark = CAShapeLayer()
+    private var bars: [Bar] = [], hasStepped = false
 
     init(_ view: LoomView) {
         self.view = view
@@ -1377,6 +1391,48 @@ final class LoomRustPage {
         for key in moves where selectionMark.animation(forKey: key) == nil { letters.animation(forKey: key).map { selectionMark.add($0, forKey: key) } }
     }
 
+    private func showBars() {
+        let deferred = view.rustDeferredLayout
+        var count = 0
+        for index in places.indices {
+            guard let element = places[index].element, let layer = element.renderObject as? ScrollLayer else { continue }
+            if deferred { layer.placeIndicator(offset: element.scrollOffset, contentSize: element.contentSize, viewport: element.frame.size) }
+            guard layer.indicatorScrollable else { continue }
+            if count == bars.count || bars[count].layer !== layer {
+                if let known = bars[count...].firstIndex(where: { $0.layer === layer }) { bars.swapAt(known, count) } else { bars.insert(Bar(layer), at: count) }
+            }
+            if hasStepped || bars[count].holder.superlayer == nil { placeBar(count, scroll: UInt32(places[index].instance)) }
+            let holder = bars[count].holder, place = bars[count].place
+            if let origin = holder.superlayer?.bounds.origin {
+                let position = CGPoint(x: origin.x + place.x, y: origin.y + place.y)
+                if holder.position != position { holder.position = position }
+            }
+            count += 1
+        }
+        while bars.count > count { takeBack(bars.removeLast()) }
+        hasStepped = false
+    }
+
+    private func placeBar(_ index: Int, scroll: UInt32) {
+        let holder = bars[index].holder
+        var frame = CGRect.zero
+        guard let page, let last = display.lastLayer(page: page.id, scroll: scroll, viewport: &frame), let parent = last.superlayer else { return holder.removeFromSuperlayer() }
+        if holder.superlayer !== parent || bars[index].last != ObjectIdentifier(last) {
+            LoomLayerTransaction.begin(animated: false)
+            parent.insertSublayer(holder, above: last)
+            LoomLayerTransaction.commit()
+            bars[index].last = ObjectIdentifier(last)
+        }
+        if holder.bounds.size != frame.size { holder.bounds.size = frame.size }
+        let place = parent.convert(frame.origin, from: root), origin = parent.bounds.origin
+        bars[index].place = CGPoint(x: place.x - origin.x, y: place.y - origin.y)
+    }
+
+    private func takeBack(_ bar: Bar) {
+        bar.layer.addSublayer(bar.layer.indicator)
+        bar.holder.removeFromSuperlayer()
+    }
+
     private func detachRoute(_ index: Int) {
         for isForeground in [false, true] { display.root(route: UInt(index), isForeground: isForeground).removeFromSuperlayer() }
         hosted[index].host?.shownBySwift.forEach { $0.opacity = $0.opacityInSwift }
@@ -1415,6 +1471,7 @@ final class LoomRustPage {
         returnHostedLayers()
         showSelection()
         view.placeFocusRing()
+        bars.forEach(takeBack); bars = []
     }
 
     private func returnHostedLayers() {
@@ -1491,7 +1548,7 @@ final class LoomRustPage {
             if sceneTick > 0 { let dt = sceneTick; sceneTick = 0; view.handleTick(dt) }
         }
         let opened = page != nil, start = CACurrentMediaTime()
-        LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); self.showSelection(); self.view.placeFocusRing(); TextRasterizer.shared.endSync() }
+        LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); self.showSelection(); self.view.placeFocusRing(); if self.isLive { self.showBars() }; TextRasterizer.shared.endSync() }
         if !pendingTextRasters.isEmpty { pendingTextRasters.forEach { $0() }; pendingTextRasters.removeAll() }
         let spent = (CACurrentMediaTime() - start) * 1000
         LoomRustTimes.spent += spent
@@ -1551,6 +1608,7 @@ final class LoomRustPage {
         switch display.present(page: page.id, scale: view.renderer.scale) {
         case .fallback: return false
         case .changed:
+            hasStepped = true
             if let instance, distance != 0, !slide(instance, by: distance) { return false }
             forgetRemoved()
         default: break
@@ -1612,7 +1670,7 @@ final class LoomRustPage {
         sendRoutes(page.id)
         switch display.present(page: page.id, scale: view.renderer.scale) {
         case .fallback: return fail("draw", display.fallbackReason)
-        case .changed: forgetRemoved()
+        case .changed: hasStepped = true; forgetRemoved()
         default: break
         }
         showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true)
