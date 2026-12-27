@@ -117,6 +117,7 @@ struct Entry {
     value: Span,
     help: Span,
     selected_word: Span,
+    position: (u32, u32),
     actions: Span,
 }
 
@@ -190,6 +191,7 @@ impl Snapshot {
                 value,
                 help,
                 selected_word: Span::default(),
+                position: (0, 0),
                 actions,
             })
         })();
@@ -204,6 +206,17 @@ impl Snapshot {
         if let Some(last) = self.nodes.last_mut() {
             last.selected_word = span;
         }
+    }
+
+    fn push_position(&mut self, index: u32, count: u32) {
+        if let Some(last) = self.nodes.last_mut() {
+            last.position = (index, count);
+        }
+    }
+
+    fn told_rows(&self) -> u32 {
+        let of = |flag: u32| self.nodes.iter().find(|n| n.position.0 > 0 && n.info.flags & flag == flag).map(|n| n.position.1);
+        of(FOCUSED).or_else(|| of(0)).unwrap_or(0)
     }
 
     fn push_action(&mut self, name: &str) {
@@ -650,10 +663,17 @@ fn describe(builder: &mut A11ySubtreeBuilder) {
         tree.run_ids.clear();
         tree.stand_ins.clear();
         builder.parent_node().set_active_descendant(WINDOW);
+        let rows = tree.current.told_rows();
+        if rows > 0 {
+            builder.parent_node().set_size_of_set(rows as usize);
+        }
         let mut runs = vec![];
         for (index, entry) in tree.current.nodes.iter().enumerate() {
             let id = builder.synthetic_node_id(entry.key);
             let mut made = node(&tree.current, entry, tree.scale);
+            if rows > 0 && entry.position.1 == rows {
+                made.set_position_in_set(entry.position.0 as usize - 1);
+            }
             let lines = tree.current.add_runs(index, &mut made, tree.scale, |run| {
                 builder.synthetic_node_id((entry.key, run))
             });
@@ -853,6 +873,11 @@ pub fn loom_access_node(
 #[ffi_export]
 pub fn loom_access_selected_word(word: char_p::Ref<'_>) {
     TREE.with_borrow_mut(|tree| tree.current.push_selected_word(word.to_str()));
+}
+
+#[ffi_export]
+pub fn loom_access_position(index: u32, count: u32) {
+    TREE.with_borrow_mut(|tree| tree.current.push_position(index, count));
 }
 
 #[ffi_export]
@@ -1102,6 +1127,31 @@ mod tests {
     }
 
     #[test]
+    fn the_places_of_the_focused_list_are_told() {
+        let mut snapshot = Snapshot::default();
+        snapshot.push_position(1, 2);
+        assert_eq!(snapshot.told_rows(), 0);
+        for (id, flags, position) in [(1, PRESS, (0, 0)), (2, PRESS, (1, 3)), (3, PRESS, (2, 3)), (4, PRESS, (2, 9))] {
+            snapshot.push_node((id, 0), sample_info(1, flags), "Row", "", "");
+            snapshot.push_position(position.0, position.1);
+        }
+        assert_eq!(snapshot.told_rows(), 3);
+        let before = {
+            let mut copy = Snapshot::default();
+            copy.copy_from(&snapshot);
+            copy
+        };
+        snapshot.nodes[3].info.flags |= FOCUSED;
+        assert_eq!(snapshot.told_rows(), 9);
+        snapshot.nodes[3].info.flags &= !FOCUSED;
+        assert!(snapshot == before);
+        snapshot.push_position(3, 9);
+        assert!(snapshot != before);
+        snapshot.nodes[0].info.flags |= FOCUSED;
+        assert_eq!(snapshot.told_rows(), 3);
+    }
+
+    #[test]
     fn packed_arena_round_trips_text_actions_and_detects_every_mutation() {
         let _guard = crate::desktop::media::tests::exclusive();
         reset();
@@ -1301,6 +1351,7 @@ mod tests {
                 for (part, name) in names.into_iter().enumerate() {
                     let flags = if part == 1 && HAS_FOCUS.get() { PRESS | FOCUSED } else { PRESS };
                     loom_access_node(9, part as u32, sample_info(1, flags), name.into(), c"".into(), c"".into());
+                    loom_access_position(part as u32 + 1, [4, 7][part]);
                 }
             }
         }
@@ -1330,7 +1381,9 @@ mod tests {
                 let update = window.last_a11y_tree_update().expect("the tree");
                 let node = |id: NodeId| update.nodes.iter().find(|(at, _)| *at == id).map(|(_, node)| node);
                 let focus = node(update.focus).expect("the focus");
+                assert_eq!(focus.size_of_set(), Some(if HAS_FOCUS.get() { 7 } else { 4 }));
                 let focus = focus.active_descendant().map_or(focus, |id| node(id).expect("the control"));
+                assert_eq!(focus.position_in_set(), HAS_FOCUS.get().then_some(1));
                 focus.label().map_or_else(|| format!("{:?}", focus.role()), str::to_owned)
             })
         }

@@ -218,6 +218,19 @@ final class CompilerDiagnosticsTests: XCTestCase {
         XCTAssertEqual(document.state[2].initial, .int(3))
     }
 
+    func testACurrentRowAndItsPositionTakeOnlyTheirOwnValues() throws {
+        for (argument, isRight) in [("current: true", true), ("current: nil", true), ("current: 1", false), ("current: [1, 5]", false), ("position: [1, 5]", true), ("position: [5, 5]", true),
+                                    ("position: nil", true), ("position: [0, 5]", false), ("position: [6, 5]", false), ("position: [1]", false), ("position: 1", false), ("position: [1.5, 5]", false)] {
+            let compiled = try? LoomCompiler.compile("Text(\"Ann\").accessibility(\(argument))")
+            XCTAssertEqual(compiled != nil, isRight, argument)
+        }
+    }
+
+    func testACurrentRowAndItsPositionMakeTheBytesOfTheRustCompiler() throws {
+        let document = try LoomCompiler.compile("Text(\"Ann\").accessibility(selected: true, current: true, position: [2, 5])\n")
+        XCTAssertEqual(document.encoded().map { String(format: "%02x", $0) }.joined(), "4c4f4f4d0900020003416e6e0000000000000103000400000501da0002260402270406020304030a00000000070000")
+    }
+
     func testUnknownActionModifiersAreErrors() {
         let scroll = compileError("state y = 0\nScrollView { Text(\"a\") }.onScrollGeometryChange { y = 1 }")
         XCTAssertEqual(scroll?.line, 2)
@@ -293,7 +306,7 @@ final class CompilerDiagnosticsTests: XCTestCase {
         Text(label).frame(80).frame(width: 120, height: 40)
             .padding(h: 8, bottom: 2).margin(left: 4).offset(x: 1, y: -1)
             .font(size: 14, weight: .medium).lineLimit(1).fillWidth().pixelCenter()
-            .accessibility(label: label, value: "one", role: .button, help: "tap", selected: true, unclippedFrame: true)
+            .accessibility(label: label, value: "one", role: .button, help: "tap", selected: true, current: true, position: [1, 5], unclippedFrame: true)
             .onTap(exclusive: true) { label = "done" }.id("button")
         """)
         let node = try XCTUnwrap(doc.nodes.first(where: { $0.kind == .text }))
@@ -301,7 +314,7 @@ final class CompilerDiagnosticsTests: XCTestCase {
             .text, .width, .height, .paddingH, .paddingBottom, .marginLeading, .offsetX, .offsetY,
             .fontSize, .fontWeight, .lineLimit, .maxWidth, .pixelCenter, .accessibilityLabel,
             .accessibilityValue, .accessibilityRole, .accessibilityHelp, .accessibilitySelected,
-            .accessibilityUnclippedFrame, .onTap, .id
+            .accessibilityCurrent, .accessibilityPosition, .accessibilityUnclippedFrame, .onTap, .id
         ])
         XCTAssertEqual(node.prop(.width), .constant(120))
         XCTAssertEqual(node.prop(.maxWidth), .constant("infinity"))

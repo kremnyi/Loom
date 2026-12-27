@@ -163,6 +163,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | Modifiers | Status | Notes |
 | --- | --- | --- |
 | `accessibility`, `accessibilityLabel`, `accessibilityRole`, `accessibilityValue`, `accessibilityHelp`, `accessibilitySelected` | Supported | |
+| `accessibilityCurrent`, `accessibilityPosition` | Partly | A page that uses it compiles, but loom-rs doesn't tell a screen reader the current row or the place of a row yet. |
 | `accessibilityAction`, `onAccessibilityAction`, `onAccessibilityPress` | Supported | |
 | `accessibilityUnclippedFrame` | Not yet | |
 | `accessibilityAdjustable` | Not yet | A screen reader can raise and lower the value of any item, as it does a slider's. |

@@ -326,6 +326,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var unrevealed: Element?
     public private(set) weak var focused: Element? { didSet { if let focused { hostFocus?(focused) } } }
     private weak var spoken: Element?
+    var currentRows = CurrentRows()
     public func speak(_ element: Element?) { spoken = element }
     var wantedFocus: (id: String?, selectAll: Bool)?
     var wantedShakes: [String: WantedShake] = [:]
@@ -4031,6 +4032,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }.first { !$0.isEmpty }
             if let index = held?.first(where: { nodes[$0].on == true }) ?? held?.first { nodes[index].focused = true }
         }
+        if !isEmbedded { followCurrentRow(&nodes) }
         return nodes
     }
 

@@ -148,6 +148,7 @@
     "CodeDigits.swift",
     "ColorPicker.swift",
     "Cubes.swift",
+    "CurrentRow.swift",
     "CursorChecks.swift",
     "DocumentHost.swift",
     "EditMenu.swift",

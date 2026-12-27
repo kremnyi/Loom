@@ -599,6 +599,163 @@ final class AccessTests: ScreenTestCase {
         XCTAssertEqual(after.map(\.focused), [false, false, true, false])
     }
 
+    private func active(_ screen: Screen) -> [String] {
+        screen.accessNodes().filter(\.focused).map { node in node.position.map { "\(node.label) \($0.index) of \($0.count)" } ?? node.label }
+    }
+
+    func testTheCurrentRowIsActiveWhileTheFieldHasTheKeyboard() throws {
+        let screen = try open("""
+        state rows = []
+        state chosen = ""
+        state query = ""
+        VStack(spacing: 0) {
+            TextField("Search", text: $query).frame(height: 20)
+            Text("Open chat").frame(height: 20).accessibility("Open chat", role: "button", selected: true)
+            ScrollView {
+                List(spacing: 0) {
+                    for row, i in rows key row {
+                        ZStack { Text(row).onTap { emit("open", row) } }.frame(width: 200, height: 40)
+                            .accessibility(current: row == chosen, position: [i + 1, count(rows)])
+                    }
+                }
+            }.frame(width: 200, height: 100)
+        }
+        """)
+        func show(_ rows: [String], _ chosen: String) -> [String] {
+            screen.runtime.set("rows", .list(rows.map(Value.string)))
+            screen.runtime.set("chosen", .string(chosen))
+            screen.frame(size, scale: 1, time: 0)
+            return active(screen)
+        }
+        let rows = ["Ann", "Ben", "Cid"]
+        XCTAssertEqual(show(rows, "Ann"), [])
+        try perform(screen, "Search", .focus)
+        XCTAssertEqual(show([], ""), ["Search"])
+        XCTAssertEqual(show(rows, "Ann"), ["Ann 1 of 3"])
+        XCTAssertEqual(show(rows, "Ben"), ["Ben 2 of 3"])
+        XCTAssertEqual(show(rows, "Cid"), ["Cid 3 of 3"])
+        XCTAssertEqual(show(["Cid"], "Cid"), ["Cid 1 of 1"])
+        XCTAssertEqual(show(rows, ""), ["Search"])
+        XCTAssertEqual(show([], ""), ["Search"])
+        try perform(screen, "Search", .edit, text: "b")
+        XCTAssertEqual(try node(screen, "Search").value, "b")
+        XCTAssertEqual(show(rows, "Ben"), ["Ben 2 of 3"])
+        XCTAssertEqual(try node(screen, "Search").value, "b")
+    }
+
+    func testOnlyOneRowIsCurrent() throws {
+        for (first, second, told) in [("true", "true", "One 1 of 9"), ("nil", "true", "Two"), ("false", "true", "Two"), ("false", "false", "Above")] {
+            let screen = try open("""
+            VStack(spacing: 0) {
+                TextField("Search").frame(height: 20)
+                ScrollView { VStack(spacing: 0) {
+                    Text("Above").frame(height: 200).accessibility("Above", role: "button", current: true)
+                    Text("Below").frame(height: 40)
+                } }.frame(height: 40).id("list")
+                Button("One").frame(height: 20).accessibility(current: \(first), position: [1, 9])
+                Button("Two").frame(height: 20).accessibility(current: \(second), position: nil)
+            }
+            """)
+            try perform(screen, "Below", .reveal)
+            try perform(screen, "Search", .focus)
+            XCTAssertEqual(active(screen), [told])
+        }
+    }
+
+    private func twoLists() throws -> (Screen, (String, String) -> [String]) {
+        hold(Screen.isWindowActive, { true }) { Screen.isWindowActive = $0 }
+        let screen = try open("""
+        state above = ""
+        state below = ""
+        VStack(spacing: 0) {
+            TextField("Search").frame(height: 20)
+            Button("Send").frame(height: 20)
+            for list, i in [above, below] {
+                ScrollView { VStack(spacing: 0) {
+                    for name in ["Ann", "Ben"] key name { Button("\\(name) \\(i)").frame(height: 20).accessibility(current: name == list) }
+                } }.frame(width: 200, height: 40)
+            }
+        }
+        """)
+        return (screen, { [self] above, below in
+            screen.runtime.set("above", .string(above))
+            screen.runtime.set("below", .string(below))
+            screen.frame(size, scale: 1, time: 0)
+            return active(screen)
+        })
+    }
+
+    func testARowIsActiveWhileNothingElseHasTheFocus() throws {
+        let (screen, show) = try twoLists()
+        XCTAssertEqual(show("", ""), [])
+        XCTAssertEqual(show("Ann", ""), ["Ann 0"])
+        XCTAssertEqual(show("Ann", ""), ["Ann 0"])
+        XCTAssertEqual(show("Ben", ""), ["Ben 0"])
+        Screen.isWindowActive = { false }
+        XCTAssertEqual(show("Ben", ""), [])
+        Screen.isWindowActive = { true }
+        XCTAssertEqual(show("Ben", ""), ["Ben 0"])
+        screen.focusControl(try node(screen, "Send").element)
+        XCTAssertEqual(show("Ann", ""), ["Send"])
+        try perform(screen, "Search", .focus)
+        XCTAssertEqual(show("Ann", ""), ["Ann 0"])
+        XCTAssertEqual(show("", ""), ["Search"])
+        screen.release(except: try open("Rect()"))
+        XCTAssertEqual(show("", ""), [])
+        XCTAssertEqual(show("Ann", ""), ["Ann 0"])
+    }
+
+    func testTheListThatMovedLastHasTheActiveRow() throws {
+        let (_, show) = try twoLists()
+        XCTAssertEqual(show("Ann", "Ann"), ["Ann 0"])
+        XCTAssertEqual(show("Ann", "Ben"), ["Ben 1"])
+        XCTAssertEqual(show("Ann", "Ben"), ["Ben 1"])
+        XCTAssertEqual(show("Ben", "Ben"), ["Ben 0"])
+        XCTAssertEqual(show("Ben", "Ben"), ["Ben 0"])
+        XCTAssertEqual(show("", "Ben"), ["Ben 1"])
+        XCTAssertEqual(show("Ben", "Ben"), ["Ben 0"])
+    }
+
+    func testARowThatOnlyChangesItsPlaceTakesNothingFromTheOtherList() throws {
+        hold(Screen.isWindowActive, { true }) { Screen.isWindowActive = $0 }
+        let screen = try open("""
+        state chats = ["Ann", "Ben", "Cid"]
+        state open = "Cid"
+        state chosen = ""
+        VStack(spacing: 0) {
+            ScrollView { List(spacing: 0) {
+                for name in chats key name { Button("Chat \\(name)").frame(height: 20).accessibility(current: name == open) }
+            } }.frame(width: 200, height: 80)
+            ScrollView { List(spacing: 0) {
+                for name in ["Ann", "Ben"] key name { Button("Found \\(name)").frame(height: 20).accessibility(current: name == chosen) }
+            } }.frame(width: 200, height: 40)
+        }
+        """)
+        func show(_ slot: String, _ value: Value) -> [String] {
+            screen.runtime.set(slot, value)
+            screen.frame(size, scale: 1, time: 0)
+            return active(screen)
+        }
+        XCTAssertEqual(show("chosen", .string("")), ["Chat Cid"])
+        XCTAssertEqual(show("chosen", .string("Ann")), ["Found Ann"])
+        XCTAssertEqual(show("chats", .list(["Cid", "Ann", "Ben"].map(Value.string))), ["Found Ann"])
+        XCTAssertEqual(show("chats", .list(["Dan", "Cid", "Ann", "Ben"].map(Value.string))), ["Found Ann"])
+        XCTAssertEqual(show("open", .string("Ben")), ["Chat Ben"])
+    }
+
+    func testARowOfAnotherScreenIsCurrentForTheField() throws {
+        let window = try open("VStack(spacing: 0) { Media(\"screen:list\").frame(width: 200, height: 60); TextField(\"Message\").frame(width: 200, height: 40) }")
+        let list = try open("state chosen = 0\nVStack(spacing: 0) { for i in [1, 2] { Button(\"Name \\(i)\").frame(width: 200, height: 30).accessibility(current: i == chosen) } }")
+        window.embedded = { $0 == "screen:list" ? list : nil }
+        window.frame(size, scale: 1, time: 0)
+        try perform(window, "Message", .focus)
+        for (chosen, told) in [(0, "Message"), (1, "Name 1"), (2, "Name 2"), (0, "Message")] {
+            list.runtime.set("chosen", .int(chosen))
+            window.frame(size, scale: 1, time: 0)
+            XCTAssertEqual(active(window), [told])
+        }
+    }
+
     func testASecretFieldKeepsItsText() throws {
         let screen = try open("VStack { TextField(\"Password\").secretField(\"password\").frame(width: 200, height: 40) }")
         screen.frame(CGSize(width: 200, height: 100), scale: 1, time: 0)

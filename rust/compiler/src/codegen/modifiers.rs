@@ -1120,6 +1120,8 @@ impl Codegen<'_> {
                         "value" => Some(PropKey::AccessibilityValue),
                         "help" => Some(PropKey::AccessibilityHelp),
                         "selected" => Some(PropKey::AccessibilitySelected),
+                        "current" => Some(PropKey::AccessibilityCurrent),
+                        "position" => Some(PropKey::AccessibilityPosition),
                         "unclippedFrame" => Some(PropKey::AccessibilityUnclippedFrame),
                         _ => None,
                     },
@@ -1175,6 +1177,18 @@ impl Codegen<'_> {
                     && matches!(&value, PropValue::Constant(Value::String(s)) if s.is_empty())
                 {
                     continue;
+                }
+                if k == PropKey::AccessibilityCurrent
+                    && let PropValue::Constant(v) = &value
+                    && !matches!(v, Value::Null | Value::Bool(_))
+                {
+                    return Err(error("a view's accessibility current: is true or false", Some(loc)));
+                }
+                if k == PropKey::AccessibilityPosition
+                    && let PropValue::Constant(v) = &value
+                    && !is_position(v)
+                {
+                    return Err(error("a view's accessibility position: is its place and the number of rows, such as [1, 5]", Some(loc)));
                 }
                 self.lint_theme(k, &value, e, scope, loc);
                 if self.lints {
@@ -1271,4 +1285,12 @@ fn event_value(key: PropKey, name: &str) -> Option<LoomType> {
         _ => return None,
     };
     Some(LoomType::Named(ty.into()))
+}
+
+fn is_position(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::List(place) => matches!(place[..], [Value::Int(index), Value::Int(count)] if index > 0 && index <= count && count <= i64::from(i32::MAX)),
+        _ => false,
+    }
 }

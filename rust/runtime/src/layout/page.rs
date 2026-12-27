@@ -49,7 +49,7 @@ const PAINT_ONLY: [u64; 5] = [
     0xc03e6001fffffff1,
     0x27ff6fbfe33c0787,
     0xea8ffffe7e377fc6,
-    0x33bf7e5d8c,
+    0xf3bf7e5d8c,
 ];
 
 pub fn affects_layout(key: u16) -> bool {

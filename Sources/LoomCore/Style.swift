@@ -780,6 +780,8 @@ struct RareAccess: StylePart {
     var accessibilityValue: Value = .null
     var accessibilityHelp: String = ""
     var accessibilitySelected: Bool? = nil
+    var accessibilityCurrent = false
+    var accessibilityPosition: LoomAccessibilityPosition? = nil
     var accessibilityAction: String = ""
     var accessibilityActions: [String] = []
     var onAccessibilityAction: Int32? = nil
@@ -1265,6 +1267,8 @@ struct RareLayout: StylePart {
         case .accessibilityValue: self.accessibilityValue = v
         case .accessibilityHelp: self.accessibilityHelp = v.text
         case .accessibilitySelected: self.accessibilitySelected = v == .null ? nil : v.isTruthy
+        case .accessibilityCurrent: self.accessibilityCurrent = v.isTruthy
+        case .accessibilityPosition: self.accessibilityPosition = LoomAccessibilityPosition(v)
         case .accessibilityUnclippedFrame: self.accessibilityUnclippedFrame = v.isTruthy
         case .keyframes: self.keyframes = LoomKeyframes.parse(v)
         case .matchedGeometry: self.matchedGeometry = v.text

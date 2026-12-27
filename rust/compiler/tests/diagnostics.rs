@@ -55,6 +55,26 @@ fn a_block_in_a_color_is_an_error_at_its_modifier() {
 }
 
 #[test]
+fn a_current_row_and_its_position_take_only_their_own_values() {
+    for (argument, is_right) in [
+        ("current: true", true),
+        ("current: nil", true),
+        ("current: 1", false),
+        ("current: [1, 5]", false),
+        ("position: [1, 5]", true),
+        ("position: [5, 5]", true),
+        ("position: nil", true),
+        ("position: [0, 5]", false),
+        ("position: [6, 5]", false),
+        ("position: [1]", false),
+        ("position: 1", false),
+        ("position: [1.5, 5]", false),
+    ] {
+        assert_eq!(compiled(&format!("Text(\"Ann\").accessibility({argument})")).is_ok(), is_right, "{argument}");
+    }
+}
+
+#[test]
 fn either_branch_can_be_nil_for_an_optional_type() {
     let page = |value: &str| {
         format!(

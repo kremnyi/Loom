@@ -856,6 +856,30 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertNil(button.window)
     }
 
+    func testARowUnderAModalIsNotActive() throws {
+        hold(Screen.isWindowActive, { true }) { Screen.isWindowActive = $0 }
+        let page = try startList()
+        func rows(_ name: String) throws -> LoomView {
+            LoomView(document: try LoomCompiler.compile("state chosen = true\nButton(\"\(name)\").frame(width: 100, height: 40).accessibility(current: chosen)"), context: page.document.context, trust: .app)
+        }
+        func active() -> [String] { stage.screen.accessNodes().filter(\.focused).map(\.label) }
+        let below = try rows("Below"), above = try rows("Above")
+        below.frame = CGRect(x: 0, y: 400, width: 100, height: 40)
+        page.document.addSubview(below)
+        settle()
+        XCTAssertEqual(active(), ["Below"])
+        let modal = LoomDocumentModal(content: Card(above, try LoomCompiler.compile(Self.chrome)), window: window)
+        modal.show()
+        settle()
+        XCTAssertEqual(active(), ["Above"])
+        above.runtime.set("chosen", .bool(false))
+        settle()
+        XCTAssertEqual(active(), [])
+        modal.dismiss(.noneDelayed(duration: 0))
+        settle()
+        XCTAssertEqual(active(), ["Below"])
+    }
+
     func testEnterAndSpacePressTheControlWithTheFocusAndNothingUnderAModal() throws {
         let source = "VStack { TextField(\"Name\").id(\"field\") Text(\"Go\").onTap { emit(\"go\") } }"
         var pressed: [String] = []

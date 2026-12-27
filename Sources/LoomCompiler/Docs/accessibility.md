@@ -42,11 +42,12 @@ Loom reads `LoomAccessibilityDisplay.reduceMotion` and `.reduceTransparency`. Te
 
 ### accessibility
 
-`accessibility("label", role:, value:, help:, selected:, unclippedFrame:)` (also `accessibilityLabel`, `label`; `accessibilityRole`, `accessibilityValue`, `accessibilityHelp`, `accessibilitySelected`)
+`accessibility("label", role:, value:, help:, selected:, current:, position:, unclippedFrame:)` (also `accessibilityLabel`, `label`; `accessibilityRole`, `accessibilityValue`, `accessibilityHelp`, `accessibilitySelected`, `accessibilityCurrent`, `accessibilityPosition`)
 
 Sets what VoiceOver reads. `role` is `"button"`, `"checkBox"`, `"radioButton"`, `"staticText"`, `"link"`, `"image"`, `"slider"`, `"levelIndicator"`, `"progressIndicator"`, `"group"`, `"groupWithChildren"` (a named group with its children), `"sensitive"` (text shown to accessibility only while VoiceOver runs, for secrets) or `"none"` (hides the view and its subtree).
 Child queries for named groups reuse the current accessibility tree within the same render. Loom refreshes it after edits, scrolling, or changes to its native accessibility context.
 `selected` exposes the selected state separately from the value.
+`current` marks the row that the arrow keys choose while the keyboard stays in a text field or nowhere, as in a search or a list of suggestions: `current: row.id == chosen`. On Linux and Windows a screen reader then follows the row as the active element, and goes back to the field when no row is current. The row is active too when nothing in an active window has the focus; a focused button keeps it. Rows under an open menu or a dialog that blocks the page don't count. With current rows in two lists the one whose row changed last counts, at first the first visible one. `position: [index + 1, count(rows)]` tells the place of a row and the number of rows, `nil` tells nothing. Of the lists in a window only those as long as the one with the active row are told. On macOS both have no effect yet.
 A check box or radio button is on when `selected` is true. Without `selected` its `value` decides: `true`, `1` and `"1"` are on, `false`, `0`, `"0"` and no value are off. Any other text is read after the label and counts as on, so give `selected` with it.
 An app-trusted element can set `unclippedFrame: true` (`accessibilityUnclippedFrame`) to report its whole frame while partly visible.
 

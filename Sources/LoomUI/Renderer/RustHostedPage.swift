@@ -48,6 +48,7 @@ final class RustHostedPage {
             if node.props.contains(where: { $0.key == .onChangeOf || $0.key == .onAppear || $0.key == .onDisappear || $0.key == .particles }) {
                 return "change or appearance handler"
             }
+            if node.props.contains(where: { $0.key == .accessibilityCurrent || $0.key == .accessibilityPosition }) { return "current row" }
         }
         return nil
     }

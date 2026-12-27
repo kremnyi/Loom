@@ -56,6 +56,8 @@ public struct ElementStyle {
     public var accessibilityValue: Value { element.storedStyle.accessibilityValue }
     public var accessibilityHelp: String { element.storedStyle.accessibilityHelp }
     public var accessibilityUnclippedFrame: Bool { element.storedStyle.accessibilityUnclippedFrame }
+    public var accessibilityCurrent: Bool { element.storedStyle.accessibilityCurrent }
+    public var accessibilityPosition: LoomAccessibilityPosition? { element.storedStyle.accessibilityPosition }
     public var accessibilitySelected: Bool? { element.storedStyle.accessibilitySelected }
     public var animationCurve: LoomCurve? { element.storedStyle.animationCurve }
     public var animationAppear: String { element.storedStyle.animationAppear }

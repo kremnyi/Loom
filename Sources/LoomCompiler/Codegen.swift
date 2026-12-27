@@ -2191,7 +2191,7 @@ struct Codegen {
         warnOfLoss("\(list) on \(component) \(names.count == 1 ? "is" : "are") dropped\(note): its body is \(root), which has no layer or frame, so the renderer ignores them. Give \(component) a ZStack root or move the modifiers into its branches", loc, scope)
     }
 
-    private static let accessibilityLabels: [String: PropKey] = ["label": .accessibilityLabel, "role": .accessibilityRole, "value": .accessibilityValue, "help": .accessibilityHelp, "selected": .accessibilitySelected, "unclippedFrame": .accessibilityUnclippedFrame]
+    private static let accessibilityLabels: [String: PropKey] = ["label": .accessibilityLabel, "role": .accessibilityRole, "value": .accessibilityValue, "help": .accessibilityHelp, "selected": .accessibilitySelected, "current": .accessibilityCurrent, "position": .accessibilityPosition, "unclippedFrame": .accessibilityUnclippedFrame]
     private static let counterLabels: [String: PropKey] = ["mode": .counter, "count": .counterCount, "kerned": .counterKerned, "reversed": .counterReversed]
 
     private mutating func valueChange(_ m: Modifier, props: inout [Prop], scope: Scope) throws {
@@ -2643,6 +2643,10 @@ struct Codegen {
             } else {
                 let value = try propValue(e, scope)
                 if k == .prefix || k == .suffix, case .constant(.string("")) = value { continue }
+                if k == .accessibilityCurrent, case let .constant(v) = value, ![.null, .bool(true), .bool(false)].contains(v) { throw error("a view's accessibility current: is true or false", loc) }
+                if k == .accessibilityPosition, case let .constant(v) = value, v != .null, LoomAccessibilityPosition(v) == nil {
+                    throw error("a view's accessibility position: is its place and the number of rows, such as [1, 5]", loc)
+                }
                 lintTheme(k, value, e, scope: scope, loc: loc)
                 lintValue(k, e, of: "." + m.name, scope: scope, loc: loc)
                 props.append(Prop(k, value))

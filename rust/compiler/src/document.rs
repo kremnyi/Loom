@@ -396,6 +396,8 @@ prop_keys! {
     ContentType = "contentType" => 291,
     RowPin = "rowPin" => 292,
     ScrollPath = "scrollPath" => 293,
+    AccessibilityCurrent = "accessibilityCurrent" => 294,
+    AccessibilityPosition = "accessibilityPosition" => 295,
     Peaks = "peaks" => 1024,
     Bars = "bars" => 1025,
     StoryRing = "storyRing" => 1026,
@@ -568,6 +570,8 @@ impl PropKey {
                 | AccessibilityUnclippedFrame
                 | RevealsSpoilers
                 | AccessibilitySelected
+                | AccessibilityCurrent
+                | AccessibilityPosition
                 | Reveal
                 | OnReveal
                 | ContentMode

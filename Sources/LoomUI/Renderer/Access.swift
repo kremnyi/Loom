@@ -52,6 +52,8 @@ public struct Access {
         var busy = false
         var on: Bool?
         var selected: Bool?
+        var current = false
+        var position: LoomAccessibilityPosition?
         var range: (value: Double, low: Double, high: Double)?
         var text: FieldSpeech?
         var speaks = false
@@ -98,6 +100,7 @@ public struct Access {
             loom_access_node(id, part, LoomAccessNode(x: Float(frame.minX), y: Float(frame.minY), w: Float(frame.width), h: Float(frame.height), role: role.rawValue, flags: flags,
                                                       value: range?.value ?? 0, low: range?.low ?? 0, high: range?.high ?? 0, jump: jump), Self.clean(label), Self.clean(value), Self.clean(help))
             if let selectedWord { loom_access_selected_word(Self.clean(selectedWord)) }
+            if let position { loom_access_position(UInt32(position.index), UInt32(position.count)) }
             for name in names { loom_access_action(Self.clean(name)) }
             text?.send()
         }
@@ -166,6 +169,13 @@ public struct Access {
         }
         let waiting = underBusy || s.busy
         defer { if waiting { markBusy(from: start) } }
+        defer {
+            if s.accessibilityCurrent || s.accessibilityPosition != nil,
+               let row = found[start...].firstIndex(where: { $0.role != .text }) ?? found.indices.dropFirst(start).first {
+                found[row].current = found[row].current || s.accessibilityCurrent
+                found[row].position = s.accessibilityPosition ?? found[row].position
+            }
+        }
         let inside = Self.clips(e) ? area.intersection(bounds(e)) : area
         func add(_ node: inout Node) {
             cut(&node, to: area)
