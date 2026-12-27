@@ -1024,6 +1024,38 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testZZZ() throws {
+        try withRustUI {
+            func note(_ words: String) { XCTFail("ZZZ " + words) }
+            func say(_ name: String, _ v: LoomView, _ e: Element) {
+                let l = e.renderObject as? ScrollLayer
+                note("\(name) offset \(e.scrollOffset.y) max \(e.maxScrollOffset) frame \(e.frame) content \(e.contentSize) rendered \(e.rendered) live \(v.rustPage?.isLive == true) deferred \(v.rustDeferredLayout) flying \(l?.activeNavigation != nil) layer \(l != nil) opacity \(l?.indicator.opacity ?? -1) knob \(l?.indicator.frame ?? .zero) expanded \(l?.indicatorExpanded == true) inPage \(l != nil && l?.indicator.superlayer !== l) touched \(l?.showsIndicator == true)")
+            }
+            let source = "ScrollView { List(spacing: 0) { for i in range(60) key i { HStack { Text(\"Row \\(i)\") }.frame(height: 30).fillWidth() } } }"
+            for gap in [0.0, 0.02, 0.1, 0.5] {
+                let (v, _) = try makeHostedView(source, state: [:], size: CGSize(width: 240, height: 160))
+                let e = try XCTUnwrap(firstScroll(in: v.runtime.root))
+                say("gap \(gap) open", v, e)
+                try mouse(v, .leftMouseDown, 236, 150); say("down", v, e)
+                if gap > 0 { RunLoop.main.run(until: Date().addingTimeInterval(gap)) }
+                say("before up", v, e)
+                try mouse(v, .leftMouseUp, 236, 150); say("up", v, e)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.6)); say("after", v, e)
+                note("same element \(firstScroll(in: v.runtime.root) === e)")
+            }
+            for id in ["sheet", "back"] {
+                let (v, _) = try makeHostedView(Self.covered, state: ["rows": Self.rows], size: CGSize(width: 300, height: 400))
+                let e = try XCTUnwrap(v.element(id: id)); say("\(id) open", v, e)
+                for y in [300.0, 320, 340] as [CGFloat] {
+                    v.scroll(e, toOffset: y, animated: false); say("scroll \(y)", v, e)
+                    flush(v); say("flushed", v, e)
+                    v.didAutoscroll(e); settle(); say("settled", v, e)
+                    note("same element \(v.element(id: id) === e)")
+                }
+            }
+        }
+    }
+
     func testALongerSelectionLeavesThePageAsItIs() throws {
         try withRustUI {
             let (view, _) = try makeHostedView("VStack { Text(\"Some words to select\").selectable().id(\"t\") }.padding(20)", state: [:], size: CGSize(width: 240, height: 80))
