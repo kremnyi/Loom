@@ -868,6 +868,17 @@ final class LoomRustPage {
         return renderer
     }
 
+    private func resizePicture(_ old: Drawn, id: UInt64, size: CGSize) -> CALayer? {
+        guard old.element.renderObject is ImageLayer, old.layer.superlayer != nil, old.renderer.images === view.renderer.images,
+              !view.nativeKinds.contains(.image) else { return nil }
+        old.element.place(size)
+        old.element.touched = true
+        old.element.dirty = [.layout, .paint]
+        old.renderer.render(old.element, removed: [], animation: 0, rootFrame: CGRect(origin: .zero, size: size))
+        drawn[id] = Drawn(request: old.request, size: size, theme: old.theme, element: old.element, ancestors: old.ancestors, renderer: old.renderer, layer: old.layer)
+        return old.layer
+    }
+
     private func resource(_ kind: LoomMacResource, _ identity: UInt64, _ instance: UInt32, _ frame: CGRect) -> Any? {
         guard let page else { return nil }
         let answer = LoomRustElementInto(page.id, instance, &elementBytes, elementBytes.count)
@@ -875,8 +886,12 @@ final class LoomRustPage {
         let owned = answer.id == 0 ? nil : LoomRustHandle.bytes(answer), count = answer.length
         if answer.id != 0 && owned == nil { return nil }
         let raw = owned ?? elementBytes, id = identity << 8 | UInt64(kind.rawValue), theme = view.renderer.theme.identity
-        if !drawn.isEmpty, let old = drawn[id], old.size == frame.size, old.theme == theme, old.renderer.scale == view.renderer.scale,
-           old.request.count == count, old.request.elementsEqual(raw[0 ..< count]) { return old.layer }
+        var resized: Drawn?
+        if !drawn.isEmpty, let old = drawn[id], old.theme == theme, old.renderer.scale == view.renderer.scale, kind == .picture || old.size == frame.size,
+           old.request.count == count, old.request.elementsEqual(raw[0 ..< count]) {
+            if old.size == frame.size { return old.layer }
+            resized = old
+        }
         var reader = LoomRustReader(raw, count: count)
         if kind == .text || kind == .picture {
             var fast = reader, style = Style()
@@ -885,6 +900,7 @@ final class LoomRustPage {
                 return paint
             }
         }
+        if let resized, let layer = resizePicture(resized, id: id, size: frame.size) { return layer }
         guard let rows = reader.rows() else { return nil }
         let bytes = owned ?? Array(raw[0 ..< count])
         if kind == .glass || kind == .glassGroup { return surface(id, rows, bytes, frame, theme, group: kind == .glassGroup) }

@@ -22,8 +22,8 @@ final class RustPageChangeTests: XCTestCase {
         try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/\(name).loom"), encoding: .utf8)
     }
     private var windows: [NSWindow] = []
-    private func makeHostedView(_ source: String, state: [String: Value], size: CGSize, native: LoomUIContext? = nil, layers: LoomHostedLayerFactory? = nil) throws -> (LoomView, NSWindow) {
-        let view = LoomView(document: try LoomCompiler.compile(source), theme: .light, initialState: state, frame: CGRect(origin: .zero, size: size), native: native, layers: layers, trust: .app, rendersInitially: false)
+    private func makeHostedView(_ source: String, state: [String: Value], size: CGSize, native: LoomUIContext? = nil, images: LoomImageSource? = nil, layers: LoomHostedLayerFactory? = nil) throws -> (LoomView, NSWindow) {
+        let view = LoomView(document: try LoomCompiler.compile(source), theme: .light, initialState: state, frame: CGRect(origin: .zero, size: size), native: native, images: images, layers: layers, trust: .app, rendersInitially: false)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = view; window.orderFrontRegardless()
         view.updateNow(); flush(view)
@@ -1068,6 +1068,65 @@ final class RustPageChangeTests: XCTestCase {
             }
             XCTAssertGreaterThan(shown.count, 1)
             XCTAssertTrue(shown.allSatisfy { CATransform3DIsIdentity($0.transform) && ($0.animationKeys() ?? []).isEmpty })
+        }
+    }
+
+    private func withPicture(_ body: (LoomView, FakeImageSource, () throws -> ImageLayer) throws -> Void) throws {
+        let images = FakeImageSource(), source = "state name = \"peer:1\"\nstate side = 40\nZStack(alignment: .topLeading) { Image(name).frame(width: side, height: side) }.fillWidth().fillHeight()"
+        images.synchronous = false
+        func picture(in layer: CALayer) -> ImageLayer? { layer as? ImageLayer ?? layer.sublayers?.lazy.compactMap(picture).first }
+        try withRustUI {
+            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 200), images: images)
+            XCTAssertEqual(view.rustPage?.isLive, true)
+            try body(view, images) { try XCTUnwrap(picture(in: try XCTUnwrap(view.layer))) }
+        }
+    }
+
+    private func set(_ name: String, _ value: Value, in view: LoomView) { view.runtime.set(name, value); view.updateNow(); flush(view) }
+
+    func testAResizedPictureStaysVisibleUntilItsNewSizeArrives() throws {
+        try withPicture { view, images, picture in
+            func shows(_ image: CGImage) throws -> Bool { try picture().contents as AnyObject? === image }
+            let first = try picture(), small = try XCTUnwrap(images.loads.last), old = FakeImageSource.image("small"), late = FakeImageSource.image("late picture"), fresh = FakeImageSource.image("large picture")
+            XCTAssertEqual(small.size, CGSize(width: 40, height: 40))
+            small.update(old, false)
+            XCTAssertTrue(try shows(old))
+
+            set("side", .int(80), in: view)
+            let large = try XCTUnwrap(images.loads.last)
+            XCTAssertEqual(large.size, CGSize(width: 80, height: 80))
+            XCTAssertTrue(try shows(old), "the old picture is gone before the larger one is there")
+            XCTAssertEqual(try picture().bounds.size, CGSize(width: 80, height: 80))
+            small.update(late, false)
+            XCTAssertTrue(try shows(old))
+            large.update(fresh, false)
+            XCTAssertTrue(try shows(fresh))
+            small.update(late, false)
+            XCTAssertTrue(try shows(fresh))
+
+            set("side", .int(60), in: view)
+            XCTAssertTrue(try shows(fresh), "the old picture is gone before the smaller one is there")
+            XCTAssertEqual(try picture().bounds.size, CGSize(width: 60, height: 60))
+            XCTAssertEqual(images.loads.count, 2)
+            XCTAssertTrue(try picture() === first)
+        }
+    }
+
+    func testAnotherPictureInTheSamePlaceDoesNotShowTheOldOne() throws {
+        for side in [40, 80] {
+            try withPicture { view, images, picture in
+                let one = try XCTUnwrap(images.loads.last), two = FakeImageSource.image("picture two")
+                one.update(FakeImageSource.image("one"), false)
+                XCTAssertNotNil(try picture().contents)
+                view.runtime.set("side", .int(side)); set("name", .string("peer:2"), in: view)
+                let next = try XCTUnwrap(images.loads.last)
+                XCTAssertEqual(next.name, "peer:2")
+                XCTAssertNil(try picture().contents)
+                one.update(FakeImageSource.image("late picture"), false)
+                XCTAssertNil(try picture().contents)
+                next.update(two, false)
+                XCTAssertTrue(try picture().contents as AnyObject? === two)
+            }
         }
     }
 
