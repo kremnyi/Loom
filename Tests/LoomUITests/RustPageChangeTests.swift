@@ -148,6 +148,202 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testAScrollAfterSwiftsLayoutWokeEndsWhereItDoesWithoutThat() throws {
+        try withRustUI {
+            let lists: [(name: String, words: (Int) -> Int)] = [("short", { _ in 1 }), ("tall", { _ in 160 }), ("short, then tall", { $0 < 60 ? 1 : 160 }), ("tall, then short", { $0 < 60 ? 160 : 1 })]
+            let scrolls: [(name: String, scroll: (LoomView, Element) throws -> Void)] = [
+                ("an offset", { $0.scroll($1, toOffset: 800, animated: false) }), ("the top", { $0.scroll($1, toOffset: 0, animated: false) }),
+                ("the end", { $0.scroll($1, toOffset: $1.maxScrollOffset, animated: false) }), ("a step", { $0.moveScroll($1, by: -500) }),
+                ("a page", { view, _ in
+                    view.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 1, windowNumber: view.window?.windowNumber ?? 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: true, keyCode: 116)))
+                }),
+            ]
+            var isBelow = false, isAbove = false
+            for (list, words) in lists {
+                let items = Value.list((0 ..< 120).map { .record(["id": .int($0), "body": .string("row \($0) " + String(repeating: "word ", count: words($0)))]) })
+                for (name, scrollIt) in scrolls {
+                    var ends: [(position: CGFloat, index: Int, place: CGFloat)] = []
+                    for wakes in [false, true] {
+                        let (view, window) = try makeHostedView("state rows = []\nScrollView { List(spacing: 4) { for item in rows key item.id { Text(item.body).padding(8).fillWidth().id(\"r\\(item.id)\") } } }", state: ["rows": items], size: CGSize(width: 300, height: 240))
+                        defer { window.close() }
+                        let scroll = try XCTUnwrap(firstScroll(in: view.runtime.root)), what = "\(list), \(name), wakes \(wakes)"
+                        view.scroll(scroll, toOffset: 3000, animated: false); flush(view); XCTAssertTrue(view.rustDeferredLayout, what)
+                        let before = scroll.scrollPosition, row = try XCTUnwrap(view.rustPage?.firstVisibleRow(), what)
+                        if wakes {
+                            XCTAssertNotNil(view.element(id: "r\(row.index)"), what); XCTAssertFalse(view.rustDeferredLayout, what)
+                            isBelow = isBelow || scroll.scrollPosition < before - 1; isAbove = isAbove || scroll.scrollPosition > before + 1
+                        }
+                        try scrollIt(view, scroll); flush(view); XCTAssertTrue(view.rustDeferredLayout, what)
+                        let shown = try XCTUnwrap(view.rustPage?.firstVisibleRow(), what)
+                        ends.append((scroll.scrollPosition, shown.index, shown.place))
+                        if name == "the top" { XCTAssertEqual(scroll.scrollPosition, 0, accuracy: 0.5, what) }
+                        if name == "the end" { XCTAssertGreaterThan(scroll.scrollPosition, before + 100, what) }
+                        if name == "a page" { XCTAssertLessThan(scroll.scrollPosition, before - 100, what) }
+                    }
+                    XCTAssertEqual(ends[0].position, ends[1].position, accuracy: 0.5, "\(list), \(name)")
+                    XCTAssertEqual(ends[0].index, ends[1].index, "\(list), \(name)"); XCTAssertEqual(ends[0].place, ends[1].place, accuracy: 0.5, "\(list), \(name)")
+                }
+            }
+            XCTAssertTrue(isBelow); XCTAssertTrue(isAbove)
+        }
+    }
+
+    func testAListUnderACardKeepsItsPlaceWhenTheCardGoes() throws {
+        func cards(_ ids: Int...) -> Value { .list(ids.map { .record(["id": .int($0), "name": .string("card \($0)")]) }) }
+        try inBothDisplays { isRust in
+            let source = "state rows = []\nstate cards = []\nZStack(alignment: .topLeading) { for card in cards key card.id { ScrollView { List(spacing: 0) { for item in rows key item.id { Text(item.body).frame(height: 40).fillWidth() } } }.id(card.name).fillWidth().fillHeight().background(.background) } }"
+            let (view, window) = try makeHostedView(source, state: ["rows": Self.rows, "cards": cards(1, 2)], size: CGSize(width: 300, height: 400))
+            defer { window.close() }
+            let first = try XCTUnwrap(view.element(id: "card 1")), second = try XCTUnwrap(view.element(id: "card 2"))
+            view.scroll(first, toOffset: 120, animated: false); flush(view)
+            XCTAssertTrue(view.layerScrollMotion.startPhysicsGlide(second, velocity: 3000), "rust \(isRust)"); flush(view)
+            view.runtime.set("cards", cards(1)); view.updateNow(); flush(view)
+            view.layerScrollMotion.tick(1.0 / 120)
+            XCTAssertEqual(first.scrollPosition, 120, accuracy: 0.01, "rust \(isRust)")
+        }
+    }
+
+    func testAScrollToAnOffsetShowsTheRowsOfSwiftAfterItsLayoutWoke() throws {
+        let rows = Value.list((0 ..< 120).map { .record(["id": .int($0), "body": .string("row \($0) " + String(repeating: "word ", count: 1 + ($0 % 5) * 6))]) })
+        func shown(isRust: Bool, wakes: Bool) throws -> [(index: Int, place: CGFloat)] {
+            LoomRustPage.isOn = isRust
+            let (view, window) = try makeHostedView("state rows = []\nScrollView { List(spacing: 4) { for item in rows key item.id { HStack { Text(item.body) }.padding(8).fillWidth().id(\"r\\(item.id)\") } } }", state: ["rows": rows], size: CGSize(width: 300, height: 240))
+            defer { window.close() }
+            let scroll = try XCTUnwrap(firstScroll(in: view.runtime.root))
+            return try [1600, 2400, 800].map { offset in
+                view.scroll(scroll, toOffset: offset, animated: false); flush(view)
+                let row = try firstRow(view, count: 120)
+                if wakes { XCTAssertNotNil(view.element(id: "r\(row.index)")); XCTAssertFalse(view.rustDeferredLayout) }
+                return row
+            }
+        }
+        try withRustUI {
+            let swift = try shown(isRust: false, wakes: false), resting = try shown(isRust: true, wakes: false), woken = try shown(isRust: true, wakes: true)
+            for (turn, offset) in [1600, 2400, 800].enumerated() {
+                XCTAssertEqual(woken[turn].index, resting[turn].index, "\(offset)"); XCTAssertEqual(woken[turn].place, resting[turn].place, accuracy: 0.5, "\(offset)")
+                XCTAssertLessThanOrEqual(abs(woken[turn].index - swift[turn].index), 2, "\(offset): \(woken[turn]), Swift \(swift[turn])")
+            }
+        }
+    }
+
+    private func turnWheel(_ view: LoomView, _ dy: Int32, phase: Int64) throws {
+        let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0))
+        event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+        view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)), at: CGPoint(x: 100, y: 200)); flush(view)
+    }
+
+    private func scrollByHand(_ view: LoomView, _ dy: Int32, times: Int) throws {
+        try turnWheel(view, 0, phase: 1)
+        for _ in 0 ..< times { try turnWheel(view, dy, phase: 2) }
+        try turnWheel(view, 0, phase: 4)
+        view.layerScrollMotion.stopGlide(touching: false); flush(view)
+    }
+
+    private func moveMouse(_ view: LoomView) throws {
+        view.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: 100, y: 200), modifierFlags: [], timestamp: 1,
+                                                               windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 1, clickCount: 0, pressure: 0)))
+        flush(view)
+    }
+
+    func testAListScrolledByHandStaysInPlaceAfterTheMouseMoved() throws {
+        let words = "lorem ipsum dolor sit amet consectetur ", count = 300
+        let rows = Value.list((0 ..< count).map { .record(["id": .int($0), "body": .string("row \($0) " + String(repeating: words, count: $0 * 7 % 5))]) })
+        let changes: [(name: String, moved: CGFloat, change: (LoomView) throws -> Void)] = [
+            ("a value", 0, { $0.runtime.set("n", .int(1)); $0.updateNow() }),
+            ("one row", 0, { _ = $0.runtime.applyListOps("rows", [.patch(key: .int(5), fields: ["body": .string("changed 5")], at: 5)]); $0.updateNow() }),
+            ("wheel", 20, { try self.scrollByHand($0, -10, times: 2) }),
+            ("host listens", 0, { $0.onScroll = { _ in }; $0.runtime.set("n", .int(1)); $0.updateNow() }),
+            ("host stops", 0, { $0.onScroll = { _ in }; $0.runtime.set("n", .int(1)); $0.updateNow(); self.flush($0); $0.onScroll = nil; $0.runtime.set("n", .int(2)); $0.updateNow() })
+        ]
+        for (anchor, dy) in [("", Int32(-100)), ("anchor: .bottom", 100)] {
+            let source = "state rows = []\nstate n = 0\nVStack { Text(\"n \\(n)\"); ScrollView\(anchor.isEmpty ? "" : "(\(anchor))") { List(spacing: 4) { for item in rows key item.id { Text(item.body).font(.body).padding(8).fillWidth().id(\"r\\(item.id)\") } } }.id(\"list\").fillWidth().fillHeight() }.fillHeight()"
+            for test in changes {
+                try inBothDisplays { isRust in
+                    let (view, window) = try makeHostedView(source, state: ["rows": rows], size: CGSize(width: 420, height: 400))
+                    defer { window.close() }
+                    let name = "\(anchor) \(test.name), rust \(isRust)", opened = try firstRow(view, count: count)
+                    try scrollByHand(view, dy, times: 30)
+                    try moveMouse(view)
+                    let before = try firstRow(view, count: count)
+                    XCTAssertGreaterThan(abs(before.index - opened.index), 20, name)
+                    try test.change(view); flush(view)
+                    let after = try firstRow(view, count: count)
+                    if test.moved == 0 {
+                        XCTAssertEqual(before.index, after.index, name)
+                        XCTAssertEqual(before.place, after.place, accuracy: 1, name)
+                    } else {
+                        XCTAssertLessThanOrEqual(after.index - before.index, 1, name)
+                        XCTAssertGreaterThanOrEqual(after.index, before.index, name)
+                        if after.index == before.index { XCTAssertEqual(before.place - after.place, test.moved, accuracy: 1, name) }
+                    }
+                }
+            }
+        }
+    }
+
+    func testAListScrolledByHandStaysInPlaceWhenTheTextSizeChanges() throws {
+        let words = "lorem ipsum dolor sit amet consectetur ", count = 300
+        let rows = Value.list((0 ..< count).map { .record(["id": .int($0), "body": .string("row \($0) " + String(repeating: words, count: $0 * 7 % 5))]) })
+        let source = "state rows = []\nScrollView { List(spacing: 4) { for item in rows key item.id { Text(item.body).font(.body).padding(8).fillWidth().id(\"r\\(item.id)\") } } }.id(\"list\")"
+        for isMouseMoved in [false, true] {
+            try inBothDisplays { isRust in
+                let (view, window) = try makeHostedView(source, state: ["rows": rows], size: CGSize(width: 420, height: 400))
+                defer { window.close() }
+                try scrollByHand(view, -100, times: 30)
+                if isMouseMoved { try moveMouse(view) }
+                let before = try firstRow(view, count: count), theme = view.theme
+                view.theme = LoomTheme(colors: theme.colors, fontSizes: theme.fontSizes.mapValues { ($0.0 + 4, $0.1) }, isDark: theme.isDark)
+                flush(view); view.updateNow(); flush(view)
+                XCTAssertLessThanOrEqual(abs(try firstRow(view, count: count).index - before.index), 1, "rust \(isRust), mouse \(isMouseMoved)")
+            }
+        }
+    }
+
+    func testAListStaysAtTheRevealedRowWhenAValueChanges() throws {
+        let words = "lorem ipsum dolor sit amet consectetur ", count = 300
+        let rows = Value.list((0 ..< count).map { .record(["id": .int($0), "body": .string("row \($0) " + String(repeating: words, count: $0 * 7 % 5))]) })
+        for anchor in ["", "(anchor: .bottom)"] {
+            let source = "state rows = []\nstate n = 0\nVStack { Text(\"n \\(n)\"); ScrollView\(anchor) { List(spacing: 4) { for item in rows key item.id { Text(item.body).font(.body).padding(8).fillWidth().id(\"r\\(item.id)\") } } }.fillWidth().fillHeight() }.fillHeight()"
+            try inBothDisplays { isRust in
+                let (view, window) = try makeHostedView(source, state: ["rows": rows], size: CGSize(width: 420, height: 400))
+                defer { window.close() }
+                for (turn, target) in [150, 260, 42].enumerated() {
+                    let name = "\(anchor) \(target), rust \(isRust)"
+                    XCTAssertTrue(view.reveal(id: "r\(target)", animated: false, flash: false), name); flush(view)
+                    let before = try firstRow(view, count: count)
+                    XCTAssertTrue((target - 15 ... target).contains(before.index), "\(name): \(before)")
+                    view.runtime.set("n", .int(turn + 1)); view.updateNow(); flush(view)
+                    let after = try firstRow(view, count: count)
+                    XCTAssertEqual(before.index, after.index, name)
+                    XCTAssertEqual(before.place, after.place, accuracy: 1, name)
+                }
+            }
+        }
+    }
+
+    func testTheRowUnderTheMouseIsTheShownOneWhenItIsHigherThanTheWindow() throws {
+        for anchor in ["", "(anchor: .bottom)"] {
+            let source = "state rows = []\nstate n = 0\nScrollView\(anchor) { List(spacing: 4) { for item in rows key item.id { VStack { Text(item.body); Spacer() }.frame(height: 700 + (item.id * 7 % 5) * 150).fillWidth().id(\"r\\(item.id)\") } } }"
+            try withRustUI {
+                let (view, window) = try makeHostedView(source, state: ["rows": Self.rows], size: CGSize(width: 420, height: 400))
+                defer { window.close() }
+                try scrollByHand(view, anchor.isEmpty ? -100 : 100, times: 126)
+                for turn in 0 ..< 3 {
+                    let shown = try XCTUnwrap(view.rustPage?.firstVisibleRow(), anchor)
+                    XCTAssertLessThan(shown.place, 0, anchor)
+                    try moveMouse(view)
+                    let row = view.rect(of: try XCTUnwrap(view.element(id: "r\(shown.index)"), anchor))
+                    XCTAssertEqual(row.minY, shown.place, accuracy: 1, "\(anchor) \(turn)")
+                    view.runtime.set("n", .int(turn + 1)); view.updateNow(); flush(view)
+                    let after = try XCTUnwrap(view.rustPage?.firstVisibleRow(), anchor)
+                    XCTAssertEqual(after.index, shown.index, anchor)
+                    XCTAssertEqual(after.place, shown.place, accuracy: 1, anchor)
+                }
+            }
+        }
+    }
+
     func testDeferredSwiftLayoutSupportsClickAccessibilityAndText() throws {
         try withRustUI {
             let items = Value.list((0 ..< 120).map { .record(["id": .int($0), "body": .string("row \($0) " + String(repeating: "word ", count: 1 + ($0 % 5) * 6))]) })
@@ -481,6 +677,80 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testTheScrollBarIsShownAsInSwift() throws {
+        let rows = "List(spacing: 0) { for i in range(60) key i { HStack { Text(\"Row \\(i)\") }.frame(height: 30).fillWidth().background(i % 2 == 0 ? \"#8080ff40\" : \"#ffffff00\") } }"
+        let page = "state high = 20\nZStack(alignment: .topTrailing) { VStack(spacing: 0) { Rect().fill(\"#30a030\").frame(height: high).fillWidth(); ScrollView { \(rows) }.fillWidth().fillHeight() }.fillWidth().fillHeight(); Rect().fill(\"#ff8000\").frame(width: 30, height: 40) }.fillWidth().fillHeight()"
+        let hold = ScrollLayer.scheduleIndicatorWork
+        defer { ScrollLayer.scheduleIndicatorWork = hold }
+        ScrollLayer.scheduleIndicatorWork = { _, _ in }
+        func scroll(_ to: CGFloat) -> (LoomView) throws -> Void {
+            { view in
+                let scroll = try XCTUnwrap(self.firstScroll(in: view.runtime.root))
+                let from = scroll.scrollOffset.y
+                for y in Array(stride(from: from, to: to, by: to < from ? -80 : 80)) + [to] {
+                    view.scroll(scroll, toOffset: y, animated: false)
+                    settle()
+                }
+                view.didAutoscroll(scroll)
+                settle()
+            }
+        }
+        for theme in [LoomTheme.light, .dark] {
+            try checkSameAsSwift(page, theme: theme, [
+                ("wheel", true, { view in
+                    view.scrollWheel(with: wheel(dy: -30, phase: 1), at: CGPoint(x: 100, y: 100))
+                    for _ in 0 ..< 3 { view.scrollWheel(with: wheel(dy: -30, phase: 2), at: CGPoint(x: 100, y: 100)) }
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                }),
+                ("under what lies above the list", true, scroll(60)),
+                ("middle", true, scroll(700)),
+                ("lower list", true, { $0.runtime.set("high", .int(50)); $0.updateNow() }),
+                ("moved again", true, scroll(760)),
+            ])
+            try checkSameAsSwift(page, theme: theme, [
+                ("smaller", nil, { $0.setFrameSize(CGSize(width: 200, height: 140)); $0.updateNow() }),
+                ("moved", nil, scroll(60)),
+                ("pointer over it", nil, { view in
+                    view.layerScrollMotion.hover(at: CGPoint(x: 196, y: 100))
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+                }),
+            ])
+        }
+        try checkSameAsSwift("ScrollView { \(rows) }.scrollIndicators(false)", [("switched off", true, scroll(60))])
+        let lined = "ScrollView { List(spacing: 0) { for i in range(60) key i { HStack { Spacer(); Rect().fill(\"#ff8000\").frame(width: 12, height: 20) }.frame(height: 30).fillWidth().background(\"#c0c0ff\").border(\"#000000\", bottom: 1) } } }.fillWidth().fillHeight()"
+        try checkSameAsSwift(lined, [("over the last row with a line", true, scroll(1700))])
+    }
+
+    func testTheScrollBarOfARustPageFadesOut() throws {
+        try withRustUI {
+            let schedule = ScrollLayer.scheduleIndicatorWork, clock = ScrollLayer.indicatorClock
+            defer { (ScrollLayer.scheduleIndicatorWork, ScrollLayer.indicatorClock) = (schedule, clock) }
+            var now = 100.0, work: [() -> Void] = []
+            ScrollLayer.indicatorClock = { now }
+            ScrollLayer.scheduleIndicatorWork = { _, body in work.append(body) }
+            let source = "state shown = true\nVStack { if shown { ScrollView { List(spacing: 0) { for i in range(120) key i { Text(\"Row \\(i)\").frame(height: 30) } } }.fillWidth().fillHeight() } }.fillWidth().fillHeight()"
+            let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 240, height: 160))
+            defer { window.close() }
+            let scroll = try XCTUnwrap(firstScroll(in: view.runtime.root))
+            view.scroll(scroll, toOffset: 300, animated: false); view.didAutoscroll(scroll); flush(view)
+            let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer), holder = try XCTUnwrap(layer.indicator.superlayer)
+            XCTAssertFalse(holder === layer)
+            var top: CALayer = holder
+            while let next = top.superlayer, next !== view.content.superlayer { top = next }
+            XCTAssertFalse(top === view.content)
+            XCTAssertEqual(layer.indicator.opacity, 1)
+            let spent = LoomRustTimes.spent
+            now += 5
+            while !work.isEmpty { work.removeFirst()() }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            XCTAssertEqual(layer.indicator.opacity, 0)
+            XCTAssertNotNil(layer.indicator.animation(forKey: "flash"))
+            XCTAssertEqual(LoomRustTimes.spent, spent)
+            view.runtime.set("shown", .bool(false)); view.updateNow(); flush(view)
+            XCTAssertNil(holder.superlayer)
+        }
+    }
+
     func testALongerSelectionLeavesThePageAsItIs() throws {
         try withRustUI {
             let (view, _) = try makeHostedView("VStack { Text(\"Some words to select\").selectable().id(\"t\") }.padding(20)", state: [:], size: CGSize(width: 240, height: 80))
@@ -611,6 +881,103 @@ final class RustPageChangeTests: XCTestCase {
             }
         }
     }
+
+    private func wheel(_ view: LoomView, _ dy: Int32, dx: Int32 = 0, phase: Int64) throws {
+        let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0))
+        event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+        view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)), at: CGPoint(x: 100, y: 120)); flush(view)
+    }
+
+    private func drag(_ view: LoomView, by dy: Int32) throws {
+        try wheel(view, 0, phase: 1)
+        for _ in 0 ..< 8 { try wheel(view, dy, phase: 2); view.layerScrollMotion.tick(1.0 / 120) }
+    }
+
+    private static let covered = "state rows = []\nstate cards = []\nstate open = true\nZStack(alignment: .topLeading) { ScrollView { List(spacing: 0) { for item in rows key item.id { Text(item.body).frame(height: 40).fillWidth() } } }.id(\"back\"); if open { VStack { ScrollView { List(spacing: 0) { for item in rows key item.id { Text(item.body).frame(height: 40).fillWidth() } } }.id(\"sheet\").fillWidth().fillHeight() }.fillWidth().fillHeight().background(.background) }; for card in cards key card.id { ScrollView { List(spacing: 0) { for item in rows key item.id { Text(item.body).frame(height: 40).fillWidth() } } }.id(card.name).fillWidth().fillHeight().background(.background) } }"
+    private static func cards(_ ids: Int...) -> Value { .list(ids.map { .record(["id": .int($0), "name": .string("card \($0)")]) }) }
+
+    func testAClosedSheetStopsItsListAndOpensAtTheTop() throws {
+        try inBothDisplays { isRust in
+            let (view, window) = try makeHostedView(Self.covered, state: ["rows": Self.rows], size: CGSize(width: 300, height: 400))
+            defer { window.close() }
+            XCTAssertEqual(view.rustPage?.isLive == true, isRust)
+            let sheet = try XCTUnwrap(view.element(id: "sheet"))
+            view.scroll(sheet, toOffset: 300, animated: false); flush(view)
+            XCTAssertTrue(view.layerScrollMotion.startPhysicsGlide(sheet, velocity: 3000), "rust \(isRust)"); flush(view)
+            view.runtime.set("open", .bool(false)); view.updateNow(); flush(view)
+            view.layerScrollMotion.tick(1.0 / 120)
+            XCTAssertFalse(view.layerScrollMotion.glide.owned, "rust \(isRust)")
+            view.runtime.set("open", .bool(true)); view.updateNow(); flush(view)
+            XCTAssertEqual(try XCTUnwrap(view.element(id: "sheet")).scrollPosition, 0, accuracy: 0.01, "rust \(isRust)")
+        }
+    }
+
+    func testTheWheelReachesTheListBehindAClosedSheet() throws {
+        try inBothDisplays { isRust in
+            let (view, window) = try makeHostedView(Self.covered, state: ["rows": Self.rows], size: CGSize(width: 300, height: 400))
+            defer { window.close() }
+            let back = try XCTUnwrap(view.element(id: "back"))
+            try drag(view, by: -10); try wheel(view, 0, phase: 4); flush(view)
+            XCTAssertEqual(back.scrollPosition, 0, accuracy: 0.01, "rust \(isRust)")
+            view.runtime.set("open", .bool(false)); view.updateNow(); flush(view)
+            try drag(view, by: -10); flush(view)
+            XCTAssertGreaterThan(back.scrollPosition, 40, "rust \(isRust)")
+        }
+    }
+
+    func testARemovedCardStopsItsListAndTheOthersKeepTheirPlaces() throws {
+        try inBothDisplays { isRust in
+            let (view, window) = try makeHostedView(Self.covered, state: ["rows": Self.rows, "open": .bool(false), "cards": Self.cards(1, 2)], size: CGSize(width: 300, height: 400))
+            defer { window.close() }
+            let first = try XCTUnwrap(view.element(id: "card 1")), second = try XCTUnwrap(view.element(id: "card 2"))
+            view.scroll(first, toOffset: 120, animated: false); flush(view)
+            XCTAssertTrue(view.layerScrollMotion.startPhysicsGlide(second, velocity: 3000), "rust \(isRust)"); flush(view)
+            view.runtime.set("cards", Self.cards(1)); view.updateNow(); flush(view)
+            view.layerScrollMotion.tick(1.0 / 120)
+            XCTAssertFalse(view.layerScrollMotion.glide.owned, "rust \(isRust)")
+            XCTAssertEqual(first.scrollPosition, 120, accuracy: 0.01, "rust \(isRust)")
+            view.runtime.set("cards", Self.cards(1, 2)); view.updateNow(); flush(view)
+            view.scroll(try XCTUnwrap(view.element(id: "card 2")), toOffset: 200, animated: false); flush(view)
+            view.runtime.set("cards", Self.cards(2)); view.updateNow(); flush(view)
+            try drag(view, by: -10); flush(view)
+            XCTAssertEqual(try XCTUnwrap(view.element(id: "card 2")).scrollPosition, 280, accuracy: 15, "rust \(isRust)")
+        }
+    }
+
+    func testAPagerThatLeavesDuringASwipeLetsGoOfTheGesture() throws {
+        let source = "state open = true\nstate page = 0\nZStack { Rect().fill(\"#336699\"); if open { Pager(selection: $page) { for i in range(4) { Text(\"page \\(i)\").fillWidth().fillHeight() } }.fillWidth().fillHeight() } }"
+        try inBothDisplays { isRust in
+            let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 300, height: 400))
+            defer { window.close() }
+            try wheel(view, 0, phase: 1)
+            for _ in 0 ..< 6 { try wheel(view, 0, dx: -20, phase: 2) }
+            XCTAssertEqual(view.paging.pager?.rendered, true, "rust \(isRust)")
+            view.runtime.set("open", .bool(false)); view.updateNow(); flush(view)
+            XCTAssertNotEqual(view.paging.pager?.rendered, true, "rust \(isRust)")
+        }
+    }
+
+    func testAClosedCoverGivesTheWheelBack() throws {
+        let source = "state rows = []\nstate open = true\nZStack(alignment: .topLeading) { ScrollView { List(spacing: 0) { for item in rows key item.id { Text(item.body).frame(height: 40).fillWidth() } } }.id(\"back\"); if open { ZStack { Text(\"card\") }.fillWidth().fillHeight().swallowsScroll() } }"
+        try inBothDisplays { isRust in
+            let (view, window) = try makeHostedView(source, state: ["rows": Self.rows], size: CGSize(width: 300, height: 400))
+            defer { window.close() }
+            let back = try XCTUnwrap(view.element(id: "back"))
+            try drag(view, by: -10); try wheel(view, 0, phase: 4); flush(view)
+            XCTAssertEqual(back.scrollPosition, 0, accuracy: 0.01, "rust \(isRust)")
+            view.runtime.set("open", .bool(false)); view.updateNow(); flush(view)
+            try drag(view, by: -10); flush(view)
+            XCTAssertGreaterThan(back.scrollPosition, 40, "rust \(isRust)")
+            try wheel(view, 0, phase: 4)
+            view.runtime.set("open", .bool(true)); view.updateNow(); flush(view)
+            let held = back.scrollPosition
+            try drag(view, by: -10); flush(view)
+            XCTAssertEqual(back.scrollPosition, held, accuracy: 0.01, "rust \(isRust)")
+        }
+    }
+
+    private func scrolls(in root: Element) -> [Element] { (root.kind.isScroll ? [root] : []) + root.children.flatMap(scrolls(in:)) }
 
     func testALayerUsedAgainKeepsNothingOfItsFormerElement() throws {
         try withRustUI {
