@@ -1,0 +1,19 @@
+import scroll
+state y = 0
+state area = nil
+state first = nil
+state heights = []
+state seen = []
+state count = 60
+VStack(spacing: 0) {
+    Rect().fill(.accent).frame(height: 80 - clamp(y / 4, 0, 40)).fillWidth().id("header")
+    ScrollView(offset: $y) {
+        List(spacing: 0) {
+            for i in range(count) key i {
+                if i == 1 { Rect().fill(.red).frame(height: 37).geometry($first).id("r1") }
+                else { Rect().fill(i % 2 == 0 ? .green : .card).frame(height: 30 + i % 3 * 7).id("r" + str(i)) }
+            }
+        }
+    }.grow().id("list").onChange { seen.append(newValue) }.geometry($area)
+}
+on jump(id) { scroll.to(id, "top", false) }

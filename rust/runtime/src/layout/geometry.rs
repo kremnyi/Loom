@@ -108,6 +108,10 @@ fn slots(props: &[EvaluatedProperty]) -> [Option<SlotId>; 2] {
 }
 
 impl PageLayout {
+    pub fn reports(&self, scroll: u32) -> bool {
+        self.targets.iter().any(|target| target.element == scroll)
+    }
+
     pub(super) fn follow_targets(
         &mut self,
         session: &Session<'_>,

@@ -2,6 +2,9 @@ use super::{Style, open, present, slide};
 use crate::page::{Output, motion_tests, step};
 use loom_runtime::layout::tree::Kind;
 
+const BOUND_OFFSET: &str = "4c4f4f4d0400030001790723666630303030000101030000000002110003110005020a000390030b0003a01f000c0003e40003000a000390030b0003a00601000100000700";
+const BOUND_GEOMETRY: &str = "4c4f4f4d04000300016707236666303030300001010000000002110003110005020a000390030b0003a01f000c0003e50003000a000390030b0003a00601000100000700";
+const UNBOUND: &str = "4c4f4f4d040002000723666630303030000000000002110003110005010a000390030b0003a01f000c00020a000390030b0003a00601000100000700";
 const PAGE: &str = "4c4f4f4d040002000723666630303030000000000002110003110005010a0003c8010b0003f02e000c00020a0003c8010b0003900301000100000700";
 
 extern "C" fn accept(_: usize, _: u32, _: u64, _: u64, _: u32, _: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
@@ -9,7 +12,11 @@ extern "C" fn accept(_: usize, _: u32, _: u64, _: u64, _: u32, _: &Style, _: *co
 }
 
 fn on_a_page(body: impl Fn(u64, u32, &dyn Fn(f64) -> Option<bool>)) {
-    let page = motion_tests::page(PAGE);
+    on(PAGE, body);
+}
+
+fn on(document: &str, body: impl Fn(u64, u32, &dyn Fn(f64) -> Option<bool>)) {
+    let page = motion_tests::page(document);
     let id = open();
     assert_eq!(present(id.id, page, 2., 0, accept), Some(1));
     let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap() as u32;
@@ -58,5 +65,12 @@ fn away_from_its_edges_a_page_slides_only_as_far_as_it_looked_ahead() {
             });
             assert_eq!(range.flatten(), Some(expected));
         });
+    }
+}
+
+#[test]
+fn only_a_scroll_whose_place_is_written_to_the_state_takes_a_step_for_every_move() {
+    for (document, free) in [(UNBOUND, 40), (BOUND_OFFSET, 0), (BOUND_GEOMETRY, 0)] {
+        on(document, |_, _, slide| assert_eq!((1..=40).filter(|&at| slide(-f64::from(at)) == Some(true)).count(), free));
     }
 }

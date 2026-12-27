@@ -530,6 +530,56 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    private func compareBoundScroll(_ source: String) throws {
+        try comparePages(source) { reference, page in
+            let names = ["y", "area", "first", "seen"]
+            func steps(_ view: LoomView, _ move: (LoomView, Element, () -> Void) throws -> Void) throws -> [[String]] {
+                LoomRustPage.isOn = view === page
+                var frames: [[String]] = []
+                try move(view, try XCTUnwrap(view.firstScroll())) {
+                    flush(view)
+                    frames.append(names.map { String(describing: view.value(of: $0)) } + ["header", "r1", "r59"].map { String(describing: view.frame(ofElement: $0)) })
+                }
+                return frames
+            }
+            func compare(_ name: String, count: Int, line: UInt = #line, _ move: (LoomView, Element, () -> Void) throws -> Void) throws {
+                let expected = try steps(reference, move), actual = try steps(page, move)
+                XCTAssertGreaterThanOrEqual(Set(expected).count, count, name, line: line)
+                for (at, (old, new)) in zip(expected, actual).enumerated() where old != new { return XCTFail("\(name), step \(at): \(new) is not \(old)", line: line) }
+                XCTAssertTrue(page.rustDeferredLayout, name, line: line)
+            }
+            try compare("small steps", count: 20) { view, scroll, step in
+                for y in 1...20 { view.scroll(scroll, toOffset: CGFloat(y) * 6.5, animated: false); step() }
+            }
+            try compare("back and far", count: 5) { view, scroll, step in
+                for y: CGFloat in [3, 0, 700, 40, 900, 0] { view.scroll(scroll, toOffset: y, animated: false); step() }
+            }
+            try compare("a longer list", count: 2) { view, scroll, step in
+                view.publish("count", .int(90)); view.updateNow(); step()
+                view.scroll(scroll, toOffset: 100_000, animated: false); step()
+                view.publish("count", .int(60)); view.updateNow(); step()
+            }
+            try compare("a jump to a row", count: 2) { view, _, step in
+                for row in ["r1", "r30"] { XCTAssertTrue(view.handle("jump", [.string(row)])); view.updateNow(); step() }
+            }
+            for start: CGFloat in [40, 1_300] {
+                try compare("a glide from \(start)", count: 20) { view, scroll, step in
+                    view.scroll(scroll, toOffset: start, animated: false); step()
+                    try fling(view, step: -30)
+                    var clock = view.layerScrollMotion.glide.now()
+                    view.layerScrollMotion.glide.now = { clock }
+                    for _ in 0..<240 { clock += 1.0 / 120; view.layerScrollMotion.tick(1.0 / 120); step() }
+                }
+            }
+        }
+    }
+
+    func testBoundOffsetOfAListFollowsEveryFrame() throws { try compareBoundScroll(Self.fixture("rust-page-bound-offset")) }
+
+    func testBoundOffsetWithoutAListFollowsEveryFrame() throws {
+        try compareBoundScroll(Self.fixture("rust-page-bound-offset").replacingOccurrences(of: "List(spacing: 0)", with: "VStack(spacing: 0)"))
+    }
+
     private func pointer(_ type: NSEvent.EventType, on view: LoomView, at point: CGPoint, clicks: Int = 1) throws -> NSEvent {
         try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 1, windowNumber: view.window?.windowNumber ?? 0,
                                          context: nil, eventNumber: 1, clickCount: clicks, pressure: 1))
