@@ -503,6 +503,80 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testTheScrollBarIsShownAsInSwift() throws {
+        let rows = "List(spacing: 0) { for i in range(60) key i { HStack { Text(\"Row \\(i)\") }.frame(height: 30).fillWidth().background(i % 2 == 0 ? \"#8080ff40\" : \"#ffffff00\") } }"
+        let page = "state high = 20\nZStack(alignment: .topTrailing) { VStack(spacing: 0) { Rect().fill(\"#30a030\").frame(height: high).fillWidth(); ScrollView { \(rows) }.fillWidth().fillHeight() }.fillWidth().fillHeight(); Rect().fill(\"#ff8000\").frame(width: 30, height: 40) }.fillWidth().fillHeight()"
+        let hold = ScrollLayer.scheduleIndicatorWork
+        defer { ScrollLayer.scheduleIndicatorWork = hold }
+        ScrollLayer.scheduleIndicatorWork = { _, _ in }
+        func scroll(_ to: CGFloat) -> (LoomView) throws -> Void {
+            { view in
+                let scroll = try XCTUnwrap(self.firstScroll(in: view.runtime.root))
+                let from = scroll.scrollOffset.y
+                for y in Array(stride(from: from, to: to, by: to < from ? -80 : 80)) + [to] {
+                    view.scroll(scroll, toOffset: y, animated: false)
+                    settle()
+                }
+                view.didAutoscroll(scroll)
+                settle()
+            }
+        }
+        for theme in [LoomTheme.light, .dark] {
+            try checkSameAsSwift(page, theme: theme, [
+                ("wheel", true, { view in
+                    view.scrollWheel(with: wheel(dy: -30, phase: 1), at: CGPoint(x: 100, y: 100))
+                    for _ in 0 ..< 3 { view.scrollWheel(with: wheel(dy: -30, phase: 2), at: CGPoint(x: 100, y: 100)) }
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                }),
+                ("under what lies above the list", true, scroll(60)),
+                ("middle", true, scroll(700)),
+                ("lower list", true, { $0.runtime.set("high", .int(50)); $0.updateNow() }),
+                ("moved again", true, scroll(760)),
+            ])
+            try checkSameAsSwift(page, theme: theme, [
+                ("smaller", nil, { $0.setFrameSize(CGSize(width: 200, height: 140)); $0.updateNow() }),
+                ("moved", nil, scroll(60)),
+                ("pointer over it", nil, { view in
+                    view.layerScrollMotion.hover(at: CGPoint(x: 196, y: 100))
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+                }),
+            ])
+        }
+        try checkSameAsSwift("ScrollView { \(rows) }.scrollIndicators(false)", [("switched off", true, scroll(60))])
+        let lined = "ScrollView { List(spacing: 0) { for i in range(60) key i { HStack { Spacer(); Rect().fill(\"#ff8000\").frame(width: 12, height: 20) }.frame(height: 30).fillWidth().background(\"#c0c0ff\").border(\"#000000\", bottom: 1) } } }.fillWidth().fillHeight()"
+        try checkSameAsSwift(lined, [("over the last row with a line", true, scroll(1700))])
+    }
+
+    func testTheScrollBarOfARustPageFadesOut() throws {
+        try withRustUI {
+            let schedule = ScrollLayer.scheduleIndicatorWork, clock = ScrollLayer.indicatorClock
+            defer { (ScrollLayer.scheduleIndicatorWork, ScrollLayer.indicatorClock) = (schedule, clock) }
+            var now = 100.0, work: [() -> Void] = []
+            ScrollLayer.indicatorClock = { now }
+            ScrollLayer.scheduleIndicatorWork = { _, body in work.append(body) }
+            let source = "state shown = true\nVStack { if shown { ScrollView { List(spacing: 0) { for i in range(120) key i { Text(\"Row \\(i)\").frame(height: 30) } } }.fillWidth().fillHeight() } }.fillWidth().fillHeight()"
+            let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 240, height: 160))
+            defer { window.close() }
+            let scroll = try XCTUnwrap(firstScroll(in: view.runtime.root))
+            view.scroll(scroll, toOffset: 300, animated: false); view.didAutoscroll(scroll); flush(view)
+            let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer), holder = try XCTUnwrap(layer.indicator.superlayer)
+            XCTAssertFalse(holder === layer)
+            var top: CALayer = holder
+            while let next = top.superlayer, next !== view.content.superlayer { top = next }
+            XCTAssertFalse(top === view.content)
+            XCTAssertEqual(layer.indicator.opacity, 1)
+            let spent = LoomRustTimes.spent
+            now += 5
+            while !work.isEmpty { work.removeFirst()() }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            XCTAssertEqual(layer.indicator.opacity, 0)
+            XCTAssertNotNil(layer.indicator.animation(forKey: "flash"))
+            XCTAssertEqual(LoomRustTimes.spent, spent)
+            view.runtime.set("shown", .bool(false)); view.updateNow(); flush(view)
+            XCTAssertNil(holder.superlayer)
+        }
+    }
+
     func testALongerSelectionLeavesThePageAsItIs() throws {
         try withRustUI {
             let (view, window) = try makeHostedView("VStack { Text(\"Some words to select\").selectable().id(\"t\") }.padding(20)", state: [:], size: CGSize(width: 240, height: 80))

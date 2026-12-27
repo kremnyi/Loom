@@ -1928,6 +1928,11 @@ extern "C" fn loom_page_audio(id: u64, allowed: bool) -> LoomBridgeAnswer {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_ca_viewport(handle: u64, page: u64, scroll: u32) -> crate::mac_display::Viewport {
+    guard(Default::default(), || crate::mac_display::viewport(handle, page, scroll).unwrap_or_default())
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_page_motion(id: u64) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || crate::page::motion(id))
 }
