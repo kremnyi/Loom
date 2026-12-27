@@ -140,6 +140,7 @@ pub enum Input<'a> {
     },
     CancelPress,
     ReportSteps,
+    Leave,
     DragBegin {
         point: Point,
     },
@@ -844,9 +845,10 @@ impl Controls {
                         });
                     }
                 }
-                Input::ReportSteps => {
+                Input::ReportSteps | Input::Leave => {
                     let Self { steps, changes, .. } = self;
-                    steps.report(input.time, |id, index| {
+                    let until = if matches!(input.event, Input::Leave) { f64::INFINITY } else { input.time };
+                    steps.report(until, |id, index| {
                         if let Some(at) = scene.targets.iter().position(|t| t.identity == id) {
                             let instance = at as u32;
                             changes.push(Change::Pick { instance, index });
@@ -1478,7 +1480,7 @@ impl Controls {
         };
         match event {
             Input::MovePress { point, .. } => *pointer = point,
-            Input::ReportSteps => (),
+            Input::ReportSteps | Input::Leave => (),
             Input::Release { .. } => {
                 self.press = None;
                 return true;
@@ -1502,7 +1504,7 @@ impl Controls {
                 *held = None;
             }
         }
-        !matches!(event, Input::ReportSteps)
+        !matches!(event, Input::ReportSteps | Input::Leave)
     }
 
     fn end_press_handler(&mut self, scene: &Scene<'_>, point: Option<Point>) {

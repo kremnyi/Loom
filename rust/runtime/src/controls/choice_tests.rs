@@ -12,7 +12,7 @@ use crate::{
         page::{TextHost, TextItem},
         tree::Kind,
     },
-    model::Trust,
+    model::{SlotId, Trust},
     page::{AccessAction, Page, Surface},
     session::{Event, Input as Argument},
 };
@@ -84,6 +84,13 @@ impl Test {
 
     fn busy(&mut self, on: bool) {
         let event = Event::Handler("work", &[Argument::Bool(on)]);
+        self.page
+            .step(&[event], &[], self.surface, &mut Host)
+            .unwrap();
+    }
+
+    fn set(&mut self, slot: usize, on: bool) {
+        let event = Event::Set(SlotId(slot as u32), Argument::Bool(on));
         self.page
             .step(&[event], &[], self.surface, &mut Host)
             .unwrap();
@@ -161,6 +168,8 @@ const HELD: usize = 4;
 const STEP: usize = 5;
 const MARK: usize = 6;
 const LEVEL: usize = 7;
+const OFF: usize = 8;
+const GONE: usize = 9;
 
 #[test]
 fn segments_choose_by_press_and_drag() {
@@ -271,6 +280,42 @@ fn an_arrow_key_goes_on_from_the_step_that_waits() {
     assert_eq!(test.state()[STEP], "3");
     assert!(!test.wait(0.5));
     assert_eq!(test.state()[LOG], "s");
+}
+
+#[test]
+fn a_step_that_waits_is_reported_once_when_the_page_leaves() {
+    let mut test = Test::new(false);
+    test.click(160., 124.);
+    assert_eq!(test.state()[STEP], "0");
+    test.send(Input::Leave);
+    assert_eq!(test.state()[STEP], "3");
+    test.send(Input::Leave);
+    assert!(!test.wait(1.));
+    assert_eq!(test.state()[LOG], "s");
+}
+
+#[test]
+fn a_step_that_waits_is_dropped_when_its_slider_is_disabled_or_goes_away() {
+    for slot in [OFF, GONE] {
+        for leaves in [false, true] {
+            let mut test = Test::new(false);
+            test.click(90., 164.);
+            test.wait(0.1);
+            test.set(slot, true);
+            if leaves {
+                test.send(Input::Leave);
+            }
+            test.wait(0.5);
+            assert_eq!(test.state()[MARK], "0");
+            test.set(slot, false);
+            test.send(Input::Leave);
+            test.wait(0.5);
+            assert_eq!(test.state()[MARK], "0");
+            test.click(90., 164.);
+            test.send(Input::Leave);
+            assert_eq!(test.state()[MARK], "2");
+        }
+    }
 }
 
 #[test]
