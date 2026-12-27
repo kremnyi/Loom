@@ -8,7 +8,7 @@ use crate::{
         drops::{DropContents, DropShield, DropTargets, accepts, lands},
         page::ControlPage,
     },
-    display::{Display, Grid},
+    display::{Display, Exits, Grid},
     document::decode,
     layout::{
         box_model::Size,
@@ -153,7 +153,7 @@ impl MediaTime {
 struct OpenConfig {
     deferred: bool,
     scene_only: bool,
-    skip_exits: bool,
+    exits: Exits,
     native_loops: bool,
     host_insets: Option<[f64; 2]>,
     host_rows: Vec<HostRows>,
@@ -320,7 +320,7 @@ impl<'doc> Page<'doc> {
             surface,
             OpenConfig {
                 scene_only: true,
-                skip_exits: true,
+                exits: Exits::Hosted,
                 native_loops: true,
                 deferred,
                 host_insets,
@@ -394,7 +394,7 @@ impl<'doc> Page<'doc> {
         let mut display = Display::default();
         display.scene_only = config.scene_only;
         let facts = session.document().facts();
-        display.skip_exits = config.skip_exits;
+        display.exits = config.exits;
         display.skip_field_labels = facts.skip_field_labels;
         let reads_media = facts.reads_media;
         let mut layout = PageLayout::default();
@@ -465,9 +465,9 @@ impl<'doc> Page<'doc> {
         self.display.scene_only = on;
     }
 
-    pub fn set_skip_exits(&mut self, on: bool) {
-        self.display.skip_exits = on;
-        if on && let Some(scene) = self.display.drawing_mut() {
+    pub fn set_exits(&mut self, exits: Exits) {
+        self.display.exits = exits;
+        if exits == Exits::Skipped && let Some(scene) = self.display.drawing_mut() {
             scene.exits.clear();
         }
     }
