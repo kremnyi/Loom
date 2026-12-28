@@ -1661,7 +1661,7 @@ public final class LoomRuntime {
     }
 
     private var changedSlots = SlotSet(), deferredRustSlots = SlotSet(), activeSlotChanges = SlotSet(), rustDirtySlots = SlotSet(), rustFullSlots = SlotSet()
-    private var rustSyncing = false, rustRefreshes = false, rustCurve: LoomCurve?, rustListOps: [(slot: Int, field: String?, ops: [Value])] = []
+    private var rustSyncing = false, rustRefreshes = false, rustCurve: LoomCurve?, rustListOps: [(slot: Int, field: String?, ops: [Value])] = [], rustSent: [Int: Value] = [:]
     package var deferLazyForRust = false
     private var deferredLazyLists: [Element] = [], pendingHydrateLazy: [Element] = []
     private var slotNodes: [Int: Int] = [:]
@@ -3369,6 +3369,7 @@ public final class LoomRuntime {
         } else {
             changedFields[slot] = fields
         }
+        if rustSyncing, !rustDirtySlots.contains(slot) { rustSent[slot] = slots[slot] }
         invalidateListState(slot: slot, fields: fields)
         #if DEBUG || LOOM_DIAGNOSTICS
         if diagnostics != nil { observeState(slot, value, replacing: slots[slot]) }
@@ -4977,14 +4978,28 @@ public final class LoomRuntime {
     package var hasPendingTreeChanges: Bool { pending.needsLayout || !pending.changed.isEmpty || !valueChanges.isEmpty || !retiringLazyRows.isEmpty || !pendingHydrateLazy.isEmpty }
     package var hasDeferredRust: Bool { usesPlatformNodes || !deferredRustSlots.isEmpty || !deferredLazyLists.isEmpty }
 
-    package func setRustSync(_ on: Bool) { rustSyncing = on && pageSession == nil; rustRefreshes = false; rustCurve = nil; rustDirtySlots = SlotSet(); rustFullSlots = SlotSet(); rustListOps.removeAll(keepingCapacity: true) }
+    package func setRustSync(_ on: Bool) { rustSyncing = on && pageSession == nil; rustRefreshes = false; rustCurve = nil; rustDirtySlots = SlotSet(); rustFullSlots = SlotSet(); rustListOps.removeAll(keepingCapacity: true); rustSent.removeAll(keepingCapacity: true) }
+
+    package static func common(_ old: [Value], _ new: [Value]) -> (head: Int, tail: Int) {
+        let most = min(old.count, new.count), head = (0 ..< most).first { old[$0] != new[$0] } ?? most
+        return (head, (0 ..< most - head).first { old[old.count - 1 - $0] != new[new.count - 1 - $0] } ?? most - head)
+    }
+
+    private func rustChange(_ slot: Int) -> Value {
+        if case let .list(old) = rustSent[slot], case let .list(new) = slots[slot] {
+            let (head, tail) = Self.common(old, new)
+            if (head + tail) * 2 > new.count { return .list([.int(7), .int(slot), .null, .null, .list([.list([.int(5), .int(head), .int(old.count - head - tail), .list(Array(new[head ..< new.count - tail]))])])]) }
+        }
+        return .list([.int(0), .int(slot), slots[slot]])
+    }
 
     package func takeRustEvents() -> [Value] {
         defer { setRustSync(rustSyncing) }
         guard rustRefreshes || !rustDirtySlots.isEmpty else { return [] }
         let time: [Value] = rustCurve.map { [.list([.int(11), .double($0.duration), .double($0.delay)] + $0.kind.values)] } ?? []
         let edits = rustListOps.compactMap { rustFullSlots.contains($0.slot) ? nil : Value.list([.int(7), .int($0.slot), $0.field.map(Value.string) ?? .null, .null, .list($0.ops)]) }
-        return time + edits + rustFullSlots.slots.filter(slots.indices.contains).map { .list([.int(0), .int($0), slots[$0]]) } + (rustRefreshes ? [.list([.int(10)])] : [])
+        let sent = rustFullSlots.slots.filter(slots.indices.contains).map(rustChange)
+        return time + edits + sent + (rustRefreshes ? [.list([.int(10)])] : [])
     }
 
     package func deferFlushForRust() {

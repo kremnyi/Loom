@@ -245,10 +245,6 @@ final class LoomRustSession: LoomPageSession {
     private func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
         accept([.string("send"), .double(ProcessInfo.processInfo.systemUptime), .list(event)], reply: reply)
     }
-    static func common(_ old: [Value], _ new: [Value]) -> (head: Int, tail: Int) {
-        let most = min(old.count, new.count), head = (0 ..< most).first { old[$0] != new[$0] } ?? most
-        return (head, (0 ..< most - head).first { old[old.count - 1 - $0] != new[new.count - 1 - $0] } ?? most - head)
-    }
     private func set(_ slot: Int, _ rows: [Value]) -> [Int] {
         var changed: [Int] = []
         func edit(_ known: Int?, _ head: Int, _ tail: Int) -> Bool {
@@ -259,7 +255,7 @@ final class LoomRustSession: LoomPageSession {
             return revision != 0
         }
         if let (revision, old) = sent[slot] {
-            let (head, tail) = Self.common(old, rows)
+            let (head, tail) = LoomRuntime.common(old, rows)
             if (head + tail) * 2 > rows.count, edit(revision, head, tail) { return changed }
         }
         _ = edit(nil, 0, 0)

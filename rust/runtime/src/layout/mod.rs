@@ -8,6 +8,7 @@ mod headers;
 pub mod legend;
 mod lists;
 mod load_more;
+pub use load_more::KeptGate;
 mod misspelled;
 pub use misspelled::Misspelled;
 mod focus_outline;
