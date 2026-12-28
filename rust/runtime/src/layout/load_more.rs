@@ -7,7 +7,7 @@ use crate::{
     identity::InstanceId,
     model::Value,
     session::{Event, Input, Session},
-    values::{Result, Values},
+    values::{Arena, Result, Values},
 };
 
 const LOAD_MORE: u16 = 217;
@@ -25,6 +25,7 @@ struct Offer {
     has_more: bool,
     loading: bool,
     token: u64,
+    value: Value,
 }
 
 struct Group {
@@ -37,9 +38,17 @@ struct Group {
 }
 
 struct Scroll {
-    id: InstanceId,
+    id: Option<InstanceId>,
     gate: Gate,
 }
+
+pub struct KeptGate<Id, Tokens> {
+    pub id: Option<Id>,
+    pub saw_loading: bool,
+    pub tokens: Option<Tokens>,
+}
+
+type Found = (u32, u32, Option<Offer>);
 
 struct Target {
     id: InstanceId,
@@ -101,7 +110,7 @@ impl Offer {
     fn read(values: Values<'_>, value: Value) -> Result<Option<Self>> {
         let Value::Record(id) = value else { return Ok(None) };
         let (keys, items) = values.record(id)?;
-        let mut offer = Self { id: None, threshold: THRESHOLD, has_more: true, loading: false, token: fingerprint(values, Value::Null)? };
+        let mut offer = Self { id: None, threshold: THRESHOLD, has_more: true, loading: false, token: fingerprint(values, Value::Null)?, value: Value::Null };
         for (&key, &item) in keys.iter().zip(items) {
             match values.string(key)? {
                 "enabled" if !values.truth(item)? => return Ok(None),
@@ -113,7 +122,7 @@ impl Offer {
                 "threshold" => offer.threshold = values.double(item).unwrap_or(THRESHOLD),
                 "hasMore" => offer.has_more = values.truth(item)?,
                 "loading" => offer.loading = values.truth(item)?,
-                "token" => offer.token = fingerprint(values, item)?,
+                "token" => (offer.token, offer.value) = (fingerprint(values, item)?, item),
                 _ => {}
             }
         }
@@ -131,11 +140,11 @@ impl LoadMore {
             }
         }
         for (index, &id) in used.iter().enumerate() {
-            let kept = previous.iter().position(|old| old.as_ref().is_some_and(|old| old.id == id));
-            let gone = previous.get(index).and_then(Option::as_ref).is_some_and(|old| !used.contains(&old.id));
+            let kept = previous.iter().position(|old| old.as_ref().is_some_and(|old| old.id == Some(id)));
+            let gone = previous.get(index).and_then(Option::as_ref).is_some_and(|old| old.id.is_none_or(|old| !used.contains(&old)));
             let from = kept.or(gone.then_some(index));
             let gate = from.and_then(|at| previous[at].take()).map(|old| old.gate).unwrap_or_default();
-            self.scrolls.push(Scroll { id, gate });
+            self.scrolls.push(Scroll { id: Some(id), gate });
         }
         let known = std::mem::take(&mut self.targets);
         self.targets.extend(found.into_iter().map(|(id, scroll)| {
@@ -188,9 +197,81 @@ impl PageLayout {
             document.tree.properties.iter().any(|property| property.key == LOAD_MORE)
                 && document.handlers.iter().any(|handler| document.constants.string(handler.name) == Some("loadMore"))
         });
-        if !used {
-            return Ok(());
+        if used { self.search_more(session) } else { Ok(()) }
+    }
+
+    pub(crate) fn more_for_host(&mut self, session: &Session<'_>) -> Result<Vec<String>> {
+        self.search_more(session)?;
+        Ok(self.take_more_requests())
+    }
+
+    pub(crate) fn keep_gates(&mut self, session: &Session<'_>, kept: &[KeptGate<&str, &[Input<'_>]>]) -> Result<()> {
+        self.load_more = LoadMore { used: self.load_more.used, ..Default::default() };
+        let constants = &session.document().constants;
+        for one in kept {
+            let read = |tokens: &[Input<'_>]| {
+                let mut storage = Arena::default();
+                tokens
+                    .iter()
+                    .map(|&token| {
+                        let value = token.value(constants, &mut storage)?;
+                        fingerprint(Values { constants, arena: &storage }, value)
+                    })
+                    .collect::<Result<Vec<_>>>()
+            };
+            let gate = Gate { in_flight: one.tokens.map(read).transpose()?, saw_loading: one.saw_loading };
+            match one.id {
+                Some(id) => _ = self.load_more.gates.insert(id.to_owned(), gate),
+                None => self.load_more.scrolls.push(Scroll { id: None, gate }),
+            }
         }
+        Ok(())
+    }
+
+    pub(crate) fn kept_gates(&self, session: &Session<'_>) -> Result<Vec<KeptGate<String, Vec<Value>>>> {
+        let tracker = &self.load_more;
+        let mut kept: Vec<KeptGate<String, Vec<Value>>> = Vec::new();
+        let mut marks: Vec<(Option<InstanceId>, Vec<u64>)> = Vec::new();
+        for scroll in &tracker.scrolls {
+            kept.push(KeptGate { id: None, saw_loading: scroll.gate.saw_loading, tokens: Some(Vec::new()) });
+            marks.push((scroll.id, Vec::new()));
+        }
+        for &index in &tracker.indices {
+            let Some((_, scroll, Some(offer))) = self.offer(session, index)?.flatten() else { continue };
+            let scroll = Some(self.identity(scroll));
+            let at = kept.iter().zip(&marks).position(|(gate, mark)| gate.id == offer.id && mark.0 == scroll);
+            let at = at.unwrap_or_else(|| {
+                let saw_loading = offer.id.as_ref().and_then(|id| tracker.gates.get(id)).is_some_and(|gate| gate.saw_loading);
+                kept.push(KeptGate { id: offer.id, saw_loading, tokens: Some(Vec::new()) });
+                marks.push((scroll, Vec::new()));
+                kept.len() - 1
+            });
+            kept[at].tokens.get_or_insert_default().push(offer.value);
+            marks[at].1.push(offer.token);
+        }
+        for (gate, (scroll, tokens)) in kept.iter_mut().zip(marks) {
+            let held = match &gate.id {
+                Some(id) => tracker.gates.get(id),
+                None => tracker.scrolls.iter().find(|one| one.id == scroll).map(|one| &one.gate),
+            };
+            if held.is_none_or(|held| held.in_flight != Some(tokens)) {
+                gate.tokens = None;
+            }
+        }
+        kept.retain(|gate| gate.id.is_none() || gate.saw_loading || gate.tokens.is_some());
+        Ok(kept)
+    }
+
+    fn offer(&self, session: &Session<'_>, index: usize) -> Result<Option<Option<Found>>> {
+        let Some(node) = session.instances().get(index) else { return Ok(None) };
+        let properties = node.properties.slice(session.properties()).unwrap_or_default();
+        let Some(property) = properties.iter().rev().find(|property| property.key == LOAD_MORE) else { return Ok(None) };
+        let Some(element) = self.element(index).filter(|_| property.value != Value::Null) else { return Ok(Some(None)) };
+        let Some(scroll) = self.loading_scroll(element) else { return Ok(Some(None)) };
+        Ok(Some(Some((element, scroll, Offer::read(session.values(), property.value)?))))
+    }
+
+    fn search_more(&mut self, session: &Session<'_>) -> Result<()> {
         let stamp = Some(self.stamp());
         if std::mem::replace(&mut self.load_more.seen, stamp) == stamp {
             return Ok(());
@@ -201,13 +282,11 @@ impl PageLayout {
         let mut found = Vec::new();
         let mut offers = Vec::new();
         let mut visit = |index: usize| -> Result<bool> {
-            let node = &session.instances()[index];
-            let properties = node.properties.slice(session.properties()).unwrap_or_default();
-            let Some(property) = properties.iter().rev().find(|property| property.key == LOAD_MORE) else { return Ok(false) };
-            let Some(element) = self.element(index).filter(|_| property.value != Value::Null) else { return Ok(true) };
-            let Some(scroll) = self.loading_scroll(element) else { return Ok(true) };
-            found.push((node.identity, self.identity(scroll)));
-            offers.push((element, scroll, Offer::read(session.values(), property.value)?));
+            let Some(offer) = self.offer(session, index)? else { return Ok(false) };
+            if let Some((element, scroll, offer)) = offer {
+                found.push((session.instances()[index].identity, self.identity(scroll)));
+                offers.push((element, scroll, offer));
+            }
             Ok(true)
         };
         if refresh {
@@ -232,7 +311,7 @@ impl PageLayout {
             let mut groups: Vec<Group> = Vec::new();
             let mut remaining = None;
             for (target, (element, place, offer)) in tracker.targets.iter_mut().zip(&mut offers) {
-                if target.scroll != scroll.id {
+                if Some(target.scroll) != scroll.id {
                     continue;
                 }
                 let Some(offer) = offer.take() else {
