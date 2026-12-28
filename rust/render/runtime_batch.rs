@@ -115,6 +115,13 @@ fn plain_layers(
                 if alpha > 0. && frame.has_hosted_content(layer.instance) {
                     break;
                 }
+                if let Some(id) = batch.view(layer.instance) {
+                    let [area, clip] = [layer.frame, layer.clip].map(|frame| {
+                        let [x, y, w, h] = placement(frame);
+                        host::rect(x, y, w, h)
+                    });
+                    s.open_gap(id, area.intersect(&clip), alpha, parent.is_none() && pose(layer) == Pose::default());
+                }
                 if !ops.is_empty() && alpha > 0. {
                     if parent.is_some()
                         || pose(layer) != Pose::default()

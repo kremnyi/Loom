@@ -36,7 +36,7 @@ impl Writer {
         }
         Some(())
     }
-    fn rect(&mut self, r: Frame) -> Option<()> {
+    pub(super) fn rect(&mut self, r: Frame) -> Option<()> {
         self.floats(&[r.x, r.y, r.width, r.height])
     }
     fn blob(&mut self, data: &[u8]) -> Option<()> {

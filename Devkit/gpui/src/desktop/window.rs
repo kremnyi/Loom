@@ -324,6 +324,14 @@ pub fn loom_host_page_clip(left: f64, top: f64, right: f64, bottom: f64, a: f64,
 }
 
 #[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_page_between(after: u64, before: u64) { RUST_PAGE.with_borrow_mut(|page| page.between([after, before])); }
+
+#[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_page_gap(slot: u64) -> f64 { RUST_PAGE.with_borrow(|page| page.gap(slot).unwrap_or(-1.)) }
+
+#[cfg(feature = "desktop")]
 fn note_rust_page_shield(guarded: bool) {
     PENDING.with_borrow_mut(|p| {
         if guarded {
@@ -3769,5 +3777,116 @@ mod tests {
         assert_eq!(fits.iter().filter(|fits| **fits).count(), 16);
         assert!(!fits[16]);
         loom_host_page_begin();
+    }
+
+    #[test]
+    fn the_parts_of_a_page_around_its_slots_make_the_same_picture_as_the_whole() {
+        type Slot = (u64, String, [f32; 4], f64);
+        #[derive(Clone, Copy, Default, PartialEq)]
+        enum Way {
+            #[default]
+            Whole,
+            Parts,
+            Filled,
+        }
+        thread_local! {
+            static SHOWN: Cell<(u64, [f32; 4], Way, bool)> = Cell::default();
+            static SLOTS: RefCell<Vec<Slot>> = const { RefCell::new(Vec::new()) };
+            static GAPS: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+        }
+        const NAMES: [&str; 8] = ["rounded", "faded", "group", "scaled", "first", "second", "third", "fourth"];
+        fn slots(page: u64) -> Vec<Slot> {
+            loom_bridge::with_page_snapshot(page, |shown| {
+                let window = loom_render::Frame { x: 0., y: 0., width: 200., height: 100. };
+                let places = loom_render::page_paint::PagePaint::new(shown.session).clipped_media_places(shown.layout, shown.display).unwrap();
+                let seen = |place: &loom_render::page_paint::PresentedMedia<'_>| {
+                    let seen = place.seen(window);
+                    [seen.x, seen.y, seen.width, seen.height].map(|v| v as f32)
+                };
+                places.iter().filter(|place| seen(place)[3] > 0.).map(|place| (place.slot.identity.0, place.slot.source.to_string(), seen(place), place.opacity)).collect()
+            }).unwrap()
+        }
+        extern "C" fn frame(_: f32, _: f32, scale: f32, _: f64) {
+            let (page, [x, y, zoom, opacity], way, is_software) = SHOWN.get();
+            glass::set_window_effects(!is_software);
+            let tick = [b"LPI0".as_slice(), &11_f64.to_le_bytes()].concat();
+            let stepped = loom_bridge::loom_page_advance(page, tick.as_ptr(), tick.len());
+            assert_eq!(stepped.state, 0);
+            loom_bridge::loom_bridge_free(stepped.id);
+            let slots = slots(page);
+            let place = |background| loom_host_page_place(page, 200., 100., scale, x, y, zoom, opacity.into(), false, background);
+            loom_host_page_begin();
+            for name in NAMES {
+                let name = std::ffi::CString::new(name).unwrap();
+                assert!(loom_host_page_child(name.as_c_str().into(), 0));
+            }
+            let mut gaps = Vec::new();
+            if way == Way::Whole {
+                assert!(place(0x1020_30ff));
+            } else {
+                let mut after = 0;
+                for (id, _, [left, top, width, height], _) in &slots {
+                    loom_host_page_between(after, *id);
+                    if !place(0x1020_30ff) {
+                        gaps.clear();
+                        break;
+                    }
+                    let shown = loom_host_page_gap(*id);
+                    gaps.push(shown);
+                    if way == Way::Filled {
+                        let color = 0xffff_ff00 | (shown * 255.).round() as u32;
+                        stage::loom_quad(x + left * zoom, y + top * zoom, width * zoom, height * zoom, 0., 0., 0., 0., color, 0., 0);
+                    }
+                    after = *id;
+                }
+                loom_host_page_between(after, 0);
+                assert_eq!(place(0x1020_30ff), !gaps.is_empty());
+            }
+            SLOTS.set(slots);
+            GAPS.set(gaps);
+        }
+        extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
+        extern "C" fn stop(_: u32) -> bool { false }
+        let _guard = media::tests::exclusive();
+        let file = std::env::temp_dir().join(format!("loom-parts-of-a-page-{}.png", std::process::id()));
+        let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
+        let apart = include_str!("../../../../rust/runtime/tests/fixtures/slots-apart.txt").trim();
+        let joined = include_str!("../../../../rust/runtime/tests/fixtures/slots.txt").trim();
+        let draw = |page: u64, place, way, scale, is_software| {
+            SHOWN.set((page, place, way, is_software));
+            assert!(loom_host_capture(path.as_c_str().into(), 260., 140., scale, frame, mouse, scroll, key, stop));
+            assert!(loom_bridge::loom_bridge_free(page));
+            image::open(&file).unwrap().to_rgba8()
+        };
+        for (document, scale, is_software) in [(apart, 1., true), (apart, 1.5, true), (apart, 1., false), (apart, 1.5, false), (joined, 1., true), (joined, 1.5, true), (joined, 1., false), (joined, 1.5, false), (joined, 2., false)] {
+            for place in [[0., 0., 1., 1.], [12., 8., 1., 1.], [10.3, 7.7, 1., 1.], [10., 6., 1.2, 1.]] {
+                let [whole, parts, filled] = [Way::Whole, Way::Parts, Way::Filled].map(|way| {
+                    let page = open_page(document, scale.into(), true);
+                    let picture = draw(page, place, way, scale, is_software);
+                    let is_cut = way == Way::Whole || !GAPS.with_borrow(Vec::is_empty);
+                    assert!(is_cut, "{scale} {is_software} {place:?} {:?}", SLOTS.take());
+                    picture
+                });
+                let about = format!("{scale} {is_software} {place:?}");
+                assert!(whole == parts, "{about}");
+                let slots = SLOTS.take();
+                assert_eq!(slots.iter().map(|slot| slot.1.as_str()).collect::<Vec<_>>(), ["rounded", "faded", "group", "scaled", "first", "second"], "{about}");
+                if place[2] != 1. {
+                    continue;
+                }
+                let at = |x: f32, y: f32| {
+                    let [x, y] = [place[0] + x, place[1] + y].map(|v| (v * scale) as u32);
+                    filled.get_pixel(x, y).0
+                };
+                let is_near = |shown: [u8; 4], wanted: [u8; 3]| shown.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 2);
+                let (white, half) = ([255; 3], [143, 151, 159]);
+                assert!(is_near(at(24., 38.), white), "{about} {:?}", at(24., 38.));
+                assert!(is_near(at(65., 19.), half), "{about} {:?}", at(65., 19.));
+                assert!(is_near(at(112., 26.), half), "{about} {:?}", at(112., 26.));
+                assert!(is_near(at(44., 60.), white), "{about} {:?}", at(44., 60.));
+                assert!(is_near(at(44., 88.), white) && !is_near(at(44., 97.), white), "{about}");
+            }
+        }
+        std::fs::remove_file(&file).unwrap();
     }
 }

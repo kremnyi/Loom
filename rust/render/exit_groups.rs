@@ -458,6 +458,7 @@ fn hold_unseen(
         s.frame.items.truncate(start);
         s.frame.stops.truncate(colors);
         s.layers.forget(start);
+        s.rewind_gaps(start);
     });
     Ok(())
 }

@@ -56,12 +56,20 @@ fn is_bordered(shape: &Shape) -> bool {
 }
 
 fn covered(items: &[Item]) -> Option<(Bounds<Pixels>, bool)> {
+    covered_with(items, std::iter::empty())
+}
+
+fn covered_with(items: &[Item], gaps: impl Iterator<Item = Bounds<Pixels>>) -> Option<(Bounds<Pixels>, bool)> {
     let (mut overlaps, mut whole, mut inks) = (false, None::<Bounds<Pixels>>, Vec::new());
     let mut meets = |ink: Bounds<Pixels>| {
         let met = inks.len() == MAX_COMPARED || inks.iter().any(|other: &Bounds<Pixels>| other.intersects(&ink));
         inks.push(ink);
         met
     };
+    for gap in gaps {
+        overlaps |= meets(gap);
+        whole = Some(whole.map_or(gap, |whole| whole.union(&gap)));
+    }
     for item in items {
         if let Shape::Group(_, bounds) = &item.shape {
             overlaps = true;
@@ -235,6 +243,7 @@ impl Stage {
     fn keep(&mut self, start: usize, clears: bool, bounds: Bounds<Pixels>) {
         self.frame.items.insert(start, placed(Group::Keep { clears }, bounds));
         self.layers.shift(start);
+        self.shift_gaps(start);
     }
 
     pub(super) fn blurs_in_effects(&self) -> bool {
@@ -251,15 +260,16 @@ impl Stage {
     fn close(&mut self, opacity: f32, group: impl FnOnce(bool) -> Option<Group>) -> bool {
         let Some(start) = self.layering.fades.pop() else { return false };
         let is_valid = opacity > 0. && opacity <= 1.;
-        if start >= self.frame.items.len() {
+        if start >= self.frame.items.len() && self.gaps_inside().next().is_none() {
             return is_valid;
         }
         let mixes = self.layers.mixes(start);
-        let covered = if is_valid { covered(&self.frame.items[start..]) } else { None };
+        let covered = if is_valid { covered_with(&self.frame.items[start..], self.gaps_inside()) } else { None };
         let placing = covered.and_then(|(whole, overlaps)| Some((group(overlaps || mixes)?, self.region(whole)?)));
         let Some((group, region)) = placing else {
             self.frame.items.truncate(start);
             self.layers.forget(start);
+            self.drop_gaps();
             return false;
         };
         let area = whole_pixels(region, self.scale.max(1.));
@@ -267,6 +277,7 @@ impl Stage {
             && let Some(color) = self.plain(start, &area)
         {
             self.frame.items.push(sheet(area, Hsla { a: 1. - opacity, ..color }));
+            self.settle_gaps(true);
             return true;
         }
         if !self.keeps_groups() && !(matches!(group, Group::Mix(..)) && self.layers.is_open()) {
@@ -274,14 +285,18 @@ impl Stage {
                 Group::Mix(blend, opacity) => soft::mix_below(self, start, region, blend, opacity),
                 _ => soft::flatten(self, start, None, &[], opacity),
             };
-            if !is_done {
+            if is_done {
+                self.settle_gaps(false);
+            } else {
                 self.frame.items.truncate(start);
                 self.layers.forget(start);
+                self.drop_gaps();
             }
             return is_done;
         }
         self.keep(start, true, region);
         self.frame.items.push(placed(group, region));
+        self.settle_gaps(true);
         true
     }
 
@@ -337,6 +352,7 @@ pub fn loom_cross_end(progress: f32) -> bool {
     stage(|s| {
         let Some((new, old)) = s.layering.fades.pop().zip(s.layering.fades.pop()) else { return false };
         let (is_valid, end) = (progress > 0. && progress <= 1., s.frame.items.len());
+        s.settle_gaps(false);
         if old >= end {
             return is_valid;
         }
@@ -359,6 +375,7 @@ pub fn loom_cross_end(progress: f32) -> bool {
         if !is_done {
             s.frame.items.truncate(old);
             s.layers.forget(old);
+            s.rewind_gaps(old);
         }
         is_done
     })
@@ -380,10 +397,12 @@ pub fn loom_round_end(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d:
         let curve = if smooth { CornerCurve::Continuous } else { CornerCurve::Circular };
         let round = Round { clip, radii, curve };
         if s.depth() >= MAX_DEPTH || !round.cuts_any(&s.frame.items[start.min(s.frame.items.len())..], s.scale) {
+            s.settle_gaps(true);
             return s.parts.round(start, round);
         }
         s.parts.lose(start);
         if !s.keeps_groups() {
+            s.settle_gaps(false);
             return soft::cut_corners(s, start, clip, soft::sides(&radii));
         }
         let bands = if s.layers.start().is_some() { vec![clip] } else { bands(clip, &radii, curve, s.scale) };
@@ -394,6 +413,7 @@ pub fn loom_round_end(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d:
             let shape = Item { clip: region, shape: Shape::Quad(clip, radii, black, Edges::default(), Hsla::transparent_black()), curve };
             s.frame.items.extend([placed(Group::Keep { clears: true }, region), shape, placed(Group::Mask, region)]);
         }
+        s.settle_gaps(true);
     });
 }
 

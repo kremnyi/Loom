@@ -23,6 +23,23 @@ pub struct PresentedMedia<'a> {
     pub slot: MediaSlot<'a>,
     pub transform: crate::geometry::Affine,
     pub opacity: f64,
+    pub clips: Vec<PlacedClip>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlacedClip {
+    pub shell: crate::drawing::Shell,
+    pub transform: crate::geometry::Affine,
+}
+
+impl PresentedMedia<'_> {
+    pub fn seen(&self, window: Frame) -> Frame {
+        let edges = |t: crate::geometry::Affine, frame| crate::geometry::Edges::frame(t.bounds(frame));
+        let clips = self.clips.iter().map(|clip| edges(clip.transform, clip.shell.frame));
+        let own = edges(self.transform, self.layer.frame).intersect(crate::geometry::Edges::frame(window));
+        let seen = clips.fold(own, crate::geometry::Edges::intersect);
+        if seen.positive() { seen.points(1.) } else { Frame::default() }
+    }
 }
 
 pub struct ImageRequest<'a> {
@@ -261,29 +278,45 @@ impl<'a> PagePaint<'a> {
         display: &crate::runtime::Display,
         include_held: bool,
     ) -> Result<Vec<PresentedMedia<'a>>, Error> {
+        self.placed_media(layout, display, include_held, false)
+    }
+
+    pub fn clipped_media_places(&self, layout: &PageLayout, display: &crate::runtime::Display) -> Result<Vec<PresentedMedia<'a>>, Error> {
+        self.placed_media(layout, display, false, true)
+    }
+
+    fn placed_media(
+        &self,
+        layout: &PageLayout,
+        display: &crate::runtime::Display,
+        include_held: bool,
+        keeps_clips: bool,
+    ) -> Result<Vec<PresentedMedia<'a>>, Error> {
         let mut found = Vec::new();
         if let Some(drawing) = display.drawing() {
             let mut transform = crate::geometry::Affine::IDENTITY;
             let mut opacity = 1.;
-            let mut stack: Vec<(usize, crate::geometry::Affine, f64)> = Vec::new();
+            let mut stack: Vec<(usize, crate::geometry::Affine, f64, usize)> = Vec::new();
+            let mut clips = Vec::new();
             let mut hidden_until = 0;
             for (index, command) in drawing.commands.iter().enumerate() {
                 if !include_held && index < hidden_until {
                     continue;
                 }
-                while let Some(&(end, saved_t, saved_a)) = stack.last() {
+                while let Some(&(end, saved_t, saved_a, saved_clips)) = stack.last() {
                     if end > index {
                         break;
                     }
                     stack.pop();
                     transform = saved_t;
                     opacity = saved_a;
+                    clips.truncate(saved_clips);
                 }
                 match command.step {
                     crate::drawing::Step::Group { effect, end } => match effect {
                         crate::drawing::Effect::Transform(_) | crate::drawing::Effect::Project { .. } => {
                             let Some(t) = drawing.flat_turn(effect) else { continue };
-                            stack.push((end as usize, transform, opacity));
+                            stack.push((end as usize, transform, opacity, clips.len()));
                             let next = crate::geometry::Affine {
                                 a: t.a,
                                 b: t.b,
@@ -298,18 +331,16 @@ impl<'a> PagePaint<'a> {
                             hidden_until = hidden_until.max(end as usize);
                         }
                         crate::drawing::Effect::Opacity(by) => {
-                            stack.push((end as usize, transform, opacity));
+                            stack.push((end as usize, transform, opacity, clips.len()));
                             opacity *= by;
                         }
-                        crate::drawing::Effect::Clip(_)
-                            if layout
-                                .layout
-                                .tree
-                                .nodes
-                                .get(command.element as usize)
-                                .is_some_and(|node| matches!(node.kind, Kind::Scroll | Kind::HScroll)) =>
-                        {
-                            stack.push((end as usize, transform, opacity));
+                        crate::drawing::Effect::Clip(shell) => {
+                            stack.push((end as usize, transform, opacity, clips.len()));
+                            clips.push(PlacedClip { shell, transform });
+                            let node = layout.layout.tree.nodes.get(command.element as usize);
+                            if !node.is_some_and(|node| matches!(node.kind, Kind::Scroll | Kind::HScroll)) {
+                                continue;
+                            }
                             let offset = layout.layout.tree.offset(command.element);
                             let [x, y] = crate::clip::scroll_shift(
                                 transform,
@@ -344,6 +375,7 @@ impl<'a> PagePaint<'a> {
                                 slot,
                                 transform,
                                 opacity,
+                                clips: if keeps_clips { clips.clone() } else { Vec::new() },
                             });
                         }
                     }
@@ -355,20 +387,17 @@ impl<'a> PagePaint<'a> {
                 let (element, instance) = (command.element, command.instance);
                 let layer = DisplayLayer { element, instance, frame, clip: frame, opacity: 0., ops: 0 };
                 if let Some(slot) = self.media_slot(&layer)? {
-                    found.push(PresentedMedia { held: false, layer, slot, transform: crate::geometry::Affine::IDENTITY, opacity: 0. });
+                    found.push(PresentedMedia { held: false, layer, slot, transform: crate::geometry::Affine::IDENTITY, opacity: 0., clips: Vec::new() });
                 }
             }
             return Ok(found);
         }
         for entry in self.presented_media(layout, display) {
             let (layer, slot) = entry?;
-            found.push(PresentedMedia {
-                held: false,
-                layer,
-                slot,
-                transform: crate::geometry::Affine::IDENTITY,
-                opacity: layer.opacity,
-            });
+            let shell = crate::drawing::Shell { frame: layer.clip, radii: [0.; 4], smooth: false };
+            let transform = crate::geometry::Affine::IDENTITY;
+            let clips = if keeps_clips { vec![PlacedClip { shell, transform }] } else { Vec::new() };
+            found.push(PresentedMedia { held: false, layer, slot, transform, opacity: layer.opacity, clips });
         }
         Ok(found)
     }

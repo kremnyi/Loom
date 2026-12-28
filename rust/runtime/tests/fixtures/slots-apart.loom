@@ -1,0 +1,31 @@
+title "Slots apart"
+meta width = 200
+meta height = 100
+ZStack(alignment: .topLeading) {
+    Rect().fill("#203040").frame(width: 200, height: 100)
+    ZStack(alignment: .topLeading) {
+        Media("rounded").frame(width: 40, height: 40)
+        Rect().fill("#c04040").frame(width: 10, height: 10).offset(x: 15, y: 15)
+    }.frame(width: 40, height: 40).cornerRadius(12).clip().offset(x: 4, y: 4)
+    Media("faded").frame(width: 30, height: 30).opacity(0.5).offset(x: 50, y: 4)
+    ZStack(alignment: .topLeading) {
+        Media("group").frame(width: 30, height: 30)
+        Rect().fill("#c04040").frame(width: 10, height: 10).offset(x: 40, y: 0)
+    }.frame(width: 50, height: 30).opacity(0.5).offset(x: 90, y: 4)
+    ZStack(alignment: .topLeading) {
+        Rect().fill("#a0a040").frame(width: 20, height: 20)
+        Media("scaled").frame(width: 20, height: 20)
+        Rect().fill("#c04040").frame(width: 8, height: 8)
+    }.frame(width: 20, height: 20).scale(1.5).offset(x: 155, y: 9)
+    ScrollView {
+        LazyVStack(spacing: 0) {
+            for row in ["first", "second", "third", "fourth"] key row {
+                HStack(spacing: 0) {
+                    Rect().fill("#8040a0").frame(width: 20, height: 26)
+                    Media(row).frame(width: 40, height: 26)
+                }
+            }
+        }
+    }.frame(width: 60, height: 40).offset(x: 4, y: 54)
+    Rect().fill("#ffffff80").frame(width: 90, height: 6).offset(x: 0, y: 70)
+}.frame(width: 200, height: 100)

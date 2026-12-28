@@ -2310,7 +2310,7 @@ impl Painter<'_> {
                 self.content(batch, command.element, command.instance, &[op], canvas)
             }
             Step::Control { kind, frame } => {
-                if self.between(command.element, frame, canvas) {
+                if batch.view(command.instance).is_none() && self.between(command.element, frame, canvas) {
                     let mut draw = |batch: &mut Batch<'_>, inner: Canvas| {
                         self.control(batch, command.element, command.instance, kind, frame, inner)
                     };
@@ -2436,6 +2436,10 @@ impl Painter<'_> {
         if self.frame.has_hosted_content(instance) {
             let layer = self.layer(element, instance, frame);
             return self.draw(batch, &layer, &[], canvas);
+        }
+        if let Some(id) = batch.view(instance) {
+            let [x, y, w, h] = placement(canvas.t.bounds(frame));
+            stage(|s| s.open_gap(id, super::rect(x, y, w, h), canvas.alpha, canvas.t.straight()));
         }
         #[cfg(feature = "capture")]
         if kind == Kind::Media && frame.width > 0. && frame.height > 0. {

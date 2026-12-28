@@ -14,6 +14,7 @@ mod library;
 mod list_moves;
 mod measurements;
 mod media_slots;
+mod slots;
 mod queries;
 mod offscreen;
 mod scene_keys;

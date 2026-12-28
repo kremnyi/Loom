@@ -127,6 +127,7 @@ impl Default for Pose {
 pub struct Presenter {
     pose: Pose,
     clips: Vec<RoundedRect>,
+    views: Vec<(u32, u64)>,
     reads_below: bool,
     awaits: bool,
     exits: exit_groups::Groups,
@@ -195,6 +196,14 @@ impl Presenter {
         changes
     }
 
+    fn view(&mut self, views: &[(u32, u64)]) {
+        if self.views != views {
+            self.views.clear();
+            self.views.extend_from_slice(views);
+            self.last = None;
+        }
+    }
+
     fn back(&self, bounds: gpui::Bounds<gpui::Pixels>, shift: [f64; 2], color: u32, opacity: f64) -> Result<(), Error> {
         let mut batch = Batch::new(DisplayList::default(), glass::loom_glass_supported());
         batch.round(self.clips.iter().map(|clip| clip.moved_back(shift.map(|v| -v))));
@@ -224,6 +233,7 @@ impl Presenter {
         batch.vector_revision = Some((revision.session, revision.resources));
         batch.previous = Some(&self.exits);
         batch.former = Some(&self.swaps);
+        batch.views = &self.views;
         (batch.pose, batch.exit_space) = (self.pose, self.pose.t);
         batch.round(self.clips.iter().copied());
         AWAITS_PICTURE.set(false);
@@ -431,6 +441,7 @@ struct Batch<'a> {
     scroll_snap: [f64; 2],
     exit_space: loom_render::geometry::Affine,
     pose: Pose,
+    views: &'a [(u32, u64)],
     labels: Vec<resources::ShapedText>,
     clips: [RoundedRect; MAX_GROUP_DEPTH],
     depth: usize,
@@ -477,6 +488,7 @@ impl<'a> Batch<'a> {
             scroll_snap: [0.; 2],
             exit_space: loom_render::geometry::Affine::IDENTITY,
             pose: Pose::default(),
+            views: &[],
             labels: Vec::new(),
             clips: [RoundedRect::default(); MAX_GROUP_DEPTH],
             depth: 0,
@@ -729,6 +741,11 @@ impl<'a> Batch<'a> {
             super::loom_clip_pop();
         }
         Ok(())
+    }
+
+    fn view(&self, instance: u32) -> Option<u64> {
+        let mut views = self.views.iter().filter(|_| self.hosted_depth == 0);
+        views.find(|view| view.0 == instance).map(|view| view.1)
     }
 
     fn round(&mut self, clips: impl Iterator<Item = RoundedRect>) {

@@ -38,6 +38,7 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             w.byte(if field { 2 } else { state })?;
         }
         [Input::Text("mediaSlots")] => super::media_slots::write(page, &mut w)?,
+        [Input::Text("slots")] => super::slots::write(page, &mut w)?,
         [Input::Text("platformNodes"), Input::Bool(pins)] => {
             let session = page.snapshot().ok()?.session;
             let all = session.instances();

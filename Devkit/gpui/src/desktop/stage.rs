@@ -4,6 +4,7 @@ pub mod runtime_render;
 mod conic;
 mod cycle;
 mod damage;
+mod gap;
 mod hidden;
 mod layer;
 mod drawing;
@@ -259,6 +260,7 @@ struct Frame {
     colors: Vec<u32>,
     cycles: Vec<cycle::Cycling>,
     places: Vec<Bounds<Pixels>>,
+    gaps: Vec<gap::Gap>,
     specks: usize,
 }
 
@@ -272,6 +274,7 @@ impl Frame {
         self.colors.clear();
         self.cycles.clear();
         self.places.clear();
+        self.gaps.clear();
         self.specks = 0;
     }
 }
@@ -470,7 +473,7 @@ pub fn end() -> Scene {
             }
         }
         s.frame.measure(s.frame.viewport, s.scale);
-        let frame = (!s.frame.items.is_empty()).then(|| Rc::new(take(&mut s.frame)));
+        let frame = (!s.frame.items.is_empty() || !s.frame.gaps.is_empty()).then(|| Rc::new(take(&mut s.frame)));
         s.layers.forget(0);
         if let Some(old) = s.replay.keep(frame.clone()).and_then(|old| Rc::try_unwrap(old).ok()) {
             s.recycle(old);

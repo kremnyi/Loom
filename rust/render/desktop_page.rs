@@ -701,6 +701,7 @@ pub(crate) struct DesktopPage {
 pub(crate) struct DesktopPages {
     asked: DesktopPage,
     clips: Vec<RoundedRect>,
+    between: [u64; 2],
     pages: Vec<(u64, bool, DesktopPage)>,
     last: Option<usize>,
 }
@@ -718,6 +719,7 @@ impl DesktopPages {
     pub(crate) fn begin(&mut self) {
         self.asked.begin();
         self.clips.clear();
+        self.between = [0; 2];
     }
 
     pub(crate) fn clip(&mut self, clip: RoundedRect) -> bool {
@@ -726,6 +728,15 @@ impl DesktopPages {
             self.clips.push(clip);
         }
         fits
+    }
+
+    pub(crate) fn between(&mut self, slots: [u64; 2]) {
+        self.between = slots;
+    }
+
+    pub(crate) fn gap(&self, slot: u64) -> Option<f64> {
+        let scene = self.last()?.presenter.scene.as_ref()?;
+        scene.gaps().iter().find(|gap| gap.id == slot && !gap.is_lost).map(|gap| gap.opacity)
     }
 
     pub(crate) fn child(&mut self, name: &str, handle: u64) -> bool {
@@ -762,8 +773,8 @@ impl DesktopPages {
     }
 
     pub(crate) fn place(&mut self, handle: u64, surface: Surface, placing: Placing) -> Result<bool, Error> {
-        let clips = std::mem::take(&mut self.clips);
-        let shown = self.page(handle)?.place(handle, surface, placing, &clips);
+        let (clips, between) = (std::mem::take(&mut self.clips), self.between);
+        let shown = self.page(handle)?.place(handle, surface, placing, &clips, between);
         self.clips = clips;
         shown
     }
@@ -876,13 +887,15 @@ impl DesktopPage {
             self.root.prepare_overlays(&snapshot)?;
             let snapshot = protection::snapshot(&snapshot, self.root.public.as_ref());
             let paint = PagePaint::new(snapshot.session);
-            let mut slots = Vec::new();
+            let (mut slots, mut views) = (Vec::new(), Vec::new());
             let mut active = 0_u64;
             for entry in paint.presented_media(snapshot.layout, snapshot.display) {
                 let (layer, slot) = entry?;
                 if let Some(index) = self.children.iter().position(|c| c.0 == slot.source) {
                     slots.push((layer.instance, index));
                     active |= 1 << index;
+                } else if self.empty.iter().any(|s| s == slot.source.as_ref()) {
+                    views.push((layer.instance, slot.identity.0));
                 } else if layer.opacity > 0.
                     && !slot.source.is_empty()
                     && self
@@ -890,12 +903,12 @@ impl DesktopPage {
                         .slots
                         .binary_search_by_key(&layer.instance, |p| p.0)
                         .is_err()
-                    && !self.empty.iter().any(|s| s == slot.source.as_ref())
                 {
                     NativePage::report_slot(&mut self.root.reported, &slot.source);
                 }
             }
             slots.sort_unstable();
+            self.presenter.view(&views);
             borrow_children(&mut self.children, &self.empty, active, &[], &mut |pages| {
                 let mut hosts = Vec::with_capacity(slots.len());
                 let mut stamps = Vec::with_capacity(slots.len());
@@ -939,6 +952,7 @@ impl DesktopPage {
         surface: Surface,
         placing: Placing,
         clips: &[RoundedRect],
+        between: [u64; 2],
     ) -> Result<bool, Error> {
         if !placing.is_valid() {
             return Err(Error::Geometry);
@@ -972,12 +986,14 @@ impl DesktopPage {
             crate::desktop::window::loom_host_wake(1. / 60.);
         }
         let bounds = super::rect(placing.x, placing.y, surface.width * placing.zoom, surface.height * placing.zoom);
+        let shown = scene.between(between).ok_or(Error::Effect)?;
+        let by = if between[0] == 0 { by } else { Placing { background: 0, ..by } };
         if self.presenter.clips.is_empty() || by.background & 255 == 0 {
-            return self.put(&scene, bounds, by);
+            return self.put(&scene, shown, bounds, by);
         }
         let before = super::stage(|stage| (stage.is_painting && stage.blend.is_none()).then_some(stage.frame.items.len())).ok_or(Error::Effect)?;
         self.presenter.back(bounds, shift, by.background, by.opacity)?;
-        let shown = self.put(&scene, bounds, Placing { background: 0, ..by });
+        let shown = self.put(&scene, shown, bounds, Placing { background: 0, ..by });
         if shown.is_err() {
             super::stage(|stage| {
                 stage.frame.items.truncate(before);
@@ -987,9 +1003,10 @@ impl DesktopPage {
         shown
     }
 
-    pub(super) fn put(&self, scene: &Scene, bounds: gpui::Bounds<gpui::Pixels>, Placing { x, y, opacity, background, .. }: Placing) -> Result<bool, Error> {
+    pub(super) fn put(&self, scene: &Scene, range: std::ops::Range<usize>, bounds: gpui::Bounds<gpui::Pixels>, Placing { x, y, opacity, background, .. }: Placing) -> Result<bool, Error> {
         let background = super::faded(background, opacity);
         let by = gpui::point(gpui::px(x), gpui::px(y));
+        let items = &scene.items()[range];
         let (zooms, is_seen) = super::stage(|stage| {
             if !stage.is_painting || stage.blend.is_some() {
                 return Err(Error::Effect);
@@ -1001,7 +1018,7 @@ impl DesktopPage {
             let scales = stage.text_scales[0].len();
             let specks = scene.frame.as_ref().map_or(0, |f| f.specks);
             let mut zooms = false;
-            if before + scene.items().len() + usize::from(background & 255 != 0)
+            if before + items.len() + usize::from(background & 255 != 0)
                 > super::super::MAX_ITEMS
                 || stage.frame.specks + specks > super::super::MAX_ITEMS
             {
@@ -1020,7 +1037,7 @@ impl DesktopPage {
                     curve: gpui::CornerCurve::Circular,
                 });
             }
-            for item in scene.items() {
+            for item in items {
                 let clip = (item.clip + by).intersect(&outer);
                 let shape = match &item.shape {
                     super::Shape::Specks(items) => Some(super::Shape::Specks(

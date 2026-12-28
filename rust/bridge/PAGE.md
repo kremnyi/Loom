@@ -50,6 +50,12 @@ On a locale or other host environment change, loom_page_refresh_environment acce
 
 loom_page_translations accepts an LPI1 record of localization keys to their translated strings. It returns an immutable handle that can be shared by all pages for a language. Append its integer id after the native formatter field when opening or refreshing a page. The page retains the table, including after the caller releases the handle. Replace the table when switching languages.
 
+## Views of the host inside a page
+
+The page query ["slots"] lists every media slot in sight, in paint order. A slot has u64 identity, u32 node, string name, frame, four corner radii, u8 smooth, transform, opacity, the rectangle in sight and its clips. A frame has x, y, width and height. A transform has a, b, c, d, tx and ty. The slot frame is in the space of its transform. The rectangle in sight is in page points. A clip has a frame, four radii, u8 smooth and the transform of its space, and the outermost clip comes first. Numbers are little-endian f64 and counts are u32.
+
+On Linux and Windows the host can draw its own view into a slot. Name the slot with loom_host_page_child and handle 0. loom_host_page_between(after, before) limits the next loom_host_page_place to what the page draws after one slot and before the other. Zero means the start or the end of the page. The parts drawn in turn give the same picture as the whole page. loom_host_page_gap returns the opacity that the view must apply itself, because a group of the page around the slot can apply a part of it. It returns -1 if the page cannot be cut at the slot, and then loom_host_page_place refuses the parts. This happens in a turned, blurred, masked or blended group, and without a GPU also in a faded group and in rounded corners that cut other content.
+
 ## Window input and accessibility
 
 loom_page_input takes one LPI1 packet per native input event. Its fields are [surface, measurements, [windowX, windowY, modifiers], controls, namedReplies?, formatterReplies?]. Use the same page id across events. Up to 32 control operations may describe one event at surface.now. Points use page-local units with the origin at top left. Modifiers follow the controls keyboard bitmask. Wheel phases use native phase flags.

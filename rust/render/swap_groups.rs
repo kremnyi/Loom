@@ -136,6 +136,7 @@ pub(super) fn rewind(start: usize) {
     stage(|s| {
         s.frame.items.truncate(start);
         s.layers.forget(start);
+        s.rewind_gaps(start);
     });
 }
 
