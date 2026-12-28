@@ -168,6 +168,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         hostedPage.wake { _ = layout(in: size) }
     }
 
+    func glidesInRust(_ element: Element) -> Bool { glideOwner?.kind == .page && hostedPage?.turnedList?.element === element }
+
     public func wakeForReading() { if hostedPage?.holdsLists == true { wakeHostedPage() } }
 
     func turnRustPage(_ p: CGPoint, dx: Double, dy: Double, precise: Bool, phase: Int = 0, momentum: Int = 0) -> Bool? {
@@ -186,6 +188,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
     #else
     private func wakeHostedPage(byWheel: Bool = false) {}
+    func glidesInRust(_ element: Element) -> Bool { false }
     public func wakeForReading() {}
     func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) {}
     private func hostedMove(_ p: CGPoint, held: Bool, modifiers: UInt32) -> Bool { false }

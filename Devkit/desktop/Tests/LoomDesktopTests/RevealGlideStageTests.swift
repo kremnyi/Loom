@@ -196,7 +196,7 @@ final class RevealGlideStageTests: DesktopStageTestCase {
         func glide(_ dy: Double) -> Act { { _, screen, _ in _ = screen.glide(p, dx: 0, dy: dy) } }
         func by(_ dy: CGFloat) -> Act { { view, _, list in view.scroll(list, by: dy) } }
         func to(_ y: CGFloat, _ animated: Bool) -> Act { { view, _, list in view.scroll(list, toOffset: y, animated: animated) } }
-        func reveal(_ row: Int) -> Act { { view, _, _ in XCTAssertTrue(view.reveal(id: "row-\(row)")) } }
+        func reveal(_ row: Int, flash: Bool = false) -> Act { { view, _, _ in XCTAssertTrue(view.reveal(id: "row-\(row)", flash: flash)) } }
         let rests = Array(repeating: rest, count: 30), glides = [wheel(-60), wheel(-50), lift, glide(-40)]
         let runs: [(String, [Act])] = [
             ("by", [wheel(-100), wheel(-37), by(50), rest, wheel(-20), rest]),
@@ -206,6 +206,7 @@ final class RevealGlideStageTests: DesktopStageTestCase {
             ("animated", [wheel(-200), to(260, true)] + rests + [wheel(-10), rest]),
             ("animated, gliding", glides + [to(500, true)] + rests + [wheel(-10), rest]),
             ("near row", [wheel(-200), reveal(8)] + rests + [wheel(-10), rest]),
+            ("near row, lit", [wheel(-200), reveal(8, flash: true)] + rests + [wheel(-10), rest]),
             ("near row, gliding", glides + [reveal(7)] + rests + [wheel(-10), rest]),
             ("far row, gliding", glides + [reveal(30)] + rests + [wheel(-10), rest]),
             ("wheel in the flight", [wheel(-200), reveal(8), rest, rest, wheel(-15), rest, rest, rest]),
@@ -222,7 +223,7 @@ final class RevealGlideStageTests: DesktopStageTestCase {
             RustHostedPage.isOn = rust
             _ = try captureData(size, frame: { _ in self.frame(at: 0) })
             return try acts.enumerated().map { at, act in
-                XCTAssertEqual(screen.drawsRustPage, rust, "\(at) \(screen.fallbackReason ?? "")")
+                XCTAssertEqual(screen.drawsRustPage, rust && screen.painter.lights.isEmpty, "\(at) \(screen.fallbackReason ?? "")")
                 act(view, screen, scroll)
                 let picture = try captureData(size, frame: { _ in self.frame(at: Double(at + 1) / 60) })
                 return (Double(screen.hostedPage?.scrollOffset?.y ?? scroll.scrollOffset.y), picture)

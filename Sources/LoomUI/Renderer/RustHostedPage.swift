@@ -402,6 +402,7 @@ extension Screen {
         if !nested.isEmpty { return "child page" }
         if painter.menu != nil || painter.field != nil { return "open menu or field" }
         if focused != nil { return "keyboard focus" }
+        if !painter.lights.isEmpty { return "lit row" }
         clock.advance(to: time, with: clock)
         takeUpdates()
         if publishedSize != size {
