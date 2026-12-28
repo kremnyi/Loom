@@ -14,12 +14,13 @@ use crate::{
     display::{Display, Exits, FoundMark, Grid, Sign},
     document::decode,
     layout::{
+        KeptGate,
         box_model::Size,
         flights::{Moment, Turn},
         page::{PageLayout, ShownText, TextHost},
         tree::Kind,
     },
-    model::{Frame, SlotId, Trust},
+    model::{Frame, SlotId, Trust, Value},
     session::{Event, HostRows, Input, OpenError, Session},
     values::{Error, Result},
 };
@@ -626,6 +627,20 @@ impl<'doc> Page<'doc> {
         }
         self.layout.signs.ask(name, sign);
         Ok(())
+    }
+
+    pub fn more_for_host(&mut self, kept: Option<&[KeptGate<&str, &[Input<'_>]>]>) -> Result<Vec<String>> {
+        if self.failed {
+            return Err(Error::PageFault);
+        }
+        if let Some(kept) = kept {
+            self.layout.keep_gates(&self.session, kept)?;
+        }
+        self.layout.more_for_host(&self.session)
+    }
+
+    pub fn kept_gates(&self) -> Result<Vec<KeptGate<String, Vec<Value>>>> {
+        self.layout.kept_gates(&self.session)
     }
 
     pub fn scroll_moved_by(&mut self, request: &crate::layout::request::ScrollRequest) -> Option<(u32, f64)> {

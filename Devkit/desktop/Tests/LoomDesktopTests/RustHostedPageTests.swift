@@ -391,5 +391,95 @@ final class RustHostedPageTests: XCTestCase {
             }
         }
     }
+
+    private func feed() -> (libraries: LoomLibraries, call: () -> LoomCall?, send: (Value) -> Void) {
+        let libraries = LoomLibraries([LoomLibrary(name: "feed", summary: "", functions: [
+            LoomFunction("rows", ["folder"], kind: .source, access: .app, summary: "")
+        ])])
+        var call: LoomCall?, update: ((Value) -> Void)?
+        libraries.implementSource("feed.rows") { args, now, send in
+            (call, update) = (now, send)
+            send(self.rows(0 ..< 4, in: args[0].asInt ?? 0))
+            return {}
+        }
+        return (libraries, { call }, { update?($0) })
+    }
+
+    private func row(_ id: Int, _ title: String? = nil, _ kind: String = "row") -> Value {
+        .record(["id": .int(id), "title": .string(title ?? "Row \(id)"), "kind": .string(kind)])
+    }
+
+    private func rows(_ ids: some Sequence<Int>, in folder: Int = 0) -> Value { .list(ids.map { row($0 + folder * 100) }) }
+
+    func testAPageHeldByRustShowsTheRowsOfItsSourceAfterEveryChange() throws {
+        let size = CGSize(width: 300, height: 400)
+        for handler in ["", ".onChange(of: count(rows)) { heard += newValue }"] {
+            let source = #"""
+            import feed
+            state folder = 0
+            state picked = 0
+            state heard = 0
+            state rows = [] from feed.rows(folder)
+            VStack(spacing: 3) {
+                Text("\(count(rows)) in \(folder), \(picked), \(heard)")\#(handler)
+                if count(rows) == 0 { Text("Nothing here") }
+                for row in rows key row.id {
+                    if row.kind == "error" { Text("Failed: " + row.title).frame(width: 260, height: 40).background("#ffcccc") }
+                    else if row.kind == "loading" { Rect().frame(width: 260, height: 12).background("#cccccc") }
+                    else { Text(row.title).frame(width: 260, height: 24).background(picked == row.id ? "#ffaa00" : "#dde4ff").onTap { picked = row.id }.pressOpacity(1) }
+                }
+                Button("Next").frame(width: 260, height: 30).onTap { folder += 1 }
+            }.frame(width: 300, height: 400)
+            """#
+            typealias Act = (Screen, (libraries: LoomLibraries, call: () -> LoomCall?, send: (Value) -> Void)) -> Void
+            func ops(_ list: [LoomListOp]) -> Act { { _, feed in XCTAssertEqual(feed.call()?.applyListOps(list), true) } }
+            func whole(_ value: Value) -> Act { { _, feed in feed.send(value) } }
+            func with(_ items: [Value]) -> Value { .list(items) }
+            let press: Act = { screen, _ in
+                screen.down(CGPoint(x: 150, y: 200), button: 0, clicks: 1, modifiers: 0)
+                screen.up(CGPoint(x: 150, y: 200), button: 0, clicks: 1, modifiers: 0)
+            }
+            let acts: [Act] = [
+                ops([.insert(at: 4, record: row(4)), .insert(at: 5, record: row(5))]),
+                ops([.insert(at: 0, record: row(-1)), .insert(at: 0, record: row(-2))]),
+                ops([.remove(key: .int(1)), .patch(key: .int(3), fields: ["title": .string("Changed")])]),
+                ops([.move(key: .int(5), to: 0), .insert(at: 0, record: row(9, nil, "loading"))]),
+                whole(rows([7, 0, 1, 2, 3])),
+                whole(rows([0, 1, 2, 3, 8])),
+                whole(with([row(0), row(1, "No network", "error"), row(8)])),
+                whole(with([row(8), row(1, "Again"), row(0), row(90, nil, "loading")])),
+                whole(.list([])),
+                whole(rows(20 ..< 26)),
+                { screen, _ in screen.runtime.set("folder", .int(1)) },
+                press, { _, _ in }, ops([.insert(at: 4, record: row(104)), .insert(at: 0, record: row(99))]), press, { _, _ in },
+                { _, feed in
+                    feed.send(self.rows(0 ..< 3))
+                    XCTAssertEqual(feed.call()?.applyListOps([.insert(at: 0, record: self.row(50))]), true)
+                    feed.send(self.rows([50, 0, 2]))
+                }
+            ]
+            func picture(rust: Bool, steps: Int) throws -> (Data, Value?) {
+                hold(RustHostedPage.isOn, rust) { RustHostedPage.isOn = $0 }
+                let feed = feed()
+                let screen = try Screen(document: LoomCompiler.compile(source, libraries: feed.libraries), title: "", size: size, state: [:], libraries: feed.libraries)
+                screen.runtime.activateSources()
+                let picture = try film(screen, size, 1, steps: steps) { step in
+                    XCTAssertEqual(screen.drawsRustPage, rust, "\(step)")
+                    if step == 13 || step == 16 { XCTAssertGreaterThan(screen.runtime.value(of: "picked")?.asInt ?? 0, 98, "\(step)") }
+                    acts[step](screen, feed)
+                }
+                XCTAssertEqual(screen.drawsRustPage, rust)
+                return (picture, screen.runtime.value(of: "rows"))
+            }
+            var pictures = Set<Data>()
+            for steps in 0 ... acts.count {
+                let rust = try picture(rust: true, steps: steps), swift = try picture(rust: false, steps: steps)
+                XCTAssertEqual(rust.1, swift.1, "\(steps)")
+                XCTAssertEqual(rust.0, swift.0, "\(steps)")
+                pictures.insert(swift.0)
+            }
+            XCTAssertGreaterThan(pictures.count, acts.count - 3)
+        }
+    }
 }
 #endif

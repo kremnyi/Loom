@@ -1,5 +1,5 @@
 use super::{PageHandle, find, frame::Writer, host, number};
-use loom_runtime::{controls::Point, layout::tree::Kind, session::Input};
+use loom_runtime::{controls::Point, layout::{KeptGate, tree::Kind}, session::Input};
 
 pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
     let handle = find::<PageHandle>(id)?;
@@ -154,6 +154,67 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             }).collect::<Option<std::collections::HashMap<_,_>>>()?;
             page.position_pins(pins).ok()?;
             w.byte(1)?;
+        }
+        [Input::Text("more"), kept] => {
+            let kept = match kept {
+                Input::Null => None,
+                Input::List(gates) => Some(
+                    gates
+                        .iter()
+                        .map(|&gate| match gate {
+                            Input::List(&[id, Input::Bool(saw_loading), tokens]) => Some(KeptGate {
+                                id: match id {
+                                    Input::Null => None,
+                                    Input::Text(id) => Some(id),
+                                    _ => return None,
+                                },
+                                saw_loading,
+                                tokens: match tokens {
+                                    Input::Null => None,
+                                    Input::List(tokens) => Some(tokens),
+                                    _ => return None,
+                                },
+                            }),
+                            _ => None,
+                        })
+                        .collect::<Option<Vec<_>>>()?,
+                ),
+                _ => return None,
+            };
+            let asked = page.more_for_host(kept.as_deref()).ok()?;
+            w.count(asked.len())?;
+            for id in asked {
+                w.string(&id)?;
+            }
+        }
+        [Input::Text("moreAsked")] => {
+            let kept = page.kept_gates().ok()?;
+            let values = page.snapshot().ok()?.session.values();
+            let list = |w: &mut Writer, count| {
+                w.byte(6)?;
+                w.count(count)
+            };
+            list(&mut w, kept.len())?;
+            for gate in kept {
+                list(&mut w, 3)?;
+                match gate.id {
+                    Some(id) => {
+                        w.byte(5)?;
+                        w.string(&id)?;
+                    }
+                    None => w.byte(0)?,
+                }
+                w.byte(if gate.saw_loading { 2 } else { 1 })?;
+                match gate.tokens {
+                    Some(tokens) => {
+                        list(&mut w, tokens.len())?;
+                        for token in tokens {
+                            w.value(values, token, 1)?;
+                        }
+                    }
+                    None => w.byte(0)?,
+                }
+            }
         }
         [Input::Text("captureMoves"), slot, field, Input::List(keys)] => {
             live.moves.capture(page, slot, field, keys, &mut w)?;
@@ -645,6 +706,72 @@ fn write_segments(page: &mut loom_runtime::page::Page<'_>, at: u32, w: &mut Writ
     w.count(slots.len())?;
     for s in slots { w.floats(&[s.x, s.y, s.width, s.height])?; }
     Some(())
+}
+
+#[test]
+fn a_host_asks_for_more_rows_and_carries_the_open_requests_to_the_next_page() {
+    fn asked(id: u64, kept: Input<'_>) -> Vec<String> {
+        let bytes = query(id, &[Input::Text("more"), kept]).unwrap();
+        let mut rest = &bytes[4..];
+        (0..u32::from_le_bytes(bytes[..4].try_into().unwrap()))
+            .map(|_| {
+                let count = u32::from_le_bytes(rest[..4].try_into().unwrap()) as usize;
+                let text = String::from_utf8(rest[4..4 + count].to_vec()).unwrap();
+                rest = &rest[4 + count..];
+                text
+            })
+            .collect()
+    }
+    fn set(id: u64, slot: u32, value: Input<'_>) {
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        let events = [loom_runtime::session::Event::Set(loom_runtime::model::SlotId(slot), value)];
+        super::perform(live, live.surface, &events, &[], super::Output::Advance).unwrap();
+    }
+    let source = "state size = 2\nstate token = \"a\"\nstate loading = false\nVStack { ScrollView { List(spacing: 0) { for i in range(size) key i { Rect().frame(height: 40) } }.loadMore(threshold: 100, token: token, loading: loading) }.frame(width: 200, height: 150)\nScrollView { VStack { Rect().frame(height: 10) }.loadMore(id: \"side\", token: [size, token]) }.frame(width: 200, height: 150) }";
+    let id = super::motion_tests::test_page(source);
+    assert_eq!(asked(id, Input::Null), ["list", "side"]);
+    assert!(asked(id, Input::Null).is_empty());
+    set(id, 0, Input::Int(3));
+    assert_eq!(asked(id, Input::Null), ["side"]);
+    set(id, 1, Input::Text("b"));
+    assert_eq!(asked(id, Input::Null), ["list", "side"]);
+    set(id, 0, Input::Int(90));
+    assert_eq!(asked(id, Input::Null), ["side"]);
+    set(id, 1, Input::Text("c"));
+    assert_eq!(asked(id, Input::Null), ["side"]);
+    set(id, 0, Input::Int(3));
+    assert_eq!(asked(id, Input::Null), ["list", "side"]);
+    set(id, 2, Input::Bool(true));
+    assert!(asked(id, Input::Null).is_empty());
+
+    let kept = query(id, &[Input::Text("moreAsked")]).unwrap();
+    let data = [b"LPI1", &kept[..]].concat();
+    let next = || {
+        let id = super::motion_tests::test_page(source);
+        set(id, 0, Input::Int(3));
+        set(id, 1, Input::Text("c"));
+        id
+    };
+    super::packet(&data, |kept| {
+        assert_eq!(asked(next(), kept), ["list"]);
+        Some(())
+    })
+    .unwrap();
+    set(id, 2, Input::Bool(false));
+    assert_eq!(asked(id, Input::Null), ["list"]);
+    let kept = query(id, &[Input::Text("moreAsked")]).unwrap();
+    let data = [b"LPI1", &kept[..]].concat();
+    super::packet(&data, |kept| {
+        let id = next();
+        assert!(asked(id, kept).is_empty());
+        set(id, 1, Input::Text("d"));
+        assert_eq!(asked(id, Input::Null), ["list", "side"]);
+        Some(())
+    })
+    .unwrap();
+    assert_eq!(asked(next(), Input::Null), ["list", "side"]);
 }
 
 #[test]
