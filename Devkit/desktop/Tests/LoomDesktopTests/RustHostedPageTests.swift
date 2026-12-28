@@ -481,5 +481,94 @@ final class RustHostedPageTests: XCTestCase {
             XCTAssertGreaterThan(pictures.count, acts.count - 3)
         }
     }
+
+    private typealias FeedAct = (Screen, (libraries: LoomLibraries, call: () -> LoomCall?, send: (Value) -> Void)) -> Void
+
+    private func ops(_ list: [LoomListOp]) -> FeedAct { { _, feed in XCTAssertEqual(feed.call()?.applyListOps(list), true) } }
+    private func whole(_ value: Value) -> FeedAct { { _, feed in feed.send(value) } }
+    private func added(_ ids: Range<Int>, at index: Int) -> FeedAct { ops(ids.enumerated().map { .insert(at: index + $0, record: row($1)) }) }
+    private func screen(_ act: @escaping (Screen) -> Void) -> FeedAct { { screen, _ in act(screen) } }
+
+    private func compareAsking(_ acts: [FeedAct?], pictures: [Int]? = nil, line: UInt = #line) throws -> [(asked: String, held: [Bool])] {
+        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
+        hold(Screen.rustWheel, true) { Screen.rustWheel = $0 }
+        let size = CGSize(width: 300, height: 400)
+        return try ["LazyVStack", "VStack"].map { list in
+            let source = #"""
+            import feed
+            state asked = ""
+            state rows = [] from feed.rows(0)
+            VStack(spacing: 0) {
+                Text("\(count(rows)) asked \(asked)").frame(width: 300, height: 40)
+                ScrollView {
+                    \#(list)(spacing: 3) {
+                        for row in rows key row.id {
+                            if row.kind == "error" { Text("Failed: " + row.title).frame(width: 260, height: 40).background("#ffcccc") }
+                            else if row.kind == "loading" { Rect().frame(width: 260, height: 12).background("#cccccc") }
+                            else { Text(row.title).frame(width: 260, height: 24).background("#dde4ff") }
+                        }
+                    }
+                }.frame(width: 300, height: 320).loadMore(id: "older", threshold: 60, token: count(rows))
+                Button("Again").frame(width: 260, height: 30).onTap { asked = asked + "." }
+            }
+            on loadMore(id) { asked = asked + " " + id + "\(count(rows))" }
+            """#
+            func run(rust: Bool, steps: Int) throws -> (picture: Data, asked: [String], offsets: [Double], held: [Bool]) {
+                RustHostedPage.isOn = rust
+                let feed = feed()
+                let screen = try Screen(document: LoomCompiler.compile(source, libraries: feed.libraries), title: "", size: size, state: [:], libraries: feed.libraries)
+                screen.runtime.activateSources()
+                var asked: [String] = [], offsets: [Double] = [], held: [Bool] = []
+                let picture = try film(screen, size, 1, steps: steps) { step in
+                    var scroll: Element?
+                    screen.runtime.root.forEachDescendant { if $0.kind == .scroll { scroll = $0 } }
+                    offsets.append(Double(screen.hostedPage?.scrollOffset?.y ?? scroll?.scrollOffset.y ?? -1))
+                    asked.append(screen.runtime.value(of: "asked")?.asString ?? "")
+                    held.append(screen.drawsRustPage)
+                    acts[step]?(screen, feed)
+                }
+                return (picture, asked, offsets, held)
+            }
+            var last: (asked: String, held: [Bool]) = ("", [])
+            for steps in pictures ?? Array(1 ... acts.count) {
+                let rust = try run(rust: true, steps: steps), swift = try run(rust: false, steps: steps)
+                XCTAssertEqual(rust.asked, swift.asked, "\(list) \(steps)", line: line)
+                if list == "VStack" { XCTAssertEqual(rust.offsets, swift.offsets, "\(steps)", line: line) }
+                if list == "VStack" || acts[steps - 1] == nil { XCTAssertTrue(rust.picture == swift.picture, "\(list) \(steps)", line: line) }
+                XCTAssertFalse(swift.held.contains(true), line: line)
+                last = (rust.asked.last ?? "", rust.held)
+            }
+            return last
+        }
+    }
+
+    func testAScrolledPageHeldByRustAsksForMoreWhenSwiftDoesAndKeepsItsPlace() throws {
+        func wheel(_ dy: Double) -> FeedAct { screen(self.wheel(dy)) }
+        let rest: FeedAct? = nil
+        let acts: [FeedAct?] = [
+            rest, rest, added(4 ..< 6, at: 4), rest, added(6 ..< 40, at: 6), rest, wheel(-200), rest, added(-3 ..< 0, at: 0), rest,
+            ops([.remove(key: .int(1)), .patch(key: .int(9), fields: ["title": .string("Changed")])]), wheel(-300), wheel(-300), rest, rest,
+            ops([.insert(at: 42, record: row(900, nil, "loading"))]), rest,
+            ops([.remove(key: .int(900))] + (40 ..< 80).enumerated().map { .insert(at: 42 + $0, record: row($1)) }), rest, wheel(-2000), rest,
+            ops([.insert(at: 82, record: row(901, "No network", "error"))]), rest, wheel(-100), rest, wheel(5000), rest,
+            whole(rows(20 ..< 70)), rest, wheel(-300), whole(rows((20 ..< 70).reversed())), rest, wheel(-3000), rest, whole(.list([])), rest, rest, whole(rows(0 ..< 3)), rest, whole(rows(0 ..< 30)), wheel(-900), rest
+        ]
+        for run in try compareAsking(acts) {
+            XCTAssertGreaterThan(run.asked.count, 30)
+            XCTAssertEqual(run.held, Array(repeating: true, count: acts.count))
+        }
+    }
+
+    func testAMenuThatOpensWhileRowsAreOnTheirWayDoesNotAskForThemAgain() throws {
+        let rest: FeedAct? = nil
+        let open = screen { $0.openMenu = EditMenu(at: CGPoint(x: 150, y: 20), copying: "text", link: false, on: $0) }, close = screen { $0.openMenu = nil }
+        let rests = [FeedAct?](repeating: nil, count: 20), fades = [FeedAct?](repeating: nil, count: 120)
+        let acts: [FeedAct?] = [rest, rest, open, rest, rest, close] + rests + [added(4 ..< 44, at: 4), rest, screen(wheel(-860)), rest, open, rest, added(44 ..< 45, at: 44), rest, close]
+            + fades + [added(45 ..< 46, at: 45), open, rest, close] + fades
+        for run in try compareAsking(acts, pictures: [4, 5, 7, 26, 28, 30, 55, 155, acts.count]) {
+            XCTAssertEqual(run.asked, " older4 older44 older45 older46")
+            XCTAssertEqual(run.held.reduce(into: [Bool]()) { if $0.last != $1 { $0.append($1) } }, [true, false, true, false, true, false, true])
+        }
+    }
 }
 #endif

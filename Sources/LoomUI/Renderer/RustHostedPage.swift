@@ -18,7 +18,7 @@ final class RustHostedPage {
     private var page: LoomBridgeObject?, opening: Opening?, surface: Surface?
     private weak var runtime: LoomRuntime?
     private var type: Typesetter?
-    private var keptGates: [Value]?, isAsking = false
+    private var keptGates: [Value]?, isAsking = false, isBack = false
     private(set) var reason: String?, isMoving = false, deadline = Double.infinity
     private(set) var scrolls: [LoomRustScroll] = []
     private var isAwake = true, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
@@ -81,7 +81,8 @@ final class RustHostedPage {
         let next = Opening(runtime: ObjectIdentifier(runtime), theme: palette.identity, isDark: palette.isDark, locale: runtime.environment?.localized("Language.Name") ?? "")
         let nextSurface = Surface(size: size, scale: scale, flags: flags)
         if next != opening {
-            if page != nil { wake(layout) }
+            isBack = page == nil
+            if !isBack { wake(layout) }
             opening = next
             self.runtime = runtime
             return open(runtime, palette, trust, nextSurface) && settle()
@@ -197,10 +198,10 @@ final class RustHostedPage {
 
     private func settle(_ next: Surface?) -> Bool {
         guard isAwake else { return true }
-        defer { (isAwake, rowCounts) = (false, [:]) }
+        defer { (isAwake, rowCounts, isBack) = (false, [:], false) }
         for _ in 0 ..< 4 {
             guard let surface = next ?? surface, let runtime, !scrolls.isEmpty else { return true }
-            let requests = places(runtime).compactMap { element, place in rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true) : nil }
+            let requests = places(runtime).compactMap { element, place in rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true, isPlaced: isBack) : nil }
             if requests.isEmpty { return true }
             guard step(surface, [], requests) else { return false }
         }
