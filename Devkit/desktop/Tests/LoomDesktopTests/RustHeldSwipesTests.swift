@@ -8,6 +8,8 @@ import XCTest
 
 final class RustHeldSwipesTests: XCTestCase {
     private typealias Act = (Screen) -> Void
+    // A sum of many array literals takes Swift 6.2 longer to check than its limit.
+    private func joined(_ parts: [Act]...) -> [Act] { parts.flatMap { $0 } }
     private let rest: Act = { _ in }
     private let lift: Act = { _ = $0.lift() }
     private let back: Act = { $0.scrollActions.glide($0.runtime.root, to: .offset(0)) }
@@ -78,79 +80,79 @@ final class RustHeldSwipesTests: XCTestCase {
 
     func testARowOpensSettlesAndClosesInRustAsInSwift() throws {
         for list in ["LazyVStack(spacing: 0)", "VStack(spacing: 0)"] {
-            let acts = side(75, -14) + [lift] + rests(30) + side(125, 9, 5) + [lift] + rests(6) + [wheel(125, 0, -8)] + rests(30) + [wheel(125, 0, -200), rest]
+            let acts = joined(side(75, -14), [lift], rests(30), side(125, 9, 5), [lift], rests(6), [wheel(125, 0, -8)], rests(30), [wheel(125, 0, -200), rest])
             try compare(rows(rows: list), acts, pictures: [4, 8, 12, 38, 42, 46, 56, 80], scales: [1, 1.25, 2], directions: [false, true])
         }
     }
 
     func testRowsThatComeAndGoAreHeardBesideSwipesInRustAsInSwift() throws {
         let heard = ".onAppear { log = log + \"a\" + str(i) }.onDisappear { log = log + \"d\" + str(i) }"
-        let acts = side(75, -14) + [lift] + rests(30) + [press(270, 75), release(270, 75)] + rests(30) + [wheel(125, 0, -200), wheel(125, 0, -170), rest] + side(125, 9, 5) + [lift] + rests(6) + [wheel(125, 0, 90)] + rests(4)
+        let acts = joined(side(75, -14), [lift], rests(30), [press(270, 75), release(270, 75)], rests(30), [wheel(125, 0, -200), wheel(125, 0, -170), rest], side(125, 9, 5), [lift], rests(6), [wheel(125, 0, 90)], rests(4))
         for modifier in [drag, view, ".reveal(\(Self.options)) { log = log + str(i) + action }"] {
             try compare(rows(modifier + heard), acts, pictures: [4, 8, 12, 38, 42, 46, 74, 78, 84])
         }
     }
 
     func testAPressOnAButtonAnswersOnceForTheRightRow() throws {
-        let open = side(75, -14) + [lift] + rests(30)
-        try compare(rows(), open + [press(270, 75), rest, move(100, 75), rest, move(270, 75), rest, release(270, 75)] + rests(30) + [press(270, 75), release(270, 75), rest], pictures: [40, 42, 44, 46, 50], directions: [false, true])
-        try compare(rows(), open + [press(270, 75), move(100, 75), release(100, 75)] + rests(4) + [press(270, 75), release(270, 75)] + rests(20), pictures: [42, 46, 52])
+        let open = joined(side(75, -14), [lift], rests(30))
+        try compare(rows(), joined(open, [press(270, 75), rest, move(100, 75), rest, move(270, 75), rest, release(270, 75)], rests(30), [press(270, 75), release(270, 75), rest]), pictures: [40, 42, 44, 46, 50], directions: [false, true])
+        try compare(rows(), joined(open, [press(270, 75), move(100, 75), release(100, 75)], rests(4), [press(270, 75), release(270, 75)], rests(20)), pictures: [42, 46, 52])
     }
 
     func testAPressElsewhereClosesTheRowAndIsStillATap() throws {
-        let open = side(75, -14) + [lift] + rests(30)
-        try compare(rows(), open + [press(150, 225), rest, release(150, 225)] + rests(30), pictures: [40, 41, 45])
-        try compare(rows(), open + [press(40, 75), rest, release(40, 75)] + rests(30) + [press(40, 75), release(40, 75), rest], pictures: [40, 41, 45])
-        try compare(rows(), side(75, -14, 5) + [press(150, 225), release(150, 225), wheel(75, -14), rest, lift] + rests(30), pictures: [6, 8, 12])
+        let open = joined(side(75, -14), [lift], rests(30))
+        try compare(rows(), joined(open, [press(150, 225), rest, release(150, 225)], rests(30)), pictures: [40, 41, 45])
+        try compare(rows(), joined(open, [press(40, 75), rest, release(40, 75)], rests(30), [press(40, 75), release(40, 75), rest]), pictures: [40, 41, 45])
+        try compare(rows(), joined(side(75, -14, 5), [press(150, 225), release(150, 225), wheel(75, -14), rest, lift], rests(30)), pictures: [6, 8, 12])
     }
 
     func testAFullSwipeAnswersOnceAlsoAfterRowsMoved() throws {
         let insert: Act = { $0.runtime.set("rows", .list((-3 ..< 40).map(Value.int))) }
-        try compare(rows(), side(75, -30, 10) + [lift] + rests(40), pictures: [6, 10, 12, 20], scales: [1, 2], directions: [false, true])
-        try compare(rows(), side(75, -30, 5) + [insert] + side(75, -30, 5) + [lift] + rests(40), pictures: [6, 8, 12])
-        try compare(rows(), side(75, -14) + [lift] + rests(30) + [insert, rest, press(270, 225), release(270, 225)] + rests(30), pictures: [40, 42, 44])
+        try compare(rows(), joined(side(75, -30, 10), [lift], rests(40)), pictures: [6, 10, 12, 20], scales: [1, 2], directions: [false, true])
+        try compare(rows(), joined(side(75, -30, 5), [insert], side(75, -30, 5), [lift], rests(40)), pictures: [6, 8, 12])
+        try compare(rows(), joined(side(75, -14), [lift], rests(30), [insert, rest, press(270, 225), release(270, 225)], rests(30)), pictures: [40, 42, 44])
     }
 
     func testButtonsThatFillOrWaitForAChangeAnswerInRustAsInSwift() throws {
         let fill = ".reveal(trailing: [[\"id\": \"gone\", \"title\": \"Delete\", \"destructive\": true, \"fill\": true]]) { log = log + str(i) + action }"
-        try compare(rows(fill), side(75, -30, 10) + [lift] + rests(90), pictures: [14, 20, 30, 36, 60])
+        try compare(rows(fill), joined(side(75, -30, 10), [lift], rests(90)), pictures: [14, 20, 30, 36, 60])
         let waits = ".reveal(trailing: [[\"id\": pinned ? \"unpin\" : \"pin\", \"title\": pinned ? \"Unpin\" : \"Pin\", \"animationGroup\": \"pin\", \"closeOnUpdate\": true]]) { log = log + str(i) + action }"
-        let open = side(75, -14) + [lift] + rests(30), change: Act = { $0.runtime.set("pinned", .bool(true)) }
-        try compare(rows(waits), open + [press(270, 75), release(270, 75)] + rests(5) + [change] + rests(30), pictures: [44, 48, 54])
-        try compare(rows(waits), open + [press(270, 75), release(270, 75)] + rests(60), pictures: [50, 72, 80])
+        let open = joined(side(75, -14), [lift], rests(30)), change: Act = { $0.runtime.set("pinned", .bool(true)) }
+        try compare(rows(waits), joined(open, [press(270, 75), release(270, 75)], rests(5), [change], rests(30)), pictures: [44, 48, 54])
+        try compare(rows(waits), joined(open, [press(270, 75), release(270, 75)], rests(60)), pictures: [50, 72, 80])
     }
 
     func testDraggedRowsAndSwipedViewsAnswerInRustAsInSwift() throws {
-        try compare(rows(drag), side(75, -14) + [lift] + rests(4) + side(125, 12, 4) + [press(150, 225), release(150, 225), lift, rest], pictures: [4, 9], directions: [false, true])
-        try compare(rows(view), side(75, -14) + [lift] + rests(4) + side(125, 14) + [lift] + side(125, 4, 3) + [lift, rest], pictures: [9], directions: [false, true])
+        try compare(rows(drag), joined(side(75, -14), [lift], rests(4), side(125, 12, 4), [press(150, 225), release(150, 225), lift, rest]), pictures: [4, 9], directions: [false, true])
+        try compare(rows(view), joined(side(75, -14), [lift], rests(4), side(125, 14), [lift], side(125, 4, 3), [lift, rest]), pictures: [9], directions: [false, true])
     }
 
     func testAnOpenRowGoesToSwiftAndBackWithItsPlaceAndSpeed() throws {
         let back = [self.back, rest, rest, rest]
-        try compare(rows(), side(75, -14, 5) + back + side(75, -14, 4) + [lift] + rests(30), pictures: [6, 8, 12, 16], drawn: 5)
-        try compare(rows(), side(75, -14) + [lift, rest, rest] + back + rests(30) + [press(270, 75), release(270, 75)] + rests(30), pictures: [12, 14, 18, 30, 50], drawn: 20)
-        try compare(rows(), side(75, -14) + [lift] + rests(30) + back + [press(270, 75), release(270, 75)] + rests(30), pictures: [41, 44, 48], drawn: 30)
+        try compare(rows(), joined(side(75, -14, 5), back, side(75, -14, 4), [lift], rests(30)), pictures: [6, 8, 12, 16], drawn: 5)
+        try compare(rows(), joined(side(75, -14), [lift, rest, rest], back, rests(30), [press(270, 75), release(270, 75)], rests(30)), pictures: [12, 14, 18, 30, 50], drawn: 20)
+        try compare(rows(), joined(side(75, -14), [lift], rests(30), back, [press(270, 75), release(270, 75)], rests(30)), pictures: [41, 44, 48], drawn: 30)
     }
 
     func testASwipeThatEscapeOrTheHostEndsAnswersInRustAsInSwift() throws {
         let ends: [Act] = [{ $0.key("escape", modifiers: 0) }, { $0.closeSwipedRow() }]
         for modifier in [drag, view, ".reveal(\(Self.options)) { log = log + str(i) + action }"] {
             for end in ends {
-                try compare(rows(modifier), side(75, -14) + [end] + side(75, -14, 4) + [lift] + rests(30) + side(125, -14) + [lift, rest], pictures: [8, 9, 11, 14, 20])
+                try compare(rows(modifier), joined(side(75, -14), [end], side(75, -14, 4), [lift], rests(30), side(125, -14), [lift, rest]), pictures: [8, 9, 11, 14, 20])
             }
         }
     }
 
     func testASwipeGoesOnWhenThePageTakesAnotherTheme() throws {
         for modifier in [drag, view, ".reveal(\(Self.options)) { log = log + str(i) + action }"] {
-            try compare(rows(modifier), side(75, -14, 5) + [night] + side(75, -14, 5) + [lift] + rests(30) + side(125, -14) + [lift, rest], pictures: [5, 6, 8, 12, 30], drawn: 30)
+            try compare(rows(modifier), joined(side(75, -14, 5), [night], side(75, -14, 5), [lift], rests(30), side(125, -14), [lift, rest]), pictures: [5, 6, 8, 12, 30], drawn: 30)
         }
     }
 
     func testTheHostRefusesSwipesAndHearsTheirWheelInRustAsInSwift() throws {
         var heard: [Double] = []
-        try compare(rows(), side(75, -14) + [lift] + rests(30) + side(125, 14) + [lift] + rests(10), pictures: [8, 44], prepare: { $0.allowsSwipe = { $0 < 0 } })
-        try compare(rows(), side(75, -14) + [lift] + rests(30) + [{ $0.closeSwipedRow() }] + rests(20), pictures: [41, 45], prepare: { screen in
+        try compare(rows(), joined(side(75, -14), [lift], rests(30), side(125, 14), [lift], rests(10)), pictures: [8, 44], prepare: { $0.allowsSwipe = { $0 < 0 } })
+        try compare(rows(), joined(side(75, -14), [lift], rests(30), [{ $0.closeSwipedRow() }], rests(20)), pictures: [41, 45], prepare: { screen in
             heard.append(0)
             screen.claimedWheel = { heard.append($1.dx) }
         })
@@ -177,11 +179,11 @@ final class RustHeldSwipesTests: XCTestCase {
                 }
             }
         }
-        let open = side(75, -14) + [lift] + rests(30)
-        try compare(rows(), open + [press(270, 75), rest, release(270, 75)] + rests(20) + side(125, 14) + [lift] + rests(10), pictures: [1, 3, 6, 9, 12, 41, 45, 66, 70], scales: [1, 2], directions: [false, true], prepare: dress)
-        try compare(rows(), side(75, -30, 10) + [lift] + rests(20), pictures: [8, 14], prepare: dress)
+        let open = joined(side(75, -14), [lift], rests(30))
+        try compare(rows(), joined(open, [press(270, 75), rest, release(270, 75)], rests(20), side(125, 14), [lift], rests(10)), pictures: [1, 3, 6, 9, 12, 41, 45, 66, 70], scales: [1, 2], directions: [false, true], prepare: dress)
+        try compare(rows(), joined(side(75, -30, 10), [lift], rests(20)), pictures: [8, 14], prepare: dress)
         let changes = ".reveal(trailing: [[\"id\": pinned ? \"unpin\" : \"pin\", \"title\": \"Pin\", \"animationGroup\": \"pin\"]]) { log = log + str(i) + action }"
-        try compare(rows(changes), open + [{ $0.runtime.set("pinned", .bool(true)) }] + rests(10) + [press(270, 75), release(270, 75), rest], pictures: [40, 41, 44], prepare: dress)
+        try compare(rows(changes), joined(open, [{ $0.runtime.set("pinned", .bool(true)) }], rests(10), [press(270, 75), release(270, 75), rest]), pictures: [40, 41, 44], prepare: dress)
         for pair in stride(from: 0, to: played.count, by: 2) { XCTAssertEqual(played[pair], played[pair + 1], "\(pair)") }
         XCTAssertTrue(played.contains { $0.contains("pin true") })
     }

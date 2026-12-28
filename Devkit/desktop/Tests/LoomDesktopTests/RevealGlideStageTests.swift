@@ -191,6 +191,8 @@ final class RevealGlideStageTests: DesktopStageTestCase {
         defer { (RustHostedPage.isOn, Screen.rustWheel, Screen.rollsWheel) = kept }
         (Screen.rustWheel, Screen.rollsWheel) = (true, false)
         typealias Act = (LoomView, Screen, Element) -> Void
+        // A sum of many array literals takes Swift 6.2 longer to check than its limit.
+        func joined(_ parts: [Act]...) -> [Act] { parts.flatMap { $0 } }
         let p = CGPoint(x: 30, y: 60), rest: Act = { _, _, _ in }, lift: Act = { _, screen, _ in _ = screen.lift() }
         func wheel(_ dy: Double) -> Act { { _, screen, _ in _ = screen.scroll(p, dx: 0, dy: dy, precise: true) } }
         func glide(_ dy: Double) -> Act { { _, screen, _ in _ = screen.glide(p, dx: 0, dy: dy) } }
@@ -203,12 +205,12 @@ final class RevealGlideStageTests: DesktopStageTestCase {
             ("by, gliding", glides + [by(-30), glide(-20), rest, rest]),
             ("back to the start", [wheel(-200), to(0, false), rest, wheel(-10), rest]),
             ("far", [wheel(-200), to(900, false), rest, wheel(-10), rest]),
-            ("animated", [wheel(-200), to(260, true)] + rests + [wheel(-10), rest]),
-            ("animated, gliding", glides + [to(500, true)] + rests + [wheel(-10), rest]),
-            ("near row", [wheel(-200), reveal(8)] + rests + [wheel(-10), rest]),
-            ("near row, lit", [wheel(-200), reveal(8, flash: true)] + rests + rests + rests + rests + rests + [wheel(-10), rest]),
-            ("near row, gliding", glides + [reveal(7)] + rests + [wheel(-10), rest]),
-            ("far row, gliding", glides + [reveal(30)] + rests + [wheel(-10), rest]),
+            ("animated", joined([wheel(-200), to(260, true)], rests, [wheel(-10), rest])),
+            ("animated, gliding", joined(glides, [to(500, true)], rests, [wheel(-10), rest])),
+            ("near row", joined([wheel(-200), reveal(8)], rests, [wheel(-10), rest])),
+            ("near row, lit", joined([wheel(-200), reveal(8, flash: true)], rests, rests, rests, rests, rests, [wheel(-10), rest])),
+            ("near row, gliding", joined(glides, [reveal(7)], rests, [wheel(-10), rest])),
+            ("far row, gliding", joined(glides, [reveal(30)], rests, [wheel(-10), rest])),
             ("wheel in the flight", [wheel(-200), reveal(8), rest, rest, wheel(-15), rest, rest, rest]),
         ]
         func film(_ acts: [Act], rust: Bool) throws -> [(offset: Double, picture: Data, held: Bool)] {
