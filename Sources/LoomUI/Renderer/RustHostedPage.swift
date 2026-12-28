@@ -19,6 +19,7 @@ final class RustHostedPage {
     private var pins: [UInt64: Element] = [:], pinShifts: [UInt64: CGFloat] = [:], pinEntriesRead: [LoomRowPinEntry]?
     private weak var runtime: LoomRuntime?
     private var type: Typesetter?
+    private var keptGates: [Value]?, isAsking = false, isBack = false
     private(set) var reason: String?, isMoving = false, deadline = Double.infinity
     private(set) var scrolls: [LoomRustScroll] = []
     private var isAwake = true, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
@@ -42,8 +43,6 @@ final class RustHostedPage {
     }
 
     static func refusal(_ document: Document, _ runtime: LoomRuntime) -> String? {
-        if !document.sources.isEmpty { return "sources" }
-        if runtime.hasHandler("loadMore") { return "loadMore" }
         if runtime.dropTargets { return "drop target" }
         if document.uses(.scrollPath) { return "scroll path" }
         if Screen.rustWheel, document.uses(.reveal, .onSwipe) { return "swipe actions" }
@@ -84,7 +83,8 @@ final class RustHostedPage {
         let next = Opening(runtime: ObjectIdentifier(runtime), theme: palette.identity, isDark: palette.isDark, locale: runtime.environment?.localized("Language.Name") ?? "")
         let nextSurface = Surface(size: size, scale: scale, flags: flags)
         if next != opening {
-            if page != nil { wake(layout) }
+            isBack = page == nil
+            if !isBack { wake(layout) }
             opening = next
             self.runtime = runtime
             return open(runtime, palette, trust, nextSurface) && settle()
@@ -200,10 +200,10 @@ final class RustHostedPage {
 
     private func settle(_ next: Surface?) -> Bool {
         guard isAwake else { return true }
-        defer { (isAwake, rowCounts) = (false, [:]) }
+        defer { (isAwake, rowCounts, isBack) = (false, [:], false) }
         for _ in 0 ..< 4 {
             guard let surface = next ?? surface, let runtime, !scrolls.isEmpty else { return true }
-            let requests = places(runtime).compactMap { element, place in rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true) : nil }
+            let requests = places(runtime).compactMap { element, place in rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true, isPlaced: isBack) : nil }
             if requests.isEmpty { return true }
             guard step(surface, [], requests) else { return false }
         }
@@ -216,6 +216,7 @@ final class RustHostedPage {
     }
 
     private func open(_ runtime: LoomRuntime, _ palette: Palette, _ trust: LoomTrust, _ surface: Surface) -> Bool {
+        keptGates = askedGates() ?? keptGates
         page = nil
         (pins, pinShifts, pinEntriesRead) = ([:], [:], nil)
         reason = nil
@@ -272,6 +273,18 @@ final class RustHostedPage {
     private func observe(_ command: [Value]) -> LoomRustReader? {
         let packet = Self.packet(.list(command))
         return (try? page?.use { loom_page_observe($0, packet, packet.count) }.bytes()).map { LoomRustReader($0) }
+    }
+
+    func askedGates() -> [Value]? {
+        guard runtime?.hasLoadMore == true, var reader = observe([.string("moreAsked")]) else { return nil }
+        return reader.value()?.asList
+    }
+
+    func more(after gates: [Value]) -> [String] {
+        let kept = isAsking ? keptGates : gates
+        guard var reader = observe([.string("more"), kept.map(Value.list) ?? .null]), let count = reader.count() else { return [] }
+        (isAsking, keptGates) = (true, nil)
+        return (0 ..< count).compactMap { _ in reader.text() }
     }
 
     @discardableResult
@@ -343,7 +356,7 @@ extension Screen {
         if painter.isStage { return "stage" }
         if !scrollActions.isIdle || wheelRoll != nil || hostedPage == nil && (elasticEdge != nil || painter.scrolled.map { indicator($0.element) > 0 } == true) { return "scrolling" }
         if !nested.isEmpty { return "child page" }
-        if painter.menu != nil || painter.field != nil { return "open menu or field" }
+        if painter.menu != nil || painter.closingMenu != nil || painter.field != nil { return "open menu or field" }
         if focused != nil { return "keyboard focus" }
         if !painter.lights.isEmpty { return "lit row" }
         clock.advance(to: time, with: clock)
@@ -363,6 +376,11 @@ extension Screen {
         guard step() else { return refuse(held.reason ?? "page refused") }
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return refuse(held.reason ?? "pinned views") }
         return nil
+    }
+
+    func askForMoreRows() {
+        guard let hostedPage, runtime.hasLoadMore, runtime.hasHandler("loadMore") else { return }
+        for id in hostedPage.more(after: loadMore.keptGates) { _ = runtime.handle("loadMore", [.string(id)]) }
     }
 
     func inputRustPage(_ handle: UInt64, _ size: CGSize, scale: Double, at p: CGPoint, events: [[Value]]) -> (consumed: Bool, moved: Bool) {

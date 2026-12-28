@@ -65,6 +65,14 @@ public struct LoomLoadMoreGate {
 
     public var isInFlight: Bool { inFlight != nil }
 
+    fileprivate init?(kept: Value) {
+        guard case let .list(fields) = kept, fields.count == 3, case let .bool(saw) = fields[1] else { return nil }
+        sawLoading = saw
+        if fields[2] != .null { inFlight = fields[2] }
+    }
+
+    fileprivate func kept(_ id: String?) -> Value { .list([id.map(Value.string) ?? .null, .bool(sawLoading), inFlight ?? .null]) }
+
     public mutating func fire(_ pager: LoomLoadMore, remaining: CGFloat) -> Bool {
         if pager.loading {
             sawLoading = true
@@ -107,7 +115,7 @@ public final class LoomLoadMoreTracker {
         weak var element: Element?
         var gate: LoomLoadMoreGate
 
-        init(_ element: Element, gate: LoomLoadMoreGate) {
+        init(_ element: Element?, gate: LoomLoadMoreGate) {
             self.element = element
             self.gate = gate
         }
@@ -137,6 +145,17 @@ public final class LoomLoadMoreTracker {
     private var generation = -1
 
     public init() {}
+
+    package var keptGates: [Value] {
+        get { scrolls.map { $0.gate.kept(nil) } + gates.map { $1.kept($0) } }
+        set {
+            (gates, scrolls, targets, generation) = ([:], [], [], -1)
+            for kept in newValue {
+                guard case let .list(fields) = kept, let gate = LoomLoadMoreGate(kept: kept) else { continue }
+                if let id = fields[0].asString { gates[id] = gate } else { scrolls.append(Scroll(nil, gate: gate)) }
+            }
+        }
+    }
 
     public func check(_ runtime: LoomRuntime, scrolled: Element? = nil, request: (String) -> Void) {
         guard runtime.pageSession == nil, runtime.hasLoadMore else { return }
