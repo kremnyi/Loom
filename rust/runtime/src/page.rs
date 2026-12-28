@@ -201,6 +201,7 @@ pub struct Page<'doc> {
     failed: bool,
     retries: bool,
     host_changed: bool,
+    restoring_scrolls: bool,
     host_animation_ms: u32,
     host_timers: bool,
     looks_ahead: bool,
@@ -547,6 +548,7 @@ impl<'doc> Page<'doc> {
             failed: false,
             retries: false,
             host_changed: config.deferred,
+            restoring_scrolls: false,
             host_animation_ms: 0,
             host_timers: config.deferred,
             looks_ahead: false,
@@ -645,6 +647,10 @@ impl<'doc> Page<'doc> {
 
     pub fn held_swipe(&self) -> Option<crate::controls::swipe::Held> {
         self.interaction.as_ref()?.controls.held_swipe()
+    }
+
+    pub fn set_restoring_scrolls(&mut self, restoring: bool) {
+        self.restoring_scrolls = restoring;
     }
 
     pub fn follow_row_moves(&mut self, fades: bool, backdrop: Option<&str>) {
@@ -3087,6 +3093,7 @@ impl<'doc> Page<'doc> {
                 now: surface.now,
                 ..self.surface
             } != surface;
+        let restoring = std::mem::take(&mut self.restoring_scrolls);
         for scroll in scrolls {
             let e = self
                 .layout
@@ -3106,7 +3113,7 @@ impl<'doc> Page<'doc> {
             }
             let moved = self.layout.follow_scroll(e, distance);
             changed |= moved;
-            if moved && self.layout.layout.tree.n(e).kind == crate::layout::tree::Kind::Scroll {
+            if moved && !restoring && self.layout.layout.tree.n(e).kind == crate::layout::tree::Kind::Scroll {
                 let bars = &mut self.interaction.get_or_insert_with(Box::default).controls.bars;
                 bars.scrolled = Some((self.layout.identity(e), surface.now));
             }
