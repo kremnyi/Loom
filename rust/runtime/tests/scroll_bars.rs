@@ -199,6 +199,18 @@ fn every_way_of_scrolling_shows_the_bar() {
 }
 
 #[test]
+fn a_list_that_is_put_where_it_stood_shows_no_bar() {
+    let data = bytes(PLAIN);
+    let mut window = Window::open(&data, false);
+    let scroll = [Scroll { instance: window.list(), distance: 10. }];
+    window.page.set_restoring_scrolls(true);
+    window.page.step(&[], &scroll, window.surface, &mut Host).unwrap();
+    assert_eq!(window.bars(), []);
+    window.page.step(&[], &scroll, window.surface, &mut Host).unwrap();
+    assert_eq!(window.bars().len(), 1);
+}
+
+#[test]
 fn the_bar_grows_under_the_pointer_and_fades_when_it_leaves() {
     let data = bytes(PLAIN);
     let mut window = Window::open(&data, false);

@@ -80,10 +80,13 @@ final class RustHostedPage {
 
     func shows(_ runtime: LoomRuntime, _ palette: Palette) -> Bool { opening == Self.opening(runtime, palette) }
 
-    func update(_ runtime: LoomRuntime, palette: Palette, type: Typesetter, size: CGSize, scale: Double, time: Double, flags: Int, layout: () -> Void) -> Bool {
+    func update(_ runtime: LoomRuntime, palette: Palette, type: Typesetter, size: CGSize, scale: Double, time: Double, flags: Int, insets: (top: CGFloat, bottom: CGFloat)?, layout: () -> Void) -> Bool {
         now = time
         let next = Self.opening(runtime, palette)
-        let nextSurface = Surface(size: size, scale: scale, flags: flags, fields: [.null, .null, .list([]), .list([.double(Double(type.textFieldInset)), .bool(type.alignsTextFieldsByWritingDirection), .bool(type.secrets.isEmpty)])])
+        let fields = Value.list([.double(Double(type.textFieldInset)), .bool(type.alignsTextFieldsByWritingDirection), .bool(type.secrets.isEmpty)])
+        let nextSurface = Surface(size: size, scale: scale, flags: flags, fields: [
+            insets.map { .double(Double($0.top)) } ?? .null, insets.map { .double(Double($0.bottom)) } ?? .null, .list([]), fields
+        ])
         if next != opening {
             if page != nil {
                 wake(layout)
@@ -92,7 +95,7 @@ final class RustHostedPage {
             }
             opening = next
             self.runtime = runtime
-            return open(runtime, palette, type, nextSurface) && settle()
+            return open(runtime, palette, type, nextSurface) && settle(restoring: true)
         }
         guard page != nil, settle(nextSurface) else { return false }
         runtime.deferFlushForRust()
@@ -285,18 +288,18 @@ final class RustHostedPage {
         rowCounts = Dictionary(uniqueKeysWithValues: known.map { (ObjectIdentifier($0.element), $0.place.count) })
     }
 
-    func settle() -> Bool {
+    func settle(restoring: Bool = false) -> Bool {
         now = clock.now
-        return settle(nil)
+        return settle(nil, restoring: restoring)
     }
 
-    private func settle(_ next: Surface?) -> Bool {
+    private func settle(_ next: Surface?, restoring: Bool = false) -> Bool {
         var gave = giveSwipes()
         guard isAwake || gave else { return true }
         defer { (isAwake, rowCounts) = (false, [:]) }
         for _ in 0 ..< 4 {
             guard let surface = next ?? surface, let runtime, gave || !scrolls.isEmpty else { return true }
-            let requests = !isAwake ? [] : places(runtime).compactMap { element, place in rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true) : nil }
+            let requests = !isAwake ? [] : places(runtime).compactMap { element, place in rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true, restoring: restoring) : nil }
             if requests.isEmpty, !gave { return true }
             gave = false
             guard step(surface, [], requests) else { return false }
@@ -508,7 +511,8 @@ extension Screen {
         hostedPage = held
         held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
         let flags = (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (LoomStandardLibrary.reduceMotion ? 4 : 0) | 16 | (GlassSetting.reducesTransparency ? 32 : 0) | (!painter.glass.keyWindow() ? 64 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
-        let step = { held.update(runtime, palette: self.theme, type: self.type, size: size, scale: scale, time: time, flags: flags, layout: { self.relayout() }) }
+        let insets = hostingView?.hostScrollInsets ?? fittedList.map { (top: $0.contentInsetTop, bottom: $0.contentInsetBottom) }
+        let step = { held.update(runtime, palette: self.theme, type: self.type, size: size, scale: scale, time: time, flags: flags, insets: insets, layout: { self.relayout() }) }
         let places = held.scrolls.map(\.offset)
         guard step() else { return refuse(held.reason ?? "page refused") }
         if needsSwiftLayout, !places.isEmpty, places != held.scrolls.map(\.offset) {

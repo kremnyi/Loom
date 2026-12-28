@@ -51,10 +51,10 @@ package struct LoomRustPlace {
         return element.kind == .hscroll ? element.scrollOffset.x - offset.x : element.scrollPosition - offset.y
     }
 
-    package func request(deferred: Bool, holdsPull: Bool = false) -> Value? {
+    package func request(deferred: Bool, holdsPull: Bool = false, restoring: Bool = false) -> Value? {
         let bounce = holdsPull ? 0 : bounce
         guard let distance = distance(deferred: deferred).map({ loomRustControls ? CGFloat(loom_slide_request($0, bounce)) : $0 - bounce }), distance != 0, loomRustControls || abs(distance) > 0.01 else { return nil }
-        return .list([.int(instance), .double(Double(distance))])
+        return .list([.int(instance), .double(Double(distance))] + (restoring ? [.bool(true)] : []))
     }
 
     package mutating func align(to lists: @autoclosure () -> [Element], shift: CGFloat, settled: () -> Void) -> Bool {

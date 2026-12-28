@@ -2660,12 +2660,18 @@ pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBrid
                     .copied()
                     .map(|value| event(value, &mut batches))
                     .collect::<Option<Vec<_>>>()?;
+                let mut restoring = None;
                 let scrolls = list(*scrolls)?
                     .iter()
                     .map(|&entry| {
-                        let &[instance, distance] = list(entry)? else {
-                            return None;
+                        let (instance, distance, restore) = match list(entry)? {
+                            &[instance, distance] => (instance, distance, false),
+                            &[instance, distance, Input::Bool(true)] => (instance, distance, true),
+                            _ => return None,
                         };
+                        if restoring.replace(restore).is_some_and(|prior| prior != restore) {
+                            return None;
+                        }
                         Some(Scroll {
                             instance: integer(instance)?,
                             distance: number(distance)?,
@@ -2680,6 +2686,7 @@ pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBrid
                 live.page.set_host_insets(edges).ok()?;
                 live.page.set_host_rows(rows);
                 live.page.set_looks_ahead(looks_ahead(*settings));
+                live.page.set_restoring_scrolls(restoring.unwrap_or(false));
                 live.metrics.install(metrics, reset, total);
                 Some(perform(live, surface, &events, &scrolls, output))
             })?;
