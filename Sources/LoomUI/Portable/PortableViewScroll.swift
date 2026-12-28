@@ -68,6 +68,7 @@ public extension LoomView {
     func isScrollTouched(_ element: Element) -> Bool { window != nil && surface.isScrollTouched(element) }
 
     func scroll(_ element: Element, toOffset y: CGFloat, animated: Bool, duration: Double = 0.35, timing: LoomTiming? = nil, completion: ((Bool) -> Void)? = nil) {
+        surface.wakeForReading()
         updateIfPending()
         let target = LoomScrollNavigationPlan.clampedTarget(y, maxOffset: element.maxScrollOffset), animated = animated && duration > 0 && !LoomView.input.reducesMotion
         if LoomScrollNavigationPlan.shouldIgnoreUnanimatedOverscroll(for: element, animated: animated, target: target) {
@@ -137,6 +138,7 @@ public extension LoomView {
 
     func scrollByUser(_ element: Element, by dy: CGFloat) {
         cancelPendingMinimalReveal()
+        surface.wakeForReading()
         if dy != 0 { preservePendingScroll(element) }
         surface.stopGlide(of: element)
         let stopped = scrolling.index(of: element).map { scrolling.moves.remove(at: $0) }
@@ -218,6 +220,7 @@ public extension LoomView {
 
     private func advanceMoves() {
         guard !scrolling.moves.isEmpty else { return }
+        surface.wakeForReading()
         let now = LoomHostMotion.now()
         if hasPendingUpdate, scrolling.moves.contains(where: { now >= $0.flight.end }) { updateNow() }
         let moves = scrolling.moves
