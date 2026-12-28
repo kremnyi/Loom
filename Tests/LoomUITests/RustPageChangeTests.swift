@@ -3265,7 +3265,7 @@ final class RustPageChangeTests: XCTestCase {
     private func rows(_ ids: [Int]) -> Value { .list(ids.map { .record(["id": .int($0), "title": .string("row \($0)")]) }) }
 
     private func edited(_ old: [Int], _ new: [Int]) throws -> Int {
-        let was = try XCTUnwrap(rows(old).asList), now = try XCTUnwrap(rows(new).asList), (head, tail) = LoomRustSession.common(was, now)
+        let was = try XCTUnwrap(rows(old).asList), now = try XCTUnwrap(rows(new).asList), (head, tail) = LoomRuntime.common(was, now)
         XCTAssertEqual(Array(was[..<head]) + now[head ..< now.count - tail] + was[(was.count - tail)...], now)
         return now.count - head - tail
     }
