@@ -191,12 +191,12 @@ final class RevealGlideStageTests: DesktopStageTestCase {
         defer { (RustHostedPage.isOn, Screen.rustWheel, Screen.rustWheelRolls) = kept }
         (Screen.rustWheel, Screen.rustWheelRolls) = (true, false)
         typealias Act = (LoomView, Screen, Element) -> Void
-        let p = CGPoint(x: 30, y: 60), rest: Act = { _, _, _ in }, lift: Act = { $1.lift() }
-        func wheel(_ dy: Double) -> Act { { _ = $1.scroll(p, dx: 0, dy: dy, precise: true) } }
-        func glide(_ dy: Double) -> Act { { _ = $1.glide(p, dx: 0, dy: dy) } }
-        func by(_ dy: CGFloat) -> Act { { $0.scroll($2, by: dy) } }
-        func to(_ y: CGFloat, _ animated: Bool) -> Act { { $0.scroll($2, toOffset: y, animated: animated) } }
-        func reveal(_ row: Int) -> Act { { XCTAssertTrue($0.reveal(id: "row-\(row)")) } }
+        let p = CGPoint(x: 30, y: 60), rest: Act = { _, _, _ in }, lift: Act = { _, screen, _ in _ = screen.lift() }
+        func wheel(_ dy: Double) -> Act { { _, screen, _ in _ = screen.scroll(p, dx: 0, dy: dy, precise: true) } }
+        func glide(_ dy: Double) -> Act { { _, screen, _ in _ = screen.glide(p, dx: 0, dy: dy) } }
+        func by(_ dy: CGFloat) -> Act { { view, _, list in view.scroll(list, by: dy) } }
+        func to(_ y: CGFloat, _ animated: Bool) -> Act { { view, _, list in view.scroll(list, toOffset: y, animated: animated) } }
+        func reveal(_ row: Int) -> Act { { view, _, _ in XCTAssertTrue(view.reveal(id: "row-\(row)")) } }
         let rests = Array(repeating: rest, count: 30), glides = [wheel(-60), wheel(-50), lift, glide(-40)]
         let runs: [(String, [Act])] = [
             ("by", [wheel(-100), wheel(-37), by(50), rest, wheel(-20), rest]),
@@ -211,11 +211,18 @@ final class RevealGlideStageTests: DesktopStageTestCase {
             ("wheel in the flight", [wheel(-200), reveal(8), rest, rest, wheel(-15), rest, rest, rest]),
         ]
         func film(_ acts: [Act], rust: Bool) throws -> [(offset: Double, picture: Data)] {
-            RustHostedPage.isOn = rust
-            defer { tearDown() }
+            RustHostedPage.isOn = false
+            DesktopStage.install()
+            defer {
+                Desktop.leaveStage()
+                Desktop.ahead += 2
+                (view, stage) = (nil, nil)
+            }
             let scroll = try show(), screen = try XCTUnwrap(screen)
+            RustHostedPage.isOn = rust
+            _ = try captureData(size, frame: { _ in self.frame(at: 0) })
             return try acts.enumerated().map { at, act in
-                XCTAssertEqual(screen.drawsRustPage, rust, "\(at)")
+                XCTAssertEqual(screen.drawsRustPage, rust, "\(at) \(screen.fallbackReason ?? "")")
                 act(view, screen, scroll)
                 let picture = try captureData(size, frame: { _ in self.frame(at: Double(at + 1) / 60) })
                 return (Double(screen.hostedPage?.scrollOffset?.y ?? scroll.scrollOffset.y), picture)

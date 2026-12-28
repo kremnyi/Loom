@@ -35,7 +35,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public private(set) var drawsRustPage = false
     static weak var placingRustPage: Screen?
     static weak var rustTypingScreen: Screen?
-    private var fallbackReason: String?
+    private(set) var fallbackReason: String?
     static var rustWheel = ProcessInfo.processInfo.environment["TG_RUST_WHEEL"] == "1"
     private var rustPagePlace: (handle: UInt64, size: CGSize, scale: Double)?
     private var rustWheelMoves = false, rustWheelPoint: CGPoint?
