@@ -144,7 +144,7 @@ final class RustHostedPageTests: XCTestCase {
         return (0 ..< shown.rgba.count).lazy.filter { $0 / 4 % shown.width < 290 }.map { shown.rgba[$0] }
     }
 
-    private func compareScrolling(_ rows: String, _ acts: [Act], pictures: [Int], held least: Int, special: String = "", foot: String = "", width: String = "280", height: String = "24 + (i % 5) * 7", jumps: Bool = false, movesBar: Bool = false, line: UInt = #line) throws {
+    private func compareScrolling(_ rows: String, _ acts: [Act], pictures: [Int], held least: Int, special: String = "", foot: String = "", width: String = "280", height: String = "24 + (i % 5) * 7", jumps: Bool = false, movesBar: Bool = false, alone: Bool = false, line: UInt = #line) throws {
         hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         hold(Screen.rustWheel, true) { Screen.rustWheel = $0 }
         hold(Screen.rustWheelRolls, false) { Screen.rustWheelRolls = $0 }
@@ -158,20 +158,17 @@ final class RustHostedPageTests: XCTestCase {
         state log = ""
         state wide = false
         on timed() { withAnimation(0.3) { wide = !wide } }
-        VStack(spacing: 0) {
-            Text("Last \\(log)").frame(width: 300, height: 40)
-            ScrollView\(foot.isEmpty ? "" : "(anchor: .bottom)") { \(rows) { for i in rows key i { \(special)\(row)\(special.isEmpty ? "" : " }") } } }.frame(width: 300\(foot.isEmpty ? ", height: 360" : ""))
+        \(alone ? "" : #"VStack(spacing: 0) { Text("Last \(log)").frame(width: 300, height: 40)"#)
+            ScrollView\(foot.isEmpty ? "" : "(anchor: .bottom)") { \(rows) { for i in rows key i { \(special)\(row)\(special.isEmpty ? "" : " }") } } }.frame(width: 300\(foot.isEmpty ? ", height: \(alone ? 400 : 360)" : ""))
             \(foot)
-        }
+        \(alone ? "" : "}")
         """
         func run(rust: Bool, steps: Int) throws -> (picture: Data, offsets: [Double], log: Value?) {
             RustHostedPage.isOn = rust
             let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: ["rows": .list((100..<300).map(Value.int))])
             var offsets: [Double] = [], held = 0
             let picture = try film(screen, size, 1, steps: steps) { step in
-                var list: Element?
-                screen.runtime.root.forEachDescendant { if list == nil, $0.kind == .scroll { list = $0 } }
-                offsets.append(Double(screen.hostedPage?.scrollOffset?.y ?? list?.scrollOffset.y ?? -1))
+                offsets.append(Double(screen.hostedPage?.scrollOffset?.y ?? screen.runtime.root.firstScrollDescendant?.scrollOffset.y ?? -1))
                 held += screen.drawsRustPage ? 1 : 0
                 acts[step](screen)
             }
@@ -348,6 +345,12 @@ final class RustHostedPageTests: XCTestCase {
         }
         for rows in ["LazyVStack(spacing: 3)", "VStack(spacing: 3)"] {
             try compareScrolling(rows, [wheel(-100), rest, move, rest, rest, release(200), rest, wheel(-20), rest], pictures: [3, 4, 5], held: 9)
+        }
+    }
+
+    func testAPressOnAPageThatIsOnlyAListKeepsItsPlaceInRustAsInSwift() throws {
+        for rows in ["LazyVStack(spacing: 3)", "VStack(spacing: 3)"] {
+            try compareScrolling(rows, [wheel(-333), press(200), release(200), rest, wheel(-41), press(120), release(120), rest], pictures: [2, 3, 5, 6], held: 8, alone: true)
         }
     }
 

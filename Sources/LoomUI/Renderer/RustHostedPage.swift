@@ -131,7 +131,9 @@ final class RustHostedPage {
 
     private func places(_ runtime: LoomRuntime) -> [(element: Element, place: LoomRustPlace)] {
         var known: [Int32: [Element]] = [:]
-        runtime.root.forEachDescendant { if $0.kind.isScroll { known[$0.node, default: []].append($0) } }
+        let keep = { (element: Element) in if element.kind.isScroll { known[element.node, default: []].append(element) } }
+        keep(runtime.root)
+        runtime.root.forEachDescendant(keep)
         return scrolls.compactMap { scroll in
             var same = known[scroll.node] ?? []
             if same.count > 1 || scrolls.contains(where: { $0.node == scroll.node && $0.instance != scroll.instance }) {
