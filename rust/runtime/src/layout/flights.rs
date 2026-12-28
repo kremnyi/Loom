@@ -39,6 +39,7 @@ pub(super) struct Flights {
     moving: Vec<Motion>,
     kept: Vec<InstanceId>,
     pub built: bool,
+    jumped: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -130,6 +131,10 @@ impl PageLayout {
         let id = self.identity(scroll);
         self.cancel_scroll(scroll);
         self.flights.pending.push((request, Some(id)));
+    }
+
+    pub(crate) fn take_jump(&mut self) -> bool {
+        std::mem::take(&mut self.flights.jumped)
     }
 
     pub fn cancel_scroll(&mut self, scroll: u32) {
@@ -505,6 +510,7 @@ impl<H: TextHost> Mover<'_, '_, H> {
                 continue;
             }
             page.cancel_scroll(to.scroll);
+            page.flights.jumped = true;
             let (mut from, mut to_bottom) = (current, false);
             if !animates || up {
                 self.put(page, to.scroll, end);
