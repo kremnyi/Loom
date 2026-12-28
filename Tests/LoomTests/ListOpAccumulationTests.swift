@@ -45,4 +45,35 @@ final class ListOpAccumulationTests: XCTestCase {
         runtime.root.forEachDescendant { if $0.kind == .text { displayed.append($0.style.text) } }
         XCTAssertEqual(displayed, ["four", "three", "finished"])
     }
+
+    func testAListSentAgainReachesRustAsItsChangedRows() throws {
+        let runtime = LoomRuntime(document: try LoomCompiler.compile("state rows = []\nstate side = 0\nVStack { for row in rows key row.id { Text(row.title) } }"), libraries: .standard)
+        runtime.setRustSync(true)
+        func row(_ id: Int) -> Value { .record(["id": .int(id), "title": .string("Row \(id)")]) }
+        func rows(_ ids: Range<Int>) -> Value { .list(ids.map(row)) }
+        func sent(_ value: Value) -> [Value] {
+            runtime.set("rows", value)
+            runtime.deferFlushForRust()
+            return runtime.takeRustEvents()
+        }
+        _ = sent(rows(0 ..< 1000))
+        XCTAssertEqual(sent(rows(-1 ..< 1000)), [.list([.int(7), .int(0), .null, .null, .list([.list([.int(5), .int(0), .int(0), .list([row(-1)])])])])])
+        runtime.set("rows", rows(0 ..< 1000))
+        XCTAssertEqual(sent(rows(-1 ..< 1001)), [.list([.int(7), .int(0), .null, .null, .list([.list([.int(5), .int(1001), .int(0), .list([row(1000)])])])])])
+        func spans(_ changed: [Int], of count: Int) -> [[Int]] {
+            _ = sent(rows(0 ..< count))
+            let list = Value.list((0 ..< count).map { changed.contains($0) ? .record(["id": .int($0), "title": .string("New")]) : row($0) })
+            let splices = sent(list).first?.asList?.last?.asList ?? []
+            return splices.compactMap(\.asList).map { [$0[1].asInt ?? -1, $0[2].asInt ?? -1, $0[3].asList?.count ?? -1] }
+        }
+        XCTAssertEqual(spans([2, 3, 90], of: 100), [[2, 1, 1], [3, 1, 1], [90, 1, 1]])
+        XCTAssertEqual(spans(Array(0 ..< 25), of: 100).count, 25)
+        XCTAssertEqual(spans(Array(0 ..< 8), of: 8).count, 8)
+        for (first, second) in [(0 ..< 100, 100 ..< 200), (0 ..< 100, 100 ..< 201), (0 ..< 100, 74 ..< 174)] {
+            _ = sent(rows(first))
+            XCTAssertEqual(sent(rows(second)), [.list([.int(0), .int(0), rows(second)])])
+        }
+        XCTAssertEqual(sent(.string("none")), [.list([.int(0), .int(0), .string("none")])])
+        XCTAssertEqual(sent(rows(0 ..< 2)), [.list([.int(0), .int(0), rows(0 ..< 2)])])
+    }
 }
