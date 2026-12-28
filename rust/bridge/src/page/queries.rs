@@ -99,7 +99,7 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let at = u32::try_from(instance).ok()?;
             let session = page.snapshot().ok()?.session;
             let item = session.instances().get(at as usize)?;
-            if item.kind != Kind::TextField as u8 && item.kind != Kind::SearchField as u8 {
+            if ![Kind::TextField, Kind::SearchField, Kind::Scroll, Kind::HScroll].iter().any(|k| *k as u8 == item.kind) {
                 return None;
             }
             let locals = session.instance_locals(at)?;
