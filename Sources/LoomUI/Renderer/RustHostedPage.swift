@@ -23,6 +23,7 @@ final class RustHostedPage {
     private var isAwake = true, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
     private(set) var pulled: [Element] = [], turnedList: (element: Element, at: Double)?
     var flags: Int { surface?.flags ?? 0 }
+    var holdsLists: Bool { !isAwake && !scrolls.isEmpty }
     var scrollOffset: CGPoint? { scrolls.first?.offset }
 
     var handle: UInt64? { page?.id }
@@ -43,14 +44,15 @@ final class RustHostedPage {
         if !document.sources.isEmpty { return "sources" }
         if runtime.hasHandler("loadMore") { return "loadMore" }
         if runtime.dropTargets { return "drop target" }
+        if document.uses(.scrollPath) { return "scroll path" }
         if Screen.rustWheel, document.uses(.reveal, .onSwipe) { return "swipe actions" }
         if Screen.rustWheel, document.nodes.contains(where: { $0.kind == .slider && $0.props.contains { $0.key == .vertical } }) { return "vertical slider" }
         if document.nodes.contains(where: { $0.kind.isScroll }) {
             if !Screen.rustWheel { return "scrolling" }
             if Screen.needsSwiftLayout(document, runtime) { return "scrolling with geometry, busy, change or appearance handlers" }
             if document.nodes.contains(where: { $0.kind.isScroll && holdsField($0, document.nodes) }) { return "field in a list" }
-            let watched: [PropKey] = [.onScroll, .scrollBinding, .scrollPath, .pager]
-            if document.nodes.contains(where: { $0.props.contains { watched.contains($0.key) } }) { return "scroll handler, position, path or pages" }
+            let watched: [PropKey] = [.onScroll, .scrollBinding, .pager]
+            if document.nodes.contains(where: { $0.props.contains { watched.contains($0.key) } }) { return "scroll handler, position or pages" }
         }
         for node in document.nodes {
             switch node.kind {

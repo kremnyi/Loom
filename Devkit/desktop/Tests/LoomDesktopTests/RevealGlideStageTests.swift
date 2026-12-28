@@ -185,4 +185,47 @@ final class RevealGlideStageTests: DesktopStageTestCase {
         frame(at: 4)
         XCTAssertNil(try XCTUnwrap(screen).painter.wake)
     }
+
+    func testAJumpOfTheHostAndARevealStartWhereRustLeftTheListAsInSwift() throws {
+        let kept = (RustHostedPage.isOn, Screen.rustWheel, Screen.rustWheelRolls)
+        defer { (RustHostedPage.isOn, Screen.rustWheel, Screen.rustWheelRolls) = kept }
+        (Screen.rustWheel, Screen.rustWheelRolls) = (true, false)
+        typealias Act = (LoomView, Screen, Element) -> Void
+        let p = CGPoint(x: 30, y: 60), rest: Act = { _, _, _ in }, lift: Act = { $1.lift() }
+        func wheel(_ dy: Double) -> Act { { _ = $1.scroll(p, dx: 0, dy: dy, precise: true) } }
+        func glide(_ dy: Double) -> Act { { _ = $1.glide(p, dx: 0, dy: dy) } }
+        func by(_ dy: CGFloat) -> Act { { $0.scroll($2, by: dy) } }
+        func to(_ y: CGFloat, _ animated: Bool) -> Act { { $0.scroll($2, toOffset: y, animated: animated) } }
+        func reveal(_ row: Int) -> Act { { XCTAssertTrue($0.reveal(id: "row-\(row)")) } }
+        let rests = Array(repeating: rest, count: 30), glides = [wheel(-60), wheel(-50), lift, glide(-40)]
+        let runs: [(String, [Act])] = [
+            ("by", [wheel(-100), wheel(-37), by(50), rest, wheel(-20), rest]),
+            ("by, gliding", glides + [by(-30), glide(-20), rest, rest]),
+            ("back to the start", [wheel(-200), to(0, false), rest, wheel(-10), rest]),
+            ("far", [wheel(-200), to(900, false), rest, wheel(-10), rest]),
+            ("animated", [wheel(-200), to(260, true)] + rests + [wheel(-10), rest]),
+            ("animated, gliding", glides + [to(500, true)] + rests + [wheel(-10), rest]),
+            ("near row", [wheel(-200), reveal(8)] + rests + [wheel(-10), rest]),
+            ("near row, gliding", glides + [reveal(7)] + rests + [wheel(-10), rest]),
+            ("far row, gliding", glides + [reveal(30)] + rests + [wheel(-10), rest]),
+            ("wheel in the flight", [wheel(-200), reveal(8), rest, rest, wheel(-15), rest, rest, rest]),
+        ]
+        func film(_ acts: [Act], rust: Bool) throws -> [(offset: Double, picture: Data)] {
+            RustHostedPage.isOn = rust
+            defer { tearDown() }
+            let scroll = try show(), screen = try XCTUnwrap(screen)
+            return try acts.enumerated().map { at, act in
+                XCTAssertEqual(screen.drawsRustPage, rust, "\(at)")
+                act(view, screen, scroll)
+                let picture = try captureData(size, frame: { _ in self.frame(at: Double(at + 1) / 60) })
+                return (Double(screen.hostedPage?.scrollOffset?.y ?? scroll.scrollOffset.y), picture)
+            }
+        }
+        for (name, acts) in runs {
+            for (at, (rust, swift)) in zip(try film(acts, rust: true), try film(acts, rust: false)).enumerated() {
+                XCTAssertEqual(rust.offset, swift.offset, accuracy: 0.01, "\(name) \(at)")
+                XCTAssertTrue(rust.picture == swift.picture, "\(name) \(at)")
+            }
+        }
+    }
 }

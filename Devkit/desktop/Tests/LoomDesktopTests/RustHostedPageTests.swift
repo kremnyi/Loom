@@ -219,6 +219,40 @@ final class RustHostedPageTests: XCTestCase {
         }
     }
 
+    func testAViewThatFollowsAListOfAnotherPageMovesWithItWhileRustScrolls() throws {
+        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
+        hold(Screen.rustWheel, true) { Screen.rustWheel = $0 }
+        let size = CGSize(width: 120, height: 200), lift: Act = { _ = $0.lift() }
+        let acts: [Act] = [rest, wheel(-30), wheel(-25), rest, wheel(-40), lift, glide(-30), glide(-20), glide(-10), rest, wheel(50), rest]
+        func film(rust: Bool, steps: Int) throws -> (picture: Data, held: Int) {
+            RustHostedPage.isOn = rust
+            func open(_ source: String) throws -> Screen {
+                let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size)
+                screen.clock.uptime = { 0 }
+                return screen
+            }
+            let page = try open("ZStack(alignment: .topLeading) { Media(\"list\").fillWidth().fillHeight(); Media(\"over\").frame(width: 120, height: 200) }.fillWidth().fillHeight()")
+            let list = try open("ScrollView { VStack(spacing: 2) { for i in range(90) key i { Rect().fill(i % 2 == 0 ? \"#dde4ff\" : \"#ffeedd\").frame(width: 120, height: 20) } } }.fillWidth().fillHeight()")
+            let over = try open("Rect().fill(\"#ff0000\").frame(width: 20, height: 20).scrollPath(offset: 0, at: [0, 200], x: [0, 90], y: [150, 10])")
+            page.embedded = { $0 == "list" ? list : over }
+            over.scrollPathPage = { [weak list] in list }
+            var step = 0, held = 0
+            let picture = try captureData(size, frame: { scale in
+                if step > 0 { acts[step - 1](list) }
+                page.frame(size, scale: scale, time: 1 + Double(step) / 60)
+                held += list.drawsRustPage ? 1 : 0
+                XCTAssertFalse(over.drawsRustPage)
+            }, step: { _ in step += 1; return step <= steps })
+            return (picture, held)
+        }
+        for steps in 1 ... acts.count {
+            let rust = try film(rust: true, steps: steps), swift = try film(rust: false, steps: steps)
+            XCTAssertEqual(rust.held, steps + 1)
+            XCTAssertEqual(swift.held, 0)
+            XCTAssertTrue(rust.picture == swift.picture, "\(steps)")
+        }
+    }
+
     func testStripsAndListsInAListScrollInRustAsInSwift() throws {
         let special = """
         if i % 7 == 3 {
