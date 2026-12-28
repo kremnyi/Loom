@@ -2,7 +2,8 @@
 
 use loom_vectors::{
     effect_pixels::apply,
-    geometry::Transform,
+    geometry::{Point, Transform},
+    path::{self, PathSink},
     table::scaling_of_svg,
     text_path::{Cluster, TextPath},
     vector_effect::{VectorEffect, VectorEffectBudget, VectorShadow},
@@ -43,6 +44,64 @@ pub(crate) fn effect(source: &[u8], numbers: &[f64], output: &mut [u8]) -> bool 
     };
     let size = [*width as usize, *height as usize];
     is_allowed && apply(source, output, size, &effect, &place)
+}
+
+pub(crate) type Sink = extern "C" fn(u64, usize) -> bool;
+
+struct Commands<'a> {
+    sink: Option<Sink>,
+    words: &'a mut [f64],
+    used: usize,
+}
+
+impl Commands<'_> {
+    #[cold]
+    fn flush(&mut self) -> bool {
+        let Some(sink) = self.sink else { return false };
+        self.words[0] = self.used as f64;
+        let batch = crate::keep(Vec::len, || Some(self.words[..self.used].to_vec()));
+        let sent = sink(batch.id, batch.length);
+        crate::free(batch.id);
+        self.used = 1;
+        sent
+    }
+
+    fn push(&mut self, values: &[f64]) {
+        if self.used + values.len() > self.words.len() && !self.flush() {
+            self.sink = None;
+            self.used = self.words.len() + 1;
+            return;
+        }
+        let end = self.used + values.len();
+        self.words[self.used..end].copy_from_slice(values);
+        self.used = end;
+    }
+}
+
+impl PathSink for Commands<'_> {
+    const IS_RUNTIME: bool = true;
+
+    fn coordinate_count(&self) -> usize { 0 }
+    fn move_to(&mut self, [x, y]: Point) { self.push(&[path::MOVE as f64, x, y]); }
+    fn line_to(&mut self, [x, y]: Point) { self.push(&[path::LINE as f64, x, y]); }
+    fn quad_to(&mut self, [a, b]: Point, [x, y]: Point) { self.push(&[path::QUAD as f64, a, b, x, y]); }
+    fn cubic_to(&mut self, [a, b]: Point, [c, d]: Point, [x, y]: Point) {
+        self.push(&[path::CUBIC as f64, a, b, c, d, x, y]);
+    }
+    fn continue_arc(&mut self) {}
+    fn close(&mut self) { self.push(&[path::CLOSE as f64]); }
+}
+
+pub(crate) fn path(text: &[u8], words: &mut [f64], sink: Option<Sink>) -> bool {
+    if text.len() > path::MAX_BYTES || words.len() < 8 { return false; }
+    let mut commands = Commands { words, used: 1, sink };
+    let valid = path::read(text, [0.; 2], usize::MAX, &mut commands).is_some();
+    if commands.used > commands.words.len() {
+        commands.words[0] = 0.;
+        return false;
+    }
+    commands.words[0] = commands.used as f64;
+    valid
 }
 
 pub(crate) fn scaling(text: &[u8], output: &mut [u8]) -> bool {

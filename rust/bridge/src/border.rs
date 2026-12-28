@@ -950,6 +950,28 @@ extern "C" fn loom_vector_effect(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_vector_path(text: *const u8, length: usize, commands: *mut f64, capacity: usize, sink: Option<crate::vectors::Sink>) -> u32 {
+    change(
+        (text, length),
+        (no_input(), 0),
+        (no_input(), 0),
+        (commands, capacity),
+        |text, _, _, commands| crate::vectors::path(text, commands, sink),
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_vector_path_read(id: u64, commands: *mut f64, length: usize) -> u32 {
+    change((no_input(), 0), (no_input(), 0), (no_input(), 0), (commands, length), |_, _, _, words| {
+        crate::with(id, |batch: &Vec<f64>| {
+            if words.len() != batch.len() { return false; }
+            words.copy_from_slice(batch);
+            true
+        }).unwrap_or(false)
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_vector_scaling(text: *const u8, length: usize, scaling: *mut u8) -> u32 {
     fill(text, length, scaling, 1, crate::vectors::scaling)
 }

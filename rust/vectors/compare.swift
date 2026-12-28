@@ -33,7 +33,7 @@ struct Output {
     mutating func transform(_ value: CGAffineTransform) { for part in [value.a, value.b, value.c, value.d, value.tx, value.ty] { double(Double(part)) } }
 }
 
-final class PathRecord: LoomPathSink {
+final class PathRecord: LoomPathSink, LoomCore.LoomPathSink {
     var output = Output(bytes: [61])
 
     private func add(_ verb: UInt8, _ points: CGPoint...) {
@@ -172,7 +172,11 @@ func answer(_ kind: UInt8, _ bytes: [UInt8]) -> [UInt8] {
     switch kind {
     case UInt8(ascii: "p"):
         let record = PathRecord()
-        return LoomPathData.parse(String(decoding: bytes, as: UTF8.self), into: record) ? record.output.bytes : [33]
+        let data = String(decoding: bytes, as: UTF8.self)
+        let accepted = LoomPathData.parse(data, into: record)
+        let current = PathRecord()
+        precondition(LoomCore.LoomPathData.parse(data, into: current) == accepted && current.output.bytes == record.output.bytes, data)
+        return accepted ? record.output.bytes : [33]
     case UInt8(ascii: "c"):
         let origin = (x: input.double(), y: input.double())
         let limit = Int(Int64(bitPattern: input.u64()))

@@ -56,6 +56,32 @@ final class PathDataTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(parse("M0 0 A0 5 0 0 1 9 9")).steps.joined(), "ML")
     }
 
+    func testARejectedPathKeepsTheCommandsBeforeTheError() {
+        let recorder = Recorder()
+        XCTAssertFalse(LoomPathData.parse("M1 2h3zL1000000001 4", into: recorder))
+        XCTAssertEqual(recorder.steps.joined(), "MLZM")
+        XCTAssertEqual(recorder.points, [CGPoint(x: 1, y: 2), CGPoint(x: 4, y: 2), CGPoint(x: 1, y: 2)])
+    }
+
+    func testARepeatedCommandAndAnArcCrossTheOutputBuffer() throws {
+        let start = "M0 0h" + String(repeating: "1 ", count: 81)
+        let arc = try XCTUnwrap(parse(start + "a10 10 0 0 1 20 0"))
+        XCTAssertEqual(arc.steps.joined(), "M" + String(repeating: "L", count: 81) + "CC")
+        XCTAssertEqual(arc.points.last, CGPoint(x: 101, y: 0))
+
+        let lines = Recorder()
+        XCTAssertFalse(LoomPathData.parse(start + "1 1 1 1 ?", into: lines))
+        XCTAssertEqual(lines.points, (0...85).map { CGPoint(x: $0, y: 0) })
+    }
+
+    func testPathAndNumberLimits() {
+        let data = "M1 2" + String(repeating: " ", count: 65532)
+        XCTAssertEqual(parse(data)?.points, [CGPoint(x: 1, y: 2)])
+        XCTAssertNil(parse(data + " "))
+        XCTAssertNotNil(parse("M1." + String(repeating: "0", count: 16_382) + " 2"))
+        XCTAssertNil(parse("M1." + String(repeating: "0", count: 16_383) + " 2"))
+    }
+
     func testBrokenDataIsRefused() {
         for data in ["", "L10 10", "M0 0 Z 5", "M0 0 A10 10 0 2 1 20 0", "M0 0 L", "5 5", "M0 0 X3"] {
             XCTAssertNil(parse(data), data)

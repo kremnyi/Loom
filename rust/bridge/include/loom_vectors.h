@@ -4,6 +4,9 @@
 #include "loom_bridge.h"
 
 uint32_t loom_vector_effect(const uint8_t *_Nonnull source, size_t count, const double *_Nonnull numbers, size_t number_count, uint8_t *_Nonnull output, size_t length);
+typedef bool (*LoomVectorSink)(uint64_t id, size_t length);
+uint32_t loom_vector_path(const uint8_t *_Nonnull text, size_t length, double *_Nonnull commands, size_t capacity, LoomVectorSink _Nullable sink);
+uint32_t loom_vector_path_read(uint64_t id, double *_Nonnull commands, size_t length);
 uint32_t loom_vector_scaling(const uint8_t *_Nonnull text, size_t length, uint8_t *_Nonnull scaling);
 
 typedef struct { double x, y, width, height; } LoomVectorRect;

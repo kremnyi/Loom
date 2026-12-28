@@ -34,7 +34,9 @@ def build():
     subprocess.run([*cargo, crate / "Cargo.toml", "--example", "compare"], env=env, check=True)
     subprocess.run([*cargo, crate.parent / "bridge" / "Cargo.toml"], env=env, check=True)
     libraries += ["-L", out / "target" / "release", "-lloom_bridge"] + (["-lntdll", "-luserenv", "-lws2_32", "-ldbghelp"] if os.name == "nt" else [])
-    sources = [crate / "compare.swift"]
+    path = out / "PathData.swift"
+    path.write_bytes(subprocess.check_output(["git", "show", "b8222a6500:Sources/LoomCore/PathData.swift"], cwd=root))
+    sources = [crate / "compare.swift", path]
     if not args.parts or "texts" in args.parts:
         layout = out / "TextPathLayout.swift"
         original = subprocess.check_output(["git", "show", "533ea1259:Sources/LoomCore/TextPathLayout.swift"], cwd=root)

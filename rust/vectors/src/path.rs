@@ -73,6 +73,7 @@ impl PathSink for Path {
 }
 
 const BLOCK: usize = 64;
+const SHORT_PATH: usize = 2 * BLOCK;
 
 struct Reader<'a, Sink> {
     bytes: &'a [u8],
@@ -85,6 +86,11 @@ struct Reader<'a, Sink> {
 
 impl<'a, Sink: PathSink> Reader<'a, Sink> {
     fn new(bytes: &'a [u8], sink: &'a mut Sink) -> Self {
+        if bytes.len() <= SHORT_PATH {
+            let mut reader = Self { bytes, sink, at: 0, block: 0, starts: 0, next_starts: 0 };
+            reader.skip_separators();
+            return reader;
+        }
         let mut reader = Self {
             bytes,
             sink,
@@ -134,7 +140,32 @@ impl<'a, Sink: PathSink> Reader<'a, Sink> {
         self.starts &= self.starts - 1;
     }
 
+    #[inline(always)]
+    fn skip_separators(&mut self) {
+        while let Some(&c) = self.bytes.get(self.at) {
+            if c > b',' || !(matches!(c, b' ' | b',' | b'\t' | b'\n' | b'\r') || Sink::IS_RUNTIME && c == 12) {
+                break;
+            }
+            self.at += 1;
+        }
+    }
+
+    #[inline(always)]
+    fn advance(&mut self, length: usize) {
+        if self.bytes.len() <= SHORT_PATH {
+            self.at += length;
+            self.skip_separators();
+        } else {
+            self.next();
+        }
+    }
+
     fn go_on_at(&mut self, end: usize) {
+        if self.bytes.len() <= SHORT_PATH {
+            self.at = end;
+            self.skip_separators();
+            return;
+        }
         while self.at < end {
             self.next();
         }
@@ -158,10 +189,22 @@ impl<'a, Sink: PathSink> Reader<'a, Sink> {
     fn numbers<const COUNT: usize>(&mut self) -> Option<[f64; COUNT]> {
         let mut values = [0.0; COUNT];
         for value in &mut values {
-            let short = self.bytes.get(self.at..).and_then(|rest| read_short(rest.first_chunk()?));
+            let rest = self.bytes.get(self.at..)?;
+            let digit = rest.first()?.wrapping_sub(b'0');
+            if digit < 10 {
+                let second = rest.get(1).copied().unwrap_or(0).wrapping_sub(b'0');
+                let length = 1 + usize::from(second < 10);
+                let next = rest.get(length).copied().unwrap_or(0);
+                if !is_digit_or_dot(next) && next | 32 != b'e' {
+                    *value = if second < 10 { digit * 10 + second } else { digit } as f64;
+                    self.advance(length);
+                    continue;
+                }
+            }
+            let short = rest.first_chunk().and_then(read_short);
             *value = match short {
-                Some((value, _)) => {
-                    self.next();
+                Some((value, length)) => {
+                    self.advance(length);
                     value
                 }
                 None => self.long_number()?,
@@ -203,7 +246,7 @@ pub fn read<Sink: PathSink>(data: &[u8], origin: Point, max_coordinates: usize, 
         }
         if matches!(next | 0x20, b'm' | b'l' | b'h' | b'v' | b'c' | b's' | b'q' | b't' | b'a' | b'z') {
             command = next;
-            reader.next();
+            reader.advance(1);
         } else if command == 0 || command | 0x20 == b'z' {
             return None;
         }
