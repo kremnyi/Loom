@@ -44,6 +44,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func fallback(_ reason: String) -> Bool {
         if let hostedPage {
+            hostedPage.askedGates().map { loadMore.keptGates = $0 }
             if hostedPage.scrolls.isEmpty { runtime.restoreDeferredFlush() } else { hostedPage.wake { relayout() } }
             for e in hostedPage.pulled { takeEdge(e, at: rustWheelPoint) }
             if let list = hostedPage.turnedList { painter.scrolled = list }
@@ -111,6 +112,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         drawsRustPage = true
         rustPagePlace = page.children.isEmpty ? (page.handle, size, scale) : nil
         if let hostedPage, hostedPage.isMoving { redraw() }
+        askForMoreRows()
         drawnDue = clock.next
         if let drawnDue { RenderWindows.current.wake(after: max(0, drawnDue - time)) }
         return true
@@ -372,7 +374,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var described: [Described: Access.Node] = [:]
     var hostedOwners = HostedOwners()
     var busySpeech = BusySpeech()
-    private let loadMore = LoomLoadMoreTracker()
+    let loadMore = LoomLoadMoreTracker()
     private var unrevealed: Element?
     public private(set) weak var focused: Element? { didSet { if let focused { hostFocus?(focused) } } }
     private weak var spoken: Element?
