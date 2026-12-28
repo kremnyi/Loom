@@ -14,12 +14,13 @@ use crate::{
     display::{Display, Exits, FoundMark, Grid, Sign},
     document::decode,
     layout::{
+        KeptGate,
         box_model::Size,
         flights::{Moment, Turn},
         page::{PageLayout, ShownText, TextHost},
         tree::Kind,
     },
-    model::{Frame, SlotId, Trust},
+    model::{Frame, SlotId, Trust, Value},
     session::{Event, HostRows, Input, OpenError, Session},
     values::{Error, Result},
 };
@@ -168,6 +169,7 @@ pub struct Page<'doc> {
     failed: bool,
     retries: bool,
     host_changed: bool,
+    places_scrolls: bool,
     host_animation_ms: u32,
     host_timers: bool,
     looks_ahead: bool,
@@ -511,6 +513,7 @@ impl<'doc> Page<'doc> {
             failed: false,
             retries: false,
             host_changed: config.deferred,
+            places_scrolls: false,
             host_animation_ms: 0,
             host_timers: config.deferred,
             looks_ahead: false,
@@ -594,6 +597,10 @@ impl<'doc> Page<'doc> {
         self.host_changed |= self.layout.set_host_rows(rows);
     }
 
+    pub fn set_places_scrolls(&mut self, places: bool) {
+        self.places_scrolls = places;
+    }
+
     pub fn follow_row_moves(&mut self, fades: bool, backdrop: Option<&str>) {
         if self.layout.follow_row_moves(fades, backdrop) && self.display.drawing().is_some() {
             self.layout.redraw();
@@ -633,6 +640,20 @@ impl<'doc> Page<'doc> {
         }
         self.layout.signs.ask(name, sign);
         Ok(())
+    }
+
+    pub fn more_for_host(&mut self, kept: Option<&[KeptGate<&str, &[Input<'_>]>]>) -> Result<Vec<String>> {
+        if self.failed {
+            return Err(Error::PageFault);
+        }
+        if let Some(kept) = kept {
+            self.layout.keep_gates(&self.session, kept)?;
+        }
+        self.layout.more_for_host(&self.session)
+    }
+
+    pub fn kept_gates(&self) -> Result<Vec<KeptGate<String, Vec<Value>>>> {
+        self.layout.kept_gates(&self.session)
     }
 
     pub fn scroll_moved_by(&mut self, request: &crate::layout::request::ScrollRequest) -> Option<(u32, f64)> {
@@ -2628,6 +2649,7 @@ impl<'doc> Page<'doc> {
                 now: surface.now,
                 ..self.surface
             } != surface;
+        let is_placed = std::mem::take(&mut self.places_scrolls);
         for scroll in scrolls {
             let e = self
                 .layout
@@ -2647,7 +2669,7 @@ impl<'doc> Page<'doc> {
             }
             let moved = self.layout.follow_scroll(e, distance);
             changed |= moved;
-            if moved && self.layout.layout.tree.n(e).kind == crate::layout::tree::Kind::Scroll {
+            if moved && !is_placed && self.layout.layout.tree.n(e).kind == crate::layout::tree::Kind::Scroll {
                 let bars = &mut self.interaction.get_or_insert_with(Box::default).controls.bars;
                 bars.scrolled = Some((self.layout.identity(e), surface.now));
             }
