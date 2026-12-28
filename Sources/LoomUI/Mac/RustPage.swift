@@ -940,31 +940,6 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return page != nil
     }
 
-    static func change(_ slot: Int, from old: Value, to new: Value) -> [Value] {
-        if let change = listChange(slot, .null, old, new) { return [change] }
-        if case let .record(before) = old, case let .record(after) = new, before.keys == after.keys {
-            let changed = before.values.indices.filter { before.values[$0] != after.values[$0] }
-            let changes = changed.compactMap { listChange(slot, .string(after.keys[$0]), before.values[$0], after.values[$0]) }
-            if changes.count == changed.count { return changes }
-        }
-        return [.list([.int(0), .int(slot), new])]
-    }
-
-    private static func listChange(_ slot: Int, _ field: Value, _ old: Value, _ new: Value) -> Value? {
-        guard case let .list(before) = old, case let .list(after) = new else { return nil }
-        return .list([.int(7), .int(slot), field, .null, .list(splices(before, after))])
-    }
-
-    private static func splices(_ old: [Value], _ new: [Value]) -> [Value] {
-        func splice(_ at: Int, _ count: Int, _ rows: ArraySlice<Value>) -> Value { .list([.int(5), .int(at), .int(count), .list(Array(rows))]) }
-        guard old.count != new.count else { return new.indices.filter { old[$0] != new[$0] }.map { splice($0, 1, new[$0 ... $0]) } }
-        let shared = min(old.count, new.count)
-        let start = (0 ..< shared).first { old[$0] != new[$0] } ?? shared
-        var end = 0
-        while end < shared - start, old[old.count - 1 - end] == new[new.count - 1 - end] { end += 1 }
-        return [splice(start, old.count - start - end, new[start ..< new.count - end])]
-    }
-
     private func step(_ events: [Value], _ scrolls: [Value]) -> Bool {
         guard let page, let surface else { return false }
         mediaStale = true

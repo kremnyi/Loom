@@ -3217,7 +3217,7 @@ final class RustPageChangeTests: XCTestCase {
     func testOnlyChangedRowsAreSent() throws {
         let old = rows(Array(0 ..< 300))
         for (ids, most) in [([0, 1, 900] + Array(3 ..< 300), 1), (Array(-1 ..< 300), 1), (Array(0 ..< 299), 0), (Array(5 ..< 300), 0), ([], 0), (Array(0 ..< 100) + [7, 8] + Array(100 ..< 300), 2)] {
-            let made = try apply(LoomRustPage.change(3, from: old, to: rows(ids)), to: old)
+            let made = try apply(LoomRuntime.rustChanges(3, from: old, to: rows(ids)), to: old)
             XCTAssertEqual(made.value, rows(ids))
             XCTAssertLessThanOrEqual(made.rows, most)
         }
@@ -3228,10 +3228,10 @@ final class RustPageChangeTests: XCTestCase {
         func ids() -> [Int] { (0 ..< Int.random(in: 0 ... 9, using: &random)).map { _ in Int.random(in: 0 ... 3, using: &random) } }
         for _ in 0 ..< 2000 {
             let first = ids(), second = ids()
-            XCTAssertEqual(try apply(LoomRustPage.change(0, from: rows(first), to: rows(second)), to: rows(first)).value, rows(second))
+            XCTAssertEqual(try apply(LoomRuntime.rustChanges(0, from: rows(first), to: rows(second)), to: rows(first)).value, rows(second))
             let old = Value.record(["count": .int(first.count), "rows": rows(first), "side": rows(second)])
             for new in [Value.record(["count": .int(first.count), "rows": rows(second), "side": rows(first)]), .record(["count": .int(-1), "rows": rows(second), "side": rows(second)]), .record(["rows": rows(second)]), .null] {
-                XCTAssertEqual(try apply(LoomRustPage.change(0, from: old, to: new), to: old).value, new)
+                XCTAssertEqual(try apply(LoomRuntime.rustChanges(0, from: old, to: new), to: old).value, new)
             }
         }
     }
