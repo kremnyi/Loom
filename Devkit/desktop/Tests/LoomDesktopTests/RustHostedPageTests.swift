@@ -633,8 +633,9 @@ final class RustHostedPageTests: XCTestCase {
     }
 
     func testAVerticalSliderUsesTheRustWheelWhileRustDrawsThePage() throws {
-        let screen = try open("state level = 0.5\nSlider(value: $level, vertical: true).frame(width: 40, height: 100)", CGSize(width: 200, height: 100))
-        XCTAssertNil(RustHostedPage.wheelRefusal(screen.document))
+        let screen = try open("state level = 0.5\nSlider(value: $level, vertical: true).onChange { emit(\"volume\", newValue) }", CGSize(width: 40, height: 100))
+        var changes: [Value] = []
+        screen.hear { _, args in changes += args }
         XCTAssertTrue(screen.usesRustWheel)
         _ = try paintedData(screen.size) { screen.frame(screen.size, scale: $0, time: 1) }
         XCTAssertTrue(screen.drawsRustPage)
@@ -643,7 +644,11 @@ final class RustHostedPageTests: XCTestCase {
         XCTAssertTrue(screen.scroll(point, dx: 0, dy: 6, precise: true))
         XCTAssertEqual(screen.runtime.value(of: "level"), .double(0.6))
         XCTAssertTrue(screen.scroll(point, dx: 0, dy: -560, precise: false))
-        XCTAssertEqual(screen.runtime.value(of: "level"), .double(0.4))
+        // The notch moves 560 / 40 points along the 100 - 40 point track.
+        let afterNotch = Value.double(0.6 - 14.0 / 60)
+        XCTAssertEqual(screen.runtime.value(of: "level"), afterNotch)
+        for _ in 0..<2 { _ = screen.scroll(point, dx: 0, dy: 60, precise: true) }
+        XCTAssertEqual(changes, [.double(0.6), afterNotch, .double(1)])
     }
 
     func testAPressRightAfterTheHostMovedAListLightsTheRowUnderItInRustAsInSwift() throws {

@@ -262,7 +262,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     var needsSwiftLayout: Bool { scenes != nil || runtime.hasBusy || runtime.hasGeometryBindings || document.uses(.onChangeOf, .onAppear, .onDisappear, .sound, .audio) }
 
-    var usesRustWheel: Bool { Self.rustWheel && RustHostedPage.wheelRefusal(document) == nil }
+    var usesRustWheel: Bool { Self.rustWheel && (loomRustControls && !document.uses(.pager) || !document.uses(.reveal, .onSwipe)) }
 
     func wakeHostedPage(byWheel: Bool = false) {
         guard drawsRustPage, let hostedPage, !byWheel || rustPagePlace == nil || !usesRustWheel || runtime.scrollHandlers else { return }

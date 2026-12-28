@@ -90,12 +90,6 @@ final class RustHostedPage: ElementBodies {
         }
     }
 
-    static func wheelRefusal(_ document: Document) -> String? {
-        if !loomRustControls, document.uses(.reveal, .onSwipe) { return "swipe actions" }
-        if document.uses(.pager), document.uses(.reveal, .onSwipe) { return "swipe actions on pages that turn" }
-        return nil
-    }
-
     private static func opening(_ runtime: LoomRuntime, _ palette: Palette, _ theme: Int) -> Opening {
         Opening(runtime: ObjectIdentifier(runtime), theme: theme, isDark: palette.isDark, locale: runtime.environment?.localized("Language.Name") ?? "", trust: runtime.trust)
     }
@@ -857,12 +851,13 @@ extension Screen {
         return nil
     }
 
-    func inputRustPage(_ handle: UInt64, _ size: CGSize, scale: Double, at p: CGPoint, events: [[Value]]) -> (consumed: Bool, moved: Bool) {
+    func inputRustPage(_ handle: UInt64, _ size: CGSize, scale: Double, at p: CGPoint, events: [[Value]], reporting session: LoomRustSession? = nil) -> (consumed: Bool, moved: Bool) {
         let grid = RenderWindows.current.grid(density: scale)
         let surface: [Value] = [.double(Double(size.width)), .double(Double(size.height)), .double(rustPageNow), .double(Double(grid.factor)), .double(Double(grid.backing)), .int(hostedPage?.surface?.flags ?? rustFlags), .null, .int(hostedPage?.surface?.resources ?? 0)] + (hostedPage?.surface?.fields ?? [])
-        let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(scrollModifiers))]
+        var at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(scrollModifiers))]
+        if session != nil { at.append(.bool(true)) }
         let packet = LoomRustPacket(.list([.list(surface), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
-        guard let data = try? loom_page_input(handle, packet, packet.count).bytes(), data.count >= 9 else { return (false, false) }
+        guard var data = try? loom_page_input(handle, packet, packet.count).bytes(), session?.acceptInput(&data, events: events) != false, data.count >= 9 else { return (false, false) }
         hostedPage?.readMotion(turnedAt: clock.now)
         let looks = (0..<4).reduce(0) { $0 | Int(data[5 + $1]) << (8 * $1) }
         return (data[4] != 0, data.count > 9 + 5 * looks)
@@ -881,7 +876,7 @@ extension Screen {
             let refused = painter.swipes.refusals(dx: dx, dy: dy, precise: precise)
             events.insert([.int(13), .bool(refused.late), .bool(refused.trailing), .bool(refused.leading)], at: 1)
         }
-        return inputRustPage(handle, size, scale: scale, at: p, events: events)
+        return inputRustPage(handle, size, scale: scale, at: p, events: events, reporting: document.uses(.vertical) ? hostedPage?.session : nil)
     }
 }
 #endif
