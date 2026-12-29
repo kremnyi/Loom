@@ -38,7 +38,7 @@ extension Screen {
         #if LOOM_PORTABLE && !os(Android)
         if drawsRustPage {
             guard let takes = hostedPage?.focusTakes(name) else { return true }
-            if takes { rustKey(name, modifiers: modifiers, window: nil, reserved: true) }
+            if takes, name == "escape" || hosting.map({ $0.parent.isBusy($0.element) }) != true { rustKey(name, modifiers: modifiers, window: nil, reserved: true) }
             return takes
         }
         #endif
