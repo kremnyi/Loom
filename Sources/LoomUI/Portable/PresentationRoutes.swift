@@ -4,7 +4,7 @@ import LoomCore
 class LoomPresentationRoute {
     weak var element: Element?
     weak var host: LoomPresentationHost?
-    private var mounted: (page: UInt64, key: Int)?
+    fileprivate(set) var mounted: (page: UInt64, key: Int)?
 
     func foreground(_ owner: LoomView, _ point: CGPoint) -> Bool? {
         guard let element, let page = owner.presentedPage else { return nil }
@@ -43,6 +43,15 @@ extension LoomPresentationPlan {
 }
 
 extension LoomPresentationHost {
+    var presentedElement: (key: Int, element: Element)? {
+        guard let owner, let element, let route = owner.presentationRoutes[ObjectIdentifier(element)], route.host === self, route.element === element else { return nil }
+        #if !LOOM_PORTABLE
+        guard owner.rustPage?.presents(self) == true else { return nil }
+        #endif
+        guard route.foreground(owner, .zero) != nil, let key = route.mounted?.key else { return nil }
+        return (key, element)
+    }
+
     func presentedHit(at local: CGPoint, native: (LoomView) -> LoomPlatformView?) -> LoomPlatformView? {
         guard !isHidden, bounds.contains(local), let owner, let element else { return nil }
         let barrier: LoomPlatformView? = blocksMisses ? self : nil

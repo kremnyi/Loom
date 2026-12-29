@@ -389,7 +389,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private(set) var slots: LoomNativeSlotRegistry?
     private var mountedHierarchy = (0, 0)
     private(set) var mounted: [Element] = []
-    var presentationRoutes: [ObjectIdentifier: LoomPresentationRoute] = [:]
+    var presentationRoutes: [ObjectIdentifier: LoomPresentationRoute] = [:] { didSet { pageSlots.invalidate() } }
     var housed: Set<ObjectIdentifier> = []
     private var rounded: [ObjectIdentifier: Rounded] = [:]
 
@@ -1194,7 +1194,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         guard committed, surface.session.lastUpdate > 0, slots != nil || hostedLayers != nil, let page = presentedPage else { return }
         mountedHierarchy = hierarchy
         let requested = nativeKinds.union([.media]).map { Value.int(Int($0.rawValue)) }
-        let change = pageSlots.update(page, requested, runtime.document, controls: true, follows: { [slots] in slots?.control(of: $0)?.followsAncestorOpacity == true }, remove: { _ in })
+        let presented = presentationRoutes.values.compactMap { $0.host?.presentedElement }
+        let change = pageSlots.update(page, requested, runtime.document, controls: true, presented: presented, follows: { [slots] in slots?.control(of: $0)?.followsAncestorOpacity == true }, remove: { _ in })
         pendingChildViews.bind(pageSlots)
         var live = change == nil ? [] : pageSlots.elements
         if let hostedLayers {
