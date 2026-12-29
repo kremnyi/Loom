@@ -3113,7 +3113,7 @@ impl<H: TextHost> Measurer for PageMeasurer<'_, '_, H> {
         }
         if tree.n(e).kind != Kind::Segments { return None; }
         let titles = crate::display::SegmentTitles::read(self.session.values(), props).ok()?;
-        if self.frames_only { return titles.measure(tree.style(e), max_width, |label, size| self.host.segment_width(label, size)); }
+        if self.segment_widths.is_none() { return titles.measure(tree.style(e), max_width, |label, size| self.host.segment_width(label, size)); }
         let widths = self.segment_widths.as_mut()?.entry(e).or_default();
         widths.clear();
         for (index, label) in titles.labels.iter().enumerate() {
