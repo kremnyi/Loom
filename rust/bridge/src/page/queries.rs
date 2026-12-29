@@ -132,7 +132,11 @@ fn is_hidden(page: &loom_runtime::page::Page<'_>, at: u32) -> Option<bool> {
 }
 
 fn unique(snapshot: &loom_runtime::page::Snapshot<'_, '_>, name: &str, root: Option<u32>, reason: &mut Reason) -> Option<u32> {
-    match snapshot.layout.unique_instance(snapshot.session, name, root).ok()? {
+    unique_match(snapshot.layout.unique_instance(snapshot.session, name, root).ok()?, reason)
+}
+
+fn unique_match(matches: [Option<u32>; 2], reason: &mut Reason) -> Option<u32> {
+    match matches {
         [Some(at), None] => Some(at),
         [None, _] => { *reason = Reason::Absent; None }
         _ => { *reason = Reason::Ambiguous; None }
@@ -152,19 +156,31 @@ pub(super) fn row_scope(snapshot: &loom_runtime::page::Snapshot<'_, '_>, id: u64
     }
 }
 
-fn row_part(snapshot: &loom_runtime::page::Snapshot<'_, '_>, scope: Option<u32>, key: Input<'_>, name: &str, reason: &mut Reason) -> Option<u32> {
+fn mounted_row(snapshot: &loom_runtime::page::Snapshot<'_, '_>, scope: Option<u32>, key: Input<'_>, reason: &mut Reason, placed: impl Fn(u32) -> Option<u32>) -> Option<u32> {
     let layout = snapshot.layout;
     let root = match scope { Some(at) => Some(layout.element(at as usize)?), None => None };
     let mut row = None;
     *reason = Reason::Absent;
     snapshot.session.mounted_rows(key, |parent, at| {
-        let Some(list) = layout.element(parent as usize) else { return true };
+        let Some(list) = placed(parent).and_then(|at| layout.element(at as usize)) else { return true };
         if !layout.layout.tree.is_lazy(list) || !layout.layout.tree.is_live(list) || root.is_some_and(|root| root != list && !layout.is_inside(list, root)) { return true }
         if row.is_some() { *reason = Reason::Ambiguous; row = None; return false }
         row = Some(at);
         true
     }).ok()?;
-    unique(snapshot, name, Some(row?), reason)
+    row
+}
+
+fn row_part(snapshot: &loom_runtime::page::Snapshot<'_, '_>, scope: Option<u32>, key: Input<'_>, name: &str, reason: &mut Reason) -> Option<u32> {
+    let row = mounted_row(snapshot, scope, key, reason, Some)?;
+    unique(snapshot, name, Some(row), reason)
+}
+
+fn keyboard_row(snapshot: &loom_runtime::page::Snapshot<'_, '_>, scroll: u32, name: &str, reason: &mut Reason) -> Option<u32> {
+    let placed = |at| snapshot.layout.laid_instance(snapshot.session, at);
+    let row = mounted_row(snapshot, Some(scroll), Input::Text(name), reason, placed)?;
+    let matches = snapshot.layout.unique_row_part(snapshot.session, name, row).ok()?;
+    placed(unique_match(matches, reason)?)
 }
 
 fn row_details(page: &mut loom_runtime::page::Page<'_>, at: u32, slide: Option<loom_runtime::page::Scroll>, request: Input<'_>, w: &mut Writer, reason: &mut Reason) -> Option<()> {
@@ -2470,14 +2486,18 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             *reason = Reason::Absent;
             w.u32(page.with_session(|s| s.lazy_index_in(list, key, hint)).ok()??)?;
         }
-        [Input::Text("keyboardRow"), scope, key @ Input::Text(name), inset, direction, previous] => {
+        [Input::Text("keyboardRow"), scope, Input::Text(name), inset, direction, previous] => {
             let snapshot = page.snapshot().ok()?;
             if Some(snapshot.revision) != live.presented { *reason = Reason::Pending; return None }
             let scroll = row_scope(&snapshot, id, scope, reason)??;
-            let row = row_part(&snapshot, Some(scroll), key, name, reason)?;
+            let scroll = match scope {
+                Input::Text(_) => snapshot.layout.laid_instance(snapshot.session, scroll)?,
+                _ => scroll,
+            };
+            let row = keyboard_row(&snapshot, scroll, name, reason)?;
             let previous = match previous {
                 Input::Null => None,
-                Input::Text(id) => row_part(&snapshot, Some(scroll), previous, id, &mut Reason::Absent),
+                Input::Text(id) => keyboard_row(&snapshot, scroll, id, &mut Reason::Absent),
                 _ => return None,
             };
             if let Some(y) = snapshot.layout.keyboard_offset(scroll, row, number(inset)?, super::optional_integer(direction)?, previous) {

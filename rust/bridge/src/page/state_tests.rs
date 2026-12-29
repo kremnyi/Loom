@@ -4106,6 +4106,91 @@ fn a_rigid_row_is_swiped_selected_added_and_moved_like_any_other() {
 }
 
 #[test]
+fn keyboard_row_finds_the_named_chat_row_after_the_highlight_moves() {
+    use super::{Input::{Int, Null, Text}, queries::query};
+    let page = motion_tests::test_page(r#"
+        state highlighted = "b"
+        state rows = [["id": "a", "next": "b"], ["id": "b", "next": "c"], ["id": "c", "next": "d"], ["id": "d", "next": ""]]
+        component ChatRow(chat, lit, edge) {
+            ZStack {
+                if lit { HStack { Spacer() }.frame(height: 64).fillWidth() }
+                HStack { Circle().frame(width: 50, height: 50); Spacer() }
+                if !lit && !edge { Divider() }
+            }.frame(height: 70).fillWidth().id(chat.id)
+        }
+        component AnyRow(row, highlighted) {
+            ChatRow(chat: row, lit: row.id == highlighted, edge: row.next == highlighted)
+        }
+        HStack(spacing: 0) {
+            ScrollView { List(spacing: 0) {
+                for row in rows key row.id { AnyRow(row: row, highlighted: "") }.rowHeight(70)
+            } }.id("other").frame(width: 200, height: 100)
+            ScrollView { List(spacing: 0) {
+                for row in rows key row.id { AnyRow(row: row, highlighted: highlighted) }.rowHeight(70)
+            } }.id("chatlist.rows").frame(width: 200, height: 150)
+        }
+    "#);
+    let revision = super::with_page_snapshot(page, |s| s.revision).unwrap();
+    assert!(super::page_presented(page, revision));
+    let reveal = |scope, key, direction, previous| {
+        let bytes = query(page, &[Text("keyboardRow"), Text(scope), Text(key), Int(0), direction, previous])?;
+        Some(f64::from_le_bytes(bytes.try_into().unwrap()))
+    };
+    assert_eq!(reveal("chatlist.rows", "c", Int(1), Text("b")), Some(70.));
+    ask(page, &[text("send"), int(1), list(&[int(0), int(0), text("c")])]).unwrap();
+    assert_eq!(reveal("chatlist.rows", "c", Int(1), Text("b")), Some(70.));
+    assert_eq!(reveal("chatlist.rows", "c", Int(-1), Text("b")), Some(130.));
+    assert_eq!(reveal("chatlist.rows", "c", Int(1), Text("gone")), Some(140.));
+    assert_eq!(reveal("chatlist.rows", "c", Null, Null), Some(60.));
+    assert_eq!(reveal("other", "c", Null, Null), Some(110.));
+    assert!(crate::free(page));
+}
+
+#[test]
+fn keyboard_row_requires_one_mounted_key_and_one_named_part_in_the_presented_scope() {
+    use super::Reason;
+    let page = motion_tests::test_page(r#"
+        state expanded = false
+        VStack(spacing: 0) {
+            if expanded { Spacer().frame(height: 10) }
+            ScrollView { List(spacing: 0) {
+                for k in ["shared"] key k { Rect().frame(height: 40).id(k) }
+                for k in ["shared", "missing", "twice", "valid"] key k {
+                    ZStack {
+                        if k != "missing" { Rect().id(k) }
+                        if k == "twice" { Rect().id(k) }
+                    }.frame(height: 40).fillWidth()
+                }
+            } }.frame(width: 200, height: 180).id("chats")
+        }
+    "#);
+    let (revision, owner) = super::with_page_snapshot(page, |s| {
+        let at = s.layout.unique_instance(s.session, "chats", None).unwrap()[0].unwrap();
+        (s.revision, s.session.instances()[at as usize].identity.0)
+    }).unwrap();
+    let scope = |rev| list(&[int(page as usize), int(rev as usize), int(owner as usize)]);
+    let reveal = |scope, key| {
+        let request = list(&[text("keyboardRow"), scope, text(key), int(0), vec![0], vec![0]]);
+        super::observe(page, Some(&[b"LPI1".to_vec(), request].concat()))
+    };
+    let refused = |scope, key, reason: Reason| {
+        let reply = reveal(scope, key);
+        assert_eq!((reply.state, reply.reason), (crate::REFUSED, reason as u32), "{key}");
+    };
+    refused(text("chats"), "valid", Reason::Pending);
+    assert!(super::page_presented(page, revision));
+    ask(page, &[text("send"), int(1), list(&[int(0), int(0), vec![2]])]).unwrap();
+    refused(scope(revision - 1), "valid", Reason::Stale);
+    refused(text("chats"), "missing", Reason::Absent);
+    refused(text("chats"), "twice", Reason::Ambiguous);
+    refused(text("chats"), "shared", Reason::Ambiguous);
+    for owner in [text("chats"), scope(revision)] {
+        assert_eq!(read(reveal(owner, "valid")).unwrap(), 20_f64.to_le_bytes());
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
 fn rows_that_the_mac_moves_itself_are_the_same_in_a_rigid_list() {
     use loom_runtime::display::{Op, Step};
     use loom_runtime::session::Input::{Bool, Int, List, Null, Text};
