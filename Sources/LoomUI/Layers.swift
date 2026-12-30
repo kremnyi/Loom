@@ -1394,7 +1394,7 @@ final class TextLayer: LoomLayer {
             if let layer = rectangularSelectionLayer {
                 rectangularSelectionLayer = nil
                 layer.removeFromSuperlayer()
-                liftGlyphs(roll != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
+                liftGlyphs(hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
             }
             return
         }
@@ -1452,8 +1452,6 @@ final class TextLayer: LoomLayer {
     private var tiles: [CALayer] = []
     var hasTiles: Bool { !tiles.isEmpty }
     private(set) var bands: [CALayer] = []
-    private(set) var roll: TextRoll?
-    private var rollPlayback = TextRollPlayback()
     private(set) var letters: LoomLetters?
     private var lettersSaved: Any?
     private var stream: TextStream?
@@ -1463,7 +1461,7 @@ final class TextLayer: LoomLayer {
 
     func beginLetters() -> LoomLetters? {
         if let l = letters { return l }
-        guard let box, bounds.width > 0, bounds.height > 0, !hasTiles, selection == nil, !holdsEmoji, dust.isEmpty, revealing == nil, roll == nil, shader == nil else { return nil }
+        guard let box, bounds.width > 0, bounds.height > 0, !hasTiles, selection == nil, !holdsEmoji, dust.isEmpty, revealing == nil, shader == nil else { return nil }
         showsWhole()
         guard let l = LoomLetters(box: box, color: color, bounds: bounds, scale: contentsScale, inset: inset, align: align, space: rasterSpace) else { return nil }
         LoomLayerTransaction.begin(animated: false)
@@ -1610,9 +1608,6 @@ final class TextLayer: LoomLayer {
         dropLive()
         dropTiles()
         dropBands()
-        roll?.remove()
-        roll = nil
-        rollPlayback.reset()
         textChanges = 0
         configured = false
         syncOnce = false
@@ -1684,11 +1679,10 @@ final class TextLayer: LoomLayer {
         color = c
         inset = style.padding
         align = style.textAlign
-        if style.roll != .null || roll != nil { updateRoll(TextRollSpec(style.roll)) }
         pathSpec = LoomTextPathSpec(style.alongPath)
         updatePathLetters()
-        liftGlyphs(roll != nil || pathLetters != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
-        glyphs?.opacity = roll == nil && pathLetters == nil ? 1 : 0
+        liftGlyphs(pathLetters != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
+        glyphs?.opacity = pathLetters == nil ? 1 : 0
         updateRectangularSelection()
         refresh()
     }
@@ -1696,7 +1690,6 @@ final class TextLayer: LoomLayer {
     func layoutAttachments() {
         if let g = glyphs, g.frame != bounds { g.frame = bounds }
         updateRectangularSelection()
-        placeRoll()
         if pathSpec != nil || pathLetters != nil { updatePathLetters() }
     }
 
@@ -1723,7 +1716,7 @@ final class TextLayer: LoomLayer {
         textTrack = nil
         track?.removeFromSuperlayer()
         glyphs?.removeAnimation(forKey: TextLayer.textTrackKey)
-        liftGlyphs(roll != nil || pathLetters != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
+        liftGlyphs(pathLetters != nil || hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
     }
 
     private(set) var pathLetters: TextPathLetters?
@@ -1758,51 +1751,6 @@ final class TextLayer: LoomLayer {
         refresh()
     }
 
-    private func placeRoll() {
-        guard let roll, let box else { return }
-        let o = TextLayer.origin(box, bounds: bounds, inset: inset, align: align)
-        if roll.container.frame.origin != o { roll.container.frame = CGRect(origin: o, size: roll.size) }
-    }
-
-    private func updateRoll(_ spec: TextRollSpec?) {
-        if let current = roll, current.string != box?.string || current.size != box?.size || !current.isDrawn(in: color, scale: contentsScale) {
-            if current.string == box?.string, current.size == box?.size { rollPlayback.reset() }
-            current.remove()
-            roll = nil
-        }
-        guard let box else { return endRoll() }
-        switch rollPlayback.trigger(spec, media: CACurrentMediaTime()) {
-        case .text: endRoll()
-        case .pending: if let spec, roll == nil { startRoll(box, spec) }
-        case .keep: break
-        case let .play(start):
-            guard let spec else { return }
-            if roll == nil { startRoll(box, spec) }
-            roll?.play(at: start, duration: spec.duration, curve: spec.curve) { [weak self, weak current = roll] in
-                guard let self, let current, self.roll === current else { return }
-                self.endRoll()
-            }
-        }
-    }
-
-    private func startRoll(_ box: TextBox, _ spec: TextRollSpec) {
-        guard let made = TextRoll(box: box, color: color, turns: spec.turns, scale: contentsScale, space: rasterSpace) else { return }
-        roll = made
-        addSublayer(made.container)
-        placeRoll()
-    }
-
-    private func endRoll() {
-        guard let current = roll else { return }
-        roll = nil
-        current.remove()
-        LoomLayerTransaction.begin(animated: false)
-        glyphs?.opacity = 1
-        liftGlyphs(hasEffectSublayers && sublayers?.contains { $0 is LoomGradientLayer || $0 is LoomPathLayer } == true)
-        LoomLayerTransaction.commit()
-        refresh()
-    }
-
     private func dropStream() {
         stream?.finish()
         stream = nil
@@ -1813,7 +1761,7 @@ final class TextLayer: LoomLayer {
         let interrupted = stream?.visiblePrefix
         dropStream()
         guard !TextLayer.reducesMotion(), let old, let new, let shown, let parent = superlayer, mask == nil,
-              !hasTiles, selection == nil, roll == nil, shader == nil, letters == nil, !revealed else { return }
+              !hasTiles, selection == nil, shader == nil, letters == nil, !revealed else { return }
         if interrupted == nil, LoomStreamedText.isNumericUpdate(old.string as String, new.string as String) {
             if let fade = LoomContentTransition.text("stream", from: old.string as String, to: new.string as String, reducesMotion: false) { add(CATransition(fade), forKey: kCATransition) }
             return
@@ -1985,7 +1933,7 @@ final class TextLayer: LoomLayer {
         if (rasterSelection != nil && !liveSelection) || !box.spoilers.isEmpty {
             applyGravity(0)
             if box.hostDecoration?.drawsLiveWithConcealedSpoilers == true, rasterSelection == nil, !revealed,
-               revealing == nil, glyphs == nil, shader == nil, roll == nil, !holdsEmoji {
+               revealing == nil, glyphs == nil, shader == nil, !holdsEmoji {
                 invalidateRaster()
                 dropTiles()
                 showLive(box, below: dust.first)
