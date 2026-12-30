@@ -307,6 +307,34 @@ pub(super) fn copied(items: Range<usize>) -> Option<Rc<Recorded>> {
     })
 }
 
+fn runs_past(shape: &Shape, outer: &Bounds<Pixels>) -> bool {
+    let drawn = match shape {
+        Shape::Text(id, line, x, baseline, scale, ..) => crate::desktop::text::ink(*id, *line as usize, *x, *baseline, *scale),
+        Shape::Quad(bounds, ..) => Some(*bounds),
+        Shape::Image(draw) => Some(draw.bounds),
+        Shape::Masked(inner, _) => return runs_past(inner, outer),
+        _ => None,
+    };
+    drawn.is_some_and(|drawn| {
+        drawn.left() < outer.left() || drawn.top() < outer.top() || drawn.right() > outer.right() || drawn.bottom() > outer.bottom()
+    })
+}
+
+fn is_cut(items: Range<usize>) -> bool {
+    stage(|s| s.clips.last().is_some_and(|outer| {
+        outer.is_empty() || s.frame.items.get(items).unwrap_or_default().iter().any(|item| runs_past(&item.shape, outer))
+    }))
+}
+
+fn uncut<T>(draw: impl FnOnce() -> T) -> T {
+    let far = px(1e6);
+    let open = Bounds::from_corners(Point { x: -far, y: -far }, Point { x: far, y: far });
+    stage(|s| s.clips.push(open));
+    let drawn = draw();
+    super::super::loom_clip_pop();
+    drawn
+}
+
 pub(super) fn local_fade(swap: &Swap) -> bool {
     matches!(swap.snapshot, Some((_, false)))
         && swap.motion.is_none_or(|m| m.movement == SwapMove::Fade)
@@ -730,7 +758,7 @@ impl ShownText<'_> {
         let items = start.min(count())..count();
         let alpha = self.alpha * self.own;
         let is_single = || stage(|s| matches!(&s.frame.items[items.clone()], [] | [Item { shape: Shape::Text(..), .. }]));
-        if alpha > 0. && alpha < 1. && !is_single() {
+        if alpha > 0. && alpha < 1. && !is_single() || is_cut(items.clone()) {
             let whole = self.whole(batch, draw)?;
             self.push(batch, whole, None, 1.);
         } else if stage(|s| s.is_layered()) {
@@ -748,7 +776,7 @@ impl ShownText<'_> {
     ) -> Result<Option<Side>, Error> {
         let alpha = self.alpha * self.own;
         let (start, marks) = (count(), batch.marks.count());
-        draw(batch, if alpha > 0. { 1. / alpha } else { 1. })?;
+        uncut(|| draw(batch, if alpha > 0. { 1. / alpha } else { 1. }))?;
         let whole = copied(start.min(count())..count()).map(Side::Copied);
         rewind(start);
         batch.marks.truncate(marks);
@@ -905,7 +933,24 @@ pub(super) fn draw<'a>(
         let _unbound = run_body(batch)?;
         let items = start.min(count())..count();
         let parts = batch.marks.parts(marked, start, pieces);
-        if !stage(|s| s.is_layered()) {
+        if is_cut(items.clone()) {
+            let (end, drawn, kept) = (count(), batch.marks.count(), batch.swapped.len());
+            uncut(|| run_body(batch))?;
+            let whole = copied(end.min(count())..count());
+            rewind(end);
+            batch.marks.truncate(drawn);
+            batch.swapped.truncate(kept);
+            if let Some(whole) = whole {
+                keep(
+                    Side::Copied(whole),
+                    None,
+                    parts,
+                    #[cfg(feature = "capture")]
+                    _unbound,
+                    batch,
+                );
+            }
+        } else if !stage(|s| s.is_layered()) {
             keep(
                 Side::Items(items),
                 None,
@@ -932,7 +977,7 @@ pub(super) fn draw<'a>(
     let held = batch.wholes.len();
     let keeping = batch.keeps_wholes;
     batch.keeps_wholes |= capture.is_some();
-    let outcome = run_body(batch);
+    let outcome = uncut(|| run_body(batch));
     batch.keeps_wholes = keeping;
     let frames = capture.map(|card| card_frames(batch, held, start, card)).unwrap_or_default();
     batch.wholes.truncate(held);
@@ -1526,5 +1571,64 @@ mod tests {
         }).expect("expected outgoing glass lens");
         assert!(!frame.items.iter().any(|item| matches!(item.shape, Shape::Image(_))));
         assert!((moved_x - start_x).abs() > 20., "{moved_x} vs {start_x}");
+    }
+
+    #[test]
+    fn changing_content_shows_the_same_old_side_after_the_window_cut_it() {
+        use super::super::super::text::tests::install_bundled;
+        use super::super::{DesktopMeasurer, NativePage, Capture, Input};
+        use loom_render::runtime::{Page, PageEvent, PageSurface, Scroll, Size, SlotId, StateInput};
+
+        let _guard = super::super::media::tests::exclusive();
+        install_bundled();
+        let shot = |content: &str, transition: &str, scale: f64, height: f64, scrolls: bool| {
+            let source = format!(r##"state n = 0
+ScrollView {{
+    VStack(spacing: 0) {{
+        Rect().fill("#dddddd").frame(width: 100, height: 68)
+        {content}.contentTransition("{transition}").animation(0.3)
+        Rect().fill("#dddddd").frame(width: 100, height: 200)
+    }}
+}}.frame(width: 160, height: {height})"##);
+            let options = loom_compiler::Options {
+                trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+                resolver: None, source_id: None, lints: false, pixels: false,
+            };
+            let bytes = loom_compiler::compile(&source, &options).unwrap().document.encoded().unwrap();
+            let mut capture = Capture::open(160., height as f32, scale as f32).unwrap();
+            let mut surface = PageSurface { viewport: Size { width: 160., height }, ..Default::default() };
+            let mut measure = DesktopMeasurer::new(scale);
+            let mut page = Page::open_bytes(&bytes, loom_render::list::Trust::App, &[], &[], surface, &mut measure).unwrap();
+            let mut native = NativePage::default();
+            let instance = page.scroll_instance(None).unwrap();
+            let mut show = |now, events: &[PageEvent<'_>], scrolls: &[Scroll]| {
+                surface.now = now;
+                let snapshot = page.step(events, scrolls, surface, &mut measure).unwrap();
+                let scene = native.proof_scene(&snapshot).unwrap();
+                capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+                capture.expose().unwrap()
+            };
+            show(1., &[], &[]);
+            show(2., &[PageEvent::Set(SlotId(0), StateInput::Int(1))], &[]);
+            let scroll = Scroll { instance, distance: 40. };
+            show(2.05, &[], if scrolls { std::slice::from_ref(&scroll) } else { &[] });
+            show(2.1, &[], &[])
+        };
+        let text = r#"Text("\(n)").font(size: 20).frame(width: 60, height: 24)"#;
+        let children = r##"VStack {
+            if n == 0 { Rect().fill("#ff0000").frame(width: 60, height: 24) } else { Text("new").font(size: 20).frame(width: 60, height: 24) }
+        }"##;
+        for (content, transition) in [(text, "fade"), (text, "numericText"), (text, "push"), (children, "fade"), (children, "push")] {
+            for (scale, scrolls) in [(1., true), (2., true), (1., false), (2., false)] {
+                let [cut, whole] = [80., 120.].map(|height| shot(content, transition, scale, height, scrolls));
+                let case = format!("{content} {transition} at {scale}x, scrolls: {scrolls}");
+                let top = if scrolls { 28. } else { 68. } * scale;
+                let empty = cut.get_pixel(cut.width() - 1, 0);
+                let shown = cut.enumerate_pixels().filter(|&(_, y, pixel)| (top..top + 24. * scale).contains(&f64::from(y)) && pixel != empty).count();
+                assert!(shown > 10, "{case}: {shown} pixels shown");
+                let different = cut.enumerate_pixels().filter(|&(x, y, pixel)| pixel != whole.get_pixel(x, y)).count();
+                assert_eq!(different, 0, "{case}");
+            }
+        }
     }
 }
