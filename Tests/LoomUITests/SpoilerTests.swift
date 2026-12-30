@@ -329,4 +329,19 @@ final class SpoilerTests: XCTestCase {
         XCTAssertNil(weakView)
         XCTAssertNil(weakLayer)
     }
+
+    func testSpeckleMatchesTheLegacyTextSpeckleAsset() throws {
+        let speckle = try XCTUnwrap(SpoilerDust.speckle)
+        var pixels = [UInt8](repeating: 0, count: 64)
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: &pixels, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(speckle, in: CGRect(x: 0, y: 0, width: 4, height: 4))
+        let asset: [UInt8] = [
+            73, 73, 73, 73, 229, 229, 229, 230, 229, 229, 229, 230, 73, 73, 73, 73,
+            229, 229, 229, 230, 255, 255, 255, 255, 255, 255, 255, 255, 229, 229, 229, 230,
+            229, 229, 229, 230, 255, 255, 255, 255, 255, 255, 255, 255, 230, 230, 230, 231,
+            74, 74, 74, 74, 230, 230, 230, 231, 228, 228, 228, 228, 74, 74, 74, 74,
+        ]
+        XCTAssertEqual(pixels, asset)
+    }
 }
