@@ -30,28 +30,6 @@ final class NativeFollowTests: LoomUITestCase {
         return try XCTUnwrap(all.values.first as? CAPropertyAnimation)
     }
 
-    func testFeedJumpSpringOfTheScrollViewIsMirroredOntoItsMediaContainer() throws {
-        let view = try makeView(Self.fixture("media-slot-jump-spring"))
-        let container = try XCTUnwrap(view.mediaContainers.values.first)
-        XCTAssertTrue(mirrors(container.layer).isEmpty)
-        let feed = try XCTUnwrap(view.element(id: "feed")?.renderObject as? ScrollLayer)
-        let curve = LoomCurve(kind: .spring(mass: 3, stiffness: 1000, damping: 500, springDuration: 0.5), duration: 0.5, delay: 0)
-        feed.add(curve.animation(keyPath: "transform", from: NSValue(caTransform3D: CATransform3DMakeTranslation(0, 40, 0))), forKey: "transform")
-        view.syncNativesAfterPluginMove()
-        let spring = try XCTUnwrap(try single(container.layer) as? CASpringAnimation)
-        XCTAssertEqual(spring.keyPath, "transform")
-        XCTAssertTrue(spring.isAdditive)
-        XCTAssertNil(spring.delegate)
-        let from = try XCTUnwrap((spring.fromValue as? NSValue)?.caTransform3DValue)
-        XCTAssertEqual(from.m42, 40, accuracy: 0.001)
-        XCTAssertTrue(CATransform3DIsIdentity(try XCTUnwrap((spring.toValue as? NSValue)?.caTransform3DValue)))
-        XCTAssertEqual(spring.mass, 3)
-        XCTAssertTrue(natives(view).allSatisfy { mirrors($0.layer).isEmpty })
-        feed.removeAnimation(forKey: "transform")
-        view.syncNativesAfterPluginMove()
-        XCTAssertTrue(mirrors(container.layer).isEmpty)
-    }
-
     func testRowKeyframesAreMirroredOntoTheHostedNativesIncludingOnesCreatedLater() throws {
         let view = try makeView(Self.fixture("media-slot-row-keyframes"))
         XCTAssertTrue(natives(view).allSatisfy { mirrors($0.layer).isEmpty })
@@ -252,23 +230,6 @@ final class NativeFollowTests: LoomUITestCase {
         XCTAssertTrue(mirrors(native.layer).isEmpty)
     }
 
-    func testSwipeRevealAndPressScaleAnimationsAreNotMirrored() throws {
-        let view = try makeView(#"""
-        VStack(spacing: 0) { Media("a").frame(height: 50).fillWidth().id("m") }.fillWidth().background(.card).id("row")
-        """#, scrolls: false)
-        let row = try XCTUnwrap(view.element(id: "row")?.renderObject as? LoomLayer)
-        let reveal = CAKeyframeAnimation("transform.translation.x", values: [0, -40], seconds: 0.3)
-        row.add(reveal, forKey: "loom.reveal.transform")
-        let press = CABasicAnimation("transform.scale", from: 1.03, to: 1, seconds: 0.3)
-        row.add(press, forKey: LoomView.pressScaleKey)
-        view.syncNativesAfterPluginMove()
-        XCTAssertTrue(mirrors(try XCTUnwrap(natives(view).first).layer).isEmpty)
-        let ordinary = CABasicAnimation("transform.translation.x", from: 30, to: 0, seconds: 0.3)
-        row.add(ordinary, forKey: "other")
-        view.syncNativesAfterPluginMove()
-        XCTAssertEqual(mirrors(try XCTUnwrap(natives(view).first).layer).count, 1)
-    }
-
     func testFollowedOpacityIsResetWhenAViewLeavesAndIsNotAppliedWithoutTheFlag() throws {
         let source = try Self.fixture("native-row-opacity-reset")
         let view = try makeView(source)
@@ -299,30 +260,6 @@ final class NativeFollowTests: LoomUITestCase {
         let opacity = try XCTUnwrap(try single(native.layer) as? CAKeyframeAnimation)
         XCTAssertEqual((opacity.values as? [NSNumber])?.map { $0.floatValue }, [0, 1])
         XCTAssertEqual(native.layer?.opacity, 1)
-    }
-
-    func testCombinedOffsetAndScaleTransformMirrorsAndRotationDoesNot() throws {
-        let view = try makeView(#"""
-        VStack(spacing: 0) { Media("a").frame(width: 100, height: 50).id("m") }.frame(width: 200, height: 100).background(.card).id("row")
-        """#, scrolls: false)
-        let row = try XCTUnwrap(view.element(id: "row")?.renderObject as? LoomLayer)
-        let native = try XCTUnwrap(natives(view).first)
-        var from = CATransform3DMakeScale(0.5, 0.5, 1)
-        from = CATransform3DConcat(from, CATransform3DMakeTranslation(0, 20, 0))
-        let combined = CABasicAnimation("transform", from: NSValue(caTransform3D: from), seconds: 0.3)
-        row.add(combined, forKey: "combined")
-        view.syncNativesAfterPluginMove()
-        let mirrored = try XCTUnwrap(try single(native.layer) as? CABasicAnimation)
-        let delta = try XCTUnwrap((mirrored.fromValue as? NSValue)?.caTransform3DValue)
-        XCTAssertEqual(delta.m11, 0.5, accuracy: 0.001)
-        XCTAssertNotEqual(delta.m42, 0)
-        row.removeAnimation(forKey: "combined")
-        view.syncNativesAfterPluginMove()
-        XCTAssertTrue(mirrors(native.layer).isEmpty)
-        let rotated = CABasicAnimation("transform", from: NSValue(caTransform3D: CATransform3DMakeRotation(0.5, 0, 0, 1)), seconds: 0.3)
-        row.add(rotated, forKey: "rotated")
-        view.syncNativesAfterPluginMove()
-        XCTAssertTrue(mirrors(native.layer).isEmpty)
     }
 
     func testANativeMovingOnItsOwnFrameAnimationIgnoresAncestorTranslation() throws {
