@@ -7,6 +7,7 @@ use loom_runtime::{
         batch::{Change, Input as Touch, TimedInput},
         field::TextEdit,
         field_display::FieldUpdate,
+        wheel::Phase,
     },
     layout::{
         box_model::Size,
@@ -208,6 +209,21 @@ fn the_cross_removes_its_token_when_it_is_pressed_and_released_on_it() {
         window.click(x, FIRST);
     }
     assert_eq!(window.log(), "2 3");
+}
+
+#[test]
+fn releasing_a_cross_outside_the_scrolled_field_keeps_the_token() {
+    let mut window = Window::open();
+    let x = CLEARS[0];
+    window.send(&[Touch::Wheel {
+        point: Point { x, y: 95. }, dx: 0., dy: -15., phase: Phase::Changed, momentum: Phase::None,
+        precise: true, modifiers: 0, inverted: false,
+    }]);
+    assert_eq!(window.scroll(2), 15.);
+    assert!(window.drag([x, 82.], [x, 78.]));
+    assert_eq!(window.log(), "");
+    assert!(window.click(x, 82.));
+    assert_eq!(window.log(), "low 1");
 }
 
 #[test]

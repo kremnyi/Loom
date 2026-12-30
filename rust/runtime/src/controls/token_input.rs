@@ -728,11 +728,16 @@ pub(super) fn route(
         Input::CancelPress => Ok(page.tokens.held.take().is_some()),
         Input::Release { point, cancelled, .. } => {
             let Some(held) = page.tokens.held.take() else { return Ok(false) };
-            let place = scene.targets.iter().position(|target| target.identity == held.field);
-            let Some(at) = place.filter(|&at| !cancelled && !scene.targets[at].control.disabled) else { return Ok(true) };
-            let instance = at as u32;
-            let Some(local) = walk.local_point(&scene.tree, scene.root, instance, point) else { return Ok(true) };
-            match page.token_at(session, instance, local)? {
+            if cancelled || scene.bar_at(walk, point).is_some() {
+                return Ok(true);
+            }
+            let Some(hit) = pressed(walk, scene, point) else { return Ok(true) };
+            let instance = hit.instance;
+            let target = scene.targets[instance as usize];
+            if target.identity != held.field || target.control.disabled {
+                return Ok(true);
+            }
+            match page.token_at(session, instance, hit.point)? {
                 Some((token, true)) if token == held.token && held.clear => {
                     removes(page, held.field, instance, token, changes);
                 }
