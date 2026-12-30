@@ -1,6 +1,6 @@
 use super::effects::{Effects, MaskKind};
 use super::list::{EVERYWHERE, empty, inset};
-use super::motion::{Paces, Stage, Track};
+use super::motion::{Paces, Stage, Track, is_hollow_of};
 use crate::hashing::Map;
 use crate::layout::page::PageLayout;
 use crate::layout::style::flag;
@@ -23,6 +23,58 @@ struct Shift {
     slid: [f64; 2],
 }
 
+#[derive(Default)]
+enum Together {
+    #[default]
+    None,
+    Landed,
+    Pending(u32),
+    Sliding(u32, [u64; 5]),
+}
+
+struct Following {
+    scroll: u32,
+    list: u32,
+    rows: u32,
+    next: usize,
+    foot: Option<u32>,
+    by: f64,
+}
+
+impl Following {
+    fn accepts(&mut self, page: &PageLayout, e: u32, old: Frame) -> bool {
+        let tree = &page.layout.tree;
+        let node = tree.n(e);
+        if self.foot == Some(e) {
+            self.foot = None;
+        } else {
+            let group = node.parent;
+            if group == NIL || tree.n(group).parent != self.rows { return true; }
+            let groups = tree.children(self.rows);
+            if let Some(&next) = groups.get(self.next) && next != group && tree.n(next).kind.transparent()
+                && let &[child] = tree.children(next) && tree.style(child).has(flag::HIDDEN)
+            {
+                self.next += 1;
+            }
+            if groups.get(self.next) != Some(&group) || !tree.n(group).kind.transparent() || tree.children(group) != [e] {
+                return false;
+            }
+            self.next += 1;
+        }
+        let frame = page.layer(e, node.frame);
+        tree.children(e).is_empty() && !page.moves_itself(e)
+            && (frame.x, frame.y - old.y, frame.width, frame.height) == (old.x, self.by, old.width, old.height)
+    }
+
+    fn complete(&self, page: &PageLayout) -> bool {
+        let tree = &page.layout.tree;
+        let parent = tree.n(self.list).parent;
+        self.next != 0 && self.next == tree.children(self.rows).len() && self.foot.is_none()
+            && page.stands_hollow(self.list, Kind::List)
+            && (parent == self.scroll || page.stands_hollow(parent, Kind::VStack))
+    }
+}
+
 struct Slide {
     track: Track<[f64; 2]>,
     paint: u32,
@@ -35,6 +87,7 @@ pub(crate) struct Scrolled {
     pub moved: bool,
     pub carry: [f64; 2],
     pub slide: [f64; 2],
+    pub rests: Option<u32>,
 }
 
 #[derive(Default)]
@@ -46,6 +99,7 @@ pub(crate) struct Updates {
     left: Map<u32, Frame>,
     shifts: Map<u32, Shift>,
     slides: Map<u32, Slide>,
+    together: Together,
     pub carriers: Vec<u32>,
     offsets: Vec<(u32, [f64; 2])>,
     last_offsets: Vec<(u32, [f64; 2])>,
@@ -96,6 +150,9 @@ impl Updates {
 
     pub(super) fn end(&mut self) {
         self.now = None;
+        if matches!(self.together, Together::Landed | Together::Pending(_)) {
+            self.together = Together::None;
+        }
         self.left.clear();
         self.shifts.clear();
         self.carriers.clear();
@@ -118,6 +175,7 @@ impl Updates {
     }
 
     pub(super) fn remove_left(&mut self, e: u32) {
+        self.together = Together::Landed;
         if !self.left.is_empty() {
             self.left.remove(&e);
         }
@@ -173,6 +231,15 @@ impl Updates {
         self.slides.get(&e).map_or([0.0; 2], |slide| slide.shown)
     }
 
+    pub(super) fn is_opposed_by(&self, center: &Track<[f64; 2]>) -> bool {
+        let slide = self.scrolled.rests.and_then(|scroll| self.slides.get(&scroll));
+        let (Some((by, curve, start)), Some((from, own, began))) = (slide.and_then(|slide| slide.track.origin()), center.origin()) else {
+            return false;
+        };
+        let to = center.target();
+        (own, began) == (curve, start) && is_near([from[0] - to[0], from[1] - to[1]], *by)
+    }
+
     fn lend(&mut self, update: Update) {
         let Some(known) = self.next else {
             self.next = Some(update);
@@ -198,6 +265,7 @@ impl PageLayout {
         }
         let known = updates.slides.remove(&e);
         let mut slide = known.unwrap_or(Slide { track: Track::new([0.0; 2]), paint: 0, shown: [0.0; 2] });
+        let mut turns = false;
         if let Some(shift) = updates.shifts.get(&e) {
             (updates.scrolled.moved, updates.scrolled.carry) = (false, shift.carried);
             if slide.paint != paint {
@@ -205,17 +273,68 @@ impl PageLayout {
                 if shift.slid != [0.0; 2] {
                     let now = slide.track.value(stage.time);
                     slide.track = Track::new([now[0] - shift.slid[0], now[1] - shift.slid[1]]);
+                    turns = matches!(updates.together, Together::Pending(scroll) if scroll == e);
                 }
             }
+        } else if (updates.now.is_some() || updates.scrolled.moved) && matches!(updates.together, Together::Sliding(scroll, _) if scroll == e) {
+            updates.together = Together::None;
         }
         let curve = updates.now.map(|update| update.curve).filter(|_| !is_still);
         slide.shown = slide.track.aim([0.0; 2], Paces::of(curve, stage.time), false, stage.time);
         updates.scrolled.slide = slide.shown;
-        let runs = slide.track.runs();
-        if runs {
-            updates.slides.insert(e, slide);
+        if !slide.track.runs() {
+            return false;
         }
-        runs
+        if turns && self.slides_alone() {
+            self.movers.updates.together = Together::Sliding(e, self.stamp());
+        }
+        let rests = matches!(self.movers.updates.together, Together::Sliding(scroll, stamp) if scroll == e && self.matches_scene_layout(stamp));
+        let updates = &mut self.movers.updates;
+        updates.scrolled.rests = rests.then_some(e);
+        updates.slides.insert(e, slide);
+        !rests
+    }
+
+    fn slides_alone(&self) -> bool {
+        let movers = &self.movers;
+        movers.lending
+            && !movers.updates.rigid_rows
+            && movers.clocks.is_empty()
+            && (movers.lag, movers.tail) == (0.0, 0.0)
+            && self.row_drag.is_none()
+            && !self.entrances.moves()
+            && !self.matching.moving()
+    }
+
+    fn following(&self, scroll: u32) -> Option<Following> {
+        let shifts = &self.movers.updates.shifts;
+        if shifts.len() != 1 { return None; }
+        let shift = shifts.get(&scroll)?;
+        let by = shift.slid[1];
+        let tree = &self.layout.tree;
+        if by <= 0.0 || shift.carried != [0.0; 2] || !tree.sticks_to_bottom(scroll) { return None; }
+        let &[root] = tree.children(scroll) else { return None };
+        let (list, foot) = match tree.n(root).kind {
+            Kind::List => (root, None),
+            Kind::VStack => match tree.children(root) {
+                &[list] => (list, None),
+                &[list, foot] => (list, Some(foot)),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let &[rows] = tree.children(list) else { return None };
+        (tree.n(list).kind == Kind::List && tree.is_lazy(rows) && !self.has_headers(rows))
+            .then_some(Following { scroll, list, rows, next: 0, foot, by })
+    }
+
+    fn stands_hollow(&self, e: u32, kind: Kind) -> bool {
+        let Frame { x, y, .. } = self.layer(e, self.layout.tree.n(e).frame);
+        let paint = &self.paints[e as usize];
+        let effects = self.effects.get(&e).map_or(Effects::empty(), AsRef::as_ref);
+        self.movers.motions.get(&e).is_none_or(|motion| motion.stands_at([x, y]))
+            && self.movers.updates.left_frame(e).is_none_or(|old| is_near([old.x, old.y], [x, y]))
+            && is_hollow_of(&self.poses, e, kind, paint, effects, self.fill_ink(kind, paint).1.is_some())
     }
 
     pub(super) fn exit_carry(&self, mut e: u32, key: u64) -> [f64; 2] {
@@ -370,8 +489,14 @@ impl PageLayout {
         let mut faded = self.queue_row_moves(update.map(|update| update.curve));
         faded.extend(self.row_moves.hosted.iter().filter(|list| self.has(**list)).map(|list| list.element));
         if update.is_none() && (!self.movers.shows_exits || self.layout.left_offsets.is_empty()) { return; }
-        self.shift_scrolls(update.is_some());
+        let shifted = self.shift_scrolls(update.is_some());
         if update.is_none() && self.movers.updates.shifts.is_empty() { return; }
+        let mut following = if matches!(self.movers.updates.together, Together::Landed) {
+            None
+        } else {
+            self.movers.updates.together = Together::None;
+            shifted.and_then(|scroll| self.following(scroll))
+        };
         for (e, old) in places {
             let node = self.layout.tree.n(e);
             if !self.layout.tree.is_live(e) || node.kind.transparent() || !self.was_shown(e)
@@ -382,6 +507,9 @@ impl PageLayout {
                 continue;
             }
             let layer = self.layer(e, old);
+            if let Some(list) = &mut following && !list.accepts(self, e, layer) {
+                following = None;
+            }
             self.movers.note_left(e, layer);
             if update.is_some() {
                 self.movers.lending = true;
@@ -393,11 +521,15 @@ impl PageLayout {
             }
         }
         if let Some(update) = update {
+            if let Some(list) = following && list.complete(self) && self.limits.curve(update.curve) == update.curve {
+                self.movers.updates.together = Together::Pending(list.scroll);
+            }
             self.movers.updates.lend(update);
         }
     }
 
-    fn shift_scrolls(&mut self, is_animated: bool) {
+    fn shift_scrolls(&mut self, is_animated: bool) -> Option<u32> {
+        let mut shifted = None;
         let offsets = std::mem::take(&mut self.layout.left_offsets);
         for (at, &(scroll, old)) in offsets.iter().enumerate() {
             let tree = &self.layout.tree;
@@ -424,8 +556,10 @@ impl PageLayout {
             let shift = self.movers.updates.shifts.entry(scroll).or_default();
             shift.carried = sum(shift.carried, [by[0], held]);
             shift.slid = sum(shift.slid, slid);
+            shifted = Some(scroll);
         }
         self.layout.left_offsets = offsets;
+        shifted
     }
 
     pub(crate) fn follow_clock(&mut self, e: u32, time_offset: f64) {

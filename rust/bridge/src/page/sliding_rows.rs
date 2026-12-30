@@ -1,3 +1,4 @@
+use super::navigation::{self, Order};
 use super::stage::{Stage, ease, eased, near, numbers, within};
 use loom_runtime::session::{Input, Input::List};
 use std::collections::BTreeMap;
@@ -204,6 +205,117 @@ fn a_list_at_its_end_stays_when_a_page_lands_above_it() {
     for step in 1..=9 {
         check(&page.draw(1. + f64::from(step) / 10., None), &LAST);
     }
+}
+
+#[test]
+fn a_page_that_lands_during_another_one_moves_nothing_and_asks_for_no_frame() {
+    for duration in [0.4, 1., 2.] {
+        let mut page = Scrolled::open(&END);
+        assert_eq!(page.stage.draw(1., &[("items", List(&numbers(-200..=30)))]), None);
+        assert_eq!(page.stage.draw(1.2, &[]), None);
+        page.stage.animate(ease(duration));
+        assert_eq!(page.stage.draw(1.2, &[("items", List(&numbers(-260..=30)))]), None, "{duration}");
+        for step in 0..=50 {
+            let time = 1.2 + f64::from(step) / 20.;
+            assert_eq!(page.stage.draw(time, &[]), None, "{duration} {time}");
+            let drawn = page.shown();
+            for (name, y) in LAST {
+                within(drawn[name], y, 0.02);
+            }
+        }
+    }
+}
+
+#[test]
+fn landing_one_row_leaves_the_scroll_asking_for_frames() {
+    let mut page = Scrolled::open(&Setup { row: r#".id("\(item)")"#, ..END });
+    assert_eq!(page.stage.draw(1., &[("items", List(&numbers(-200..=30)))]), None);
+    let row = loom_runtime::identity::InstanceId(page.stage.identity("29"));
+    page.stage.page(|live| live.page.land_motions([row]));
+    let first = page.draw(1.96, None)["29"];
+    assert!(page.stage.wake().is_some(), "landed row at {first}");
+    let next = page.draw(1.98, None)["29"];
+    assert!(first > next && next > 60., "{first} {next}");
+    within(page.draw(2.1, None)["29"], 60., 0.02);
+    assert_eq!(page.stage.wake(), None);
+}
+
+#[test]
+fn a_new_last_row_asks_for_frames_while_a_page_above_it_still_settles() {
+    let mut page = Scrolled::open(&END);
+    assert_eq!(page.stage.draw(1., &[("items", List(&numbers(-200..=30)))]), None);
+    for (time, items) in [(1.3, Some(numbers(-200..=31))), (1.8, None)] {
+        page.draw(time, items.as_deref());
+        assert!(page.stage.wake().is_some(), "{time}");
+    }
+    check(&page.draw(2.4, None), &[("27", 0.), ("28", 20.), ("29", 40.), ("30", 60.), ("31", 80.)]);
+    assert_eq!(page.stage.wake(), None);
+}
+
+#[test]
+fn a_row_that_fades_in_place_asks_for_frames_while_a_page_lands_above_it() {
+    let mut page = Scrolled::open(&Setup { row: ".opacity(item == 29 && count(items) > 30 ? 0.2 : 1)", asked: true, ..END });
+    let mut last = 1.;
+    for (time, items) in [(1., Some(numbers(-200..=30))), (1.25, None), (1.5, None), (1.75, None)] {
+        within(page.draw(time, items.as_deref())["29"], 60., 0.02);
+        assert!(page.stage.wake().is_some(), "{time}");
+        let alpha = page.stage.art().into_iter().find(|picture| picture.name == "29").unwrap().alpha;
+        assert!(if time == 1. { alpha == last } else { alpha < last && alpha > 0.2 }, "{time} {alpha}");
+        last = alpha;
+    }
+    page.draw(2.1, None);
+    assert_eq!(page.stage.wake(), None);
+}
+
+#[test]
+fn a_page_above_a_list_asks_for_frames_when_something_in_it_moves() {
+    let head = format!(r#"Image("head").frame(width: 20, height: 20); {ROWS}"#);
+    let page = || numbers(-200..=30);
+    for (name, setup, items) in [
+        ("above and below", END, numbers(-200..=31)),
+        ("in the middle", END, numbers((1..=28).chain([91, 29, 30]))),
+        ("above and in the middle", END, numbers((-200..=28).chain([91, 29, 30]))),
+        ("own curve", Setup { row: r#".animation(duration: 2, curve: "linear")"#, ..END }, page()),
+        ("one own curve", Setup { row: r#".animation(duration: item == 29 ? 2 : 0, curve: "linear")"#, ..END }, page()),
+        ("a view that stays", Setup { container: &head, ..END }, page()),
+    ] {
+        let mut page = Scrolled::open(&setup);
+        assert!(page.stage.draw(1., &[("items", List(&items))]).is_some(), "{name}");
+        assert!(page.stage.draw(1.5, &[]).is_some(), "{name}");
+    }
+}
+
+#[test]
+fn a_hidden_row_and_a_view_below_the_list_ask_for_no_frame() {
+    for setup in [Setup { row: ".hidden(item == 29)", ..END }, Setup { foot: r#"Image("foot").frame(width: 20, height: 20)"#, ..END }] {
+        let mut page = Scrolled::open(&setup);
+        let still = page.shown();
+        for (time, items) in [(1., Some(numbers(-200..=30))), (1.5, None)] {
+            let drawn = page.draw(time, items.as_deref());
+            assert_eq!(page.stage.draw(time, &[]), None);
+            check(&drawn, &still.iter().map(|(name, &y)| (name.as_str(), y)).collect::<Vec<_>>());
+        }
+    }
+}
+
+#[test]
+fn a_jump_or_a_scroll_moves_the_rows_while_a_page_above_them_settles() {
+    let mut page = Scrolled::open(&END);
+    assert_eq!(page.stage.draw(1., &[("items", List(&numbers(-200..=30)))]), None);
+    let (old, viewport) = (page.stage.offset("scroll"), 100.);
+    let order = Order { page: page.stage.id, owner: page.stage.identity("scroll"), old, presented: old, target: old - 60., limit: old, viewport, duration: 0.4, animated: true, timed: true, points: [0., 0., 1., 1.], ..Order::default() };
+    let decision = navigation::decide(order, &[]);
+    assert!(decision.accepted && !decision.ignore);
+    assert!(navigation::install(decision.ticket, old, decision.target, old, 1., 1.).active);
+    for (time, down) in [(1.1, 15.), (1.2, 30.), (1.3, 45.), (1.4, 60.)] {
+        assert!(page.stage.draw(time, &[]).is_some(), "{time}");
+        assert_eq!(page.stage.offset("scroll"), old - down);
+        within(page.stage.pictures()["28"].y, 40. + down, 0.02);
+    }
+    page.stage.scroll("scroll", old - 20.);
+    assert!(page.stage.draw(1.5, &[]).is_some());
+    within(page.stage.pictures()["28"].y, 60., 0.02);
+    assert_eq!(page.stage.draw(2.1, &[]), None);
 }
 
 #[test]

@@ -613,6 +613,7 @@ pub(crate) struct Motion {
     pub lent: bool,
     unseen: bool,
     lands: bool,
+    opposes: bool,
 }
 
 const WHOLE: [f64; 2] = [0.0, 1.0];
@@ -1499,6 +1500,10 @@ impl Motion {
         })
     }
 
+    pub(super) fn stands_at(&self, origin: [f64; 2]) -> bool {
+        self.lent && !self.runs() && is_near(self.origin(), origin)
+    }
+
     fn origin(&self) -> [f64; 2] {
         let ([x, y], Lengths([width, height])) = (self.center.target, self.size.target);
         [x - width / 2.0, y - height / 2.0]
@@ -1536,6 +1541,7 @@ impl Motion {
             lent: false,
             unseen: false,
             lands: false,
+            opposes: false,
         }
     }
 
@@ -1641,8 +1647,11 @@ impl Motion {
     }
 
     fn runs_besides_trim_and_opacity(&self) -> bool {
-        self.center.runs()
-            || self.size.runs()
+        self.center.runs() || self.runs_in_place()
+    }
+
+    fn runs_in_place(&self) -> bool {
+        self.size.runs()
             || self.depth.as_ref().is_some_and(|depth| depth.runs())
             || self.radii.runs()
             || self.fill.runs()
@@ -2816,7 +2825,7 @@ fn is_carried_of(tree: &Tree, carriers: &[u32], e: u32) -> bool {
     false
 }
 
-fn is_hollow_of(
+pub(super) fn is_hollow_of(
     poses: &Map<u32, super::paint::Pose>,
     e: u32,
     kind: Kind,
@@ -3509,6 +3518,16 @@ impl PageLayout {
                     && (keyed.looped.is_some() || keyed.playing.as_ref().is_none_or(|playing| playing.is_past(rest_now)))
             });
         let only_repeats = wake.is_some() && !runs && motion.settling().is_none() && motion.repeating().is_some();
+        if self.movers.updates.scrolled.rests.is_some() {
+            if update.is_some() {
+                motion.opposes = self.movers.updates.is_opposed_by(&motion.center)
+                    && motion.keyed.is_none() && motion.shader.is_none()
+                    && !motion.opacity.runs() && !motion.trim_runs() && !motion.runs_in_place();
+            }
+            if motion.opposes {
+                wake = None;
+            }
+        }
         Moved { active, running, wake, rests, only_repeats }
     }
 
