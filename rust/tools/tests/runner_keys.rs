@@ -155,6 +155,43 @@ test "tab stops when on key handles it and traverses when passed" {
 }
 
 #[test]
+fn a_focused_button_leaves_navigation_keys_and_their_modifiers_to_the_page_once() {
+    let dir = temp_dir("button-keys");
+    let path = dir.join("button.loom");
+    fs::write(
+        &path,
+        r#"import ui
+state seen = []
+state pressed = false
+on key(name, modifiers) {
+    seen = seen + [[name, modifiers]]
+    if name == "left" { ui.pass() }
+}
+Button("Show") { pressed = true }.id("show")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "navigation after focus" {
+    focus("show")
+    key("cmd+down")
+    expect(seen == [["down", ["cmd"]]])
+    key("shift+left")
+    expect(seen == [["down", ["cmd"]], ["left", ["shift"]]])
+    key("space")
+    expect(pressed)
+    expect(count(seen) == 2)
+}
+"#,
+    )
+    .unwrap();
+    let report = runner::run(&dir, &env_with_ui(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "1 passed, 0 failed", "{}", report.json());
+}
+
+#[test]
 fn focused_field_routes_field_key_and_ctrl_shortcuts() {
     let dir = temp_dir("fieldkey");
     let path = dir.join("field.loom");

@@ -28,7 +28,7 @@ use loom_runtime::{
         focus::focused_slot,
         hit::{Hit, HitWalk},
         input_keys::{self, System},
-        keyboard::{COMMAND, CONTROL, KeyChord, OPTION, SHIFT},
+        keyboard::{COMMAND, CONTROL, KeyChord, KeyResult, OPTION, SHIFT, focused_key},
         page::ControlPage,
         typing::{Row, Rows, Segmented, Typed, Typing},
     },
@@ -1740,8 +1740,19 @@ impl Screen<'_> {
         let Some(name) = nav else {
             return Ok(());
         };
-        if self.focused().is_some() && self.controls(ControlInput::Key(name))? {
-            return Ok(());
+        if let Some(index) = self.focused() {
+            self.sync_control_page()?;
+            let takes = self
+                .keyboard
+                .as_mut()
+                .and_then(|keyboard| keyboard.page.scene())
+                .and_then(|scene| scene.targets.get(index).map(|target| target.control))
+                .is_some_and(|control| focused_key(name, control) != KeyResult::Pass);
+            if takes {
+                return self
+                    .prepared_controls(ControlInput::Key(name), self.held_focus())
+                    .map(|_| ());
+            }
         }
         let _ = self.offers_handler(
             "key",
