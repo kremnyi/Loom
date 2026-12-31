@@ -2581,6 +2581,29 @@ fn page_pointer_scrub_hover() {
 }
 
 #[test]
+fn a_click_in_the_scroll_bar_track_tells_the_host_to_show_the_bar() {
+    let page = motion_tests::test_page(r#"Scroll { VStack(spacing: 0) { for i in range(50) key i { Rect().frame(height: 20) } } }.id("list")"#);
+    let surface = list(&[200, 200, 1, 1, 1, 1 << 25, 0, 0].map(int));
+    ask(page, &[text("render"), surface, list(&[])]).unwrap();
+    let pointer = |kind: usize, x: f64, extra: &[Vec<u8>]| {
+        let event = list(&[&[int(kind), num(x), num(150.)][..], extra].concat());
+        ask(page, &[text("pointer"), event, num(x), num(150.), int(0), num(1.), vec![1], num(3.), num(0.)]).unwrap()
+    };
+    let told = |reply: Vec<u8>| {
+        let word = |at: usize| u32::from_le_bytes(reply[at..at + 4].try_into().unwrap());
+        let (bar, cursor_end) = (reply.len() - 4, reply.len() - 12);
+        let cursor = (0..32).find(|&size| word(cursor_end - size - 4) == size as u32).unwrap();
+        (reply[cursor_end - cursor - 5] & 128, word(bar))
+    };
+    let handle = crate::find::<super::PageHandle>(page).unwrap();
+    let list = handle.lock().unwrap().as_mut().unwrap().page.named_instance("list").unwrap();
+    for (x, bar) in [(195., list), (50., u32::MAX)] {
+        assert_eq!(told(pointer(28, 195., &[])), (128, list));
+        assert_eq!(told(pointer(1, x, &[vec![0], vec![1]])), (128, bar));
+    }
+}
+
+#[test]
 fn page_pointer_scroll_bar() {
     let page = PointerPage::open(r#"ScrollView { Rect().frame(width: 90, height: 500).id("target") }.fillWidth().fillHeight()"#);
     let start = page.center()[1];
