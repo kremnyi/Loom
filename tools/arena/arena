@@ -157,7 +157,7 @@ class Suite:
                 command = [str(self.binary), "bench", *self.screens(bench), "--runs", str(runs), "--output", str(output), *fixture, *shots]
                 output.unlink(missing_ok=True)
                 done = subprocess.run(confined(command, self.root), cwd=self.root, capture_output=True, text=True)
-                if done.returncode or not output.exists():
+                if not output.exists():
                     fail(f"{name} did not run\n" + (done.stdout + done.stderr)[-3000:])
                 report = load(output)
                 self.backend = report["backend"]

@@ -141,3 +141,26 @@ Text(title).id("title")"#,
         assert!(refused.unwrap_err().starts_with("mock file not found: "));
     }
 }
+
+#[test]
+fn bench_fails_when_no_screen_is_measured() {
+    let root = std::env::temp_dir().join(format!("loom-bench-none-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("broken.loom"), "Text(").unwrap();
+    let path = |name: &str| root.join(name).to_str().unwrap().to_owned();
+    let result = command(&[
+        path("broken.loom"),
+        "--runs".into(),
+        "1".into(),
+        "--output".into(),
+        path("report.json"),
+    ]);
+    let report = json::parse(&fs::read_to_string(path("report.json")).unwrap()).unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    let message = result.unwrap_err();
+    assert!(
+        message.starts_with("0 screens, 1 failed\nbroken: 1:6: "),
+        "{message}"
+    );
+    assert!(!report.field("failed").field("broken").is_null());
+}

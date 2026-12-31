@@ -75,6 +75,9 @@ pub(crate) fn command_with_fonts(
     if let Some(output) = parsed.values.get("--output") {
         save(Path::new(output), &crate::export::pretty(&report.value()))?;
     }
+    if report.screens.is_empty() {
+        return Err(report.summary());
+    }
     if !parsed.json {
         return Ok(report.summary());
     }
