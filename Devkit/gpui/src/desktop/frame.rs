@@ -128,11 +128,40 @@ fn edge(position: Point<Pixels>, extent: gpui::Size<Pixels>, shape: Shape) -> Op
 }
 
 fn buttons(width: Pixels, layout: WindowButtonLayout) -> impl Iterator<Item = (WindowButton, Bounds<Pixels>)> {
-    let place = move |button, x: f32| (button, Bounds::new(point(px(x), px((BAR - BUTTON) / 2.)), size(px(BUTTON), px(BUTTON))));
-    let right: Vec<_> = layout.right.into_iter().flatten().collect();
-    let start = f32::from(width) - MARGIN - BUTTON - STEP * right.len().saturating_sub(1) as f32;
-    let left = layout.left.into_iter().flatten().enumerate().map(move |(i, button)| place(button, MARGIN + STEP * i as f32));
-    left.chain(right.into_iter().enumerate().map(move |(i, button)| place(button, start + STEP * i as f32)))
+    let left = layout.left.into_iter().flatten();
+    let right = layout.right.into_iter().flatten();
+    let (before, after) = (left.clone().count(), right.clone().count());
+    let width = f32::from(width);
+    let span = |n: usize| {
+        if n == 0 {
+            0.
+        } else {
+            MARGIN + BUTTON + STEP * (n - 1) as f32
+        }
+    };
+    let compact = span(before) + span(after) > width;
+    let count = before + after;
+    left.chain(right).enumerate().map(move |(i, button)| {
+        let (x, side) = if compact {
+            let slot = width / count as f32;
+            let side = BUTTON.min(slot);
+            (slot * i as f32 + (slot - side) / 2., side)
+        } else if i < before {
+            (MARGIN + STEP * i as f32, BUTTON)
+        } else {
+            (
+                width - MARGIN - BUTTON - STEP * (count - i - 1) as f32,
+                BUTTON,
+            )
+        };
+        (
+            button,
+            Bounds::new(
+                point(px(x), px((BAR - side) / 2.)),
+                size(px(side), px(side)),
+            ),
+        )
+    })
 }
 
 fn part(position: Point<Pixels>, extent: gpui::Size<Pixels>, shape: Shape, layout: WindowButtonLayout) -> Option<Part> {
@@ -295,7 +324,7 @@ pub fn paint(window: &mut Window, cx: &mut App) {
     let hover = HOVER.get();
     for (button, bounds) in buttons(extent.width, layout) {
         let strength = if hover == Some(Part::Button(button)) { 0.2 } else { 0.08 };
-        window.paint_quad(fill(bounds, text.opacity(strength)).corner_radii(px(BUTTON / 2.)));
+        window.paint_quad(fill(bounds, text.opacity(strength)).corner_radii(bounds.size.width / 2.));
         let center = bounds.center();
         let at = |x: f32, y: f32| point(center.x + px(x), center.y + px(y));
         let mut path = PathBuilder::stroke(px(1.5));
@@ -470,6 +499,34 @@ mod tests {
         assert_eq!(at(897., 2., shape), Some(Part::Edge(ResizeEdge::Right)));
         assert_eq!(at(2., 300., shape), None);
         assert_eq!(at(450., 2., shape), Some(Part::Bar));
+    }
+
+    #[test]
+    fn each_button_in_a_narrow_bar_takes_its_own_click() {
+        use WindowButton::{Close, Maximize, Minimize};
+
+        let split = WindowButtonLayout {
+            left: [Some(Close), None, None],
+            right: [Some(Minimize), Some(Maximize), None],
+        };
+        let right = WindowButtonLayout {
+            left: [None; 3],
+            right: [Some(Minimize), Some(Maximize), Some(Close)],
+        };
+        for layout in [split, right] {
+            for width in [72., 80., 96., 100., 108., 8192.] {
+                let extent = size(px(width), px(300.));
+                let places: Vec<_> = buttons(extent.width, layout).collect();
+                assert_eq!(places.len(), 3);
+                for (button, bounds) in places {
+                    assert_eq!(
+                        part(bounds.center(), extent, free(), layout),
+                        Some(Part::Button(button))
+                    );
+                    assert!(bounds.left() >= px(0.) && bounds.right() <= extent.width);
+                }
+            }
+        }
     }
 
     #[test]
