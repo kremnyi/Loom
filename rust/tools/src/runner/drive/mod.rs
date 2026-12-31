@@ -379,7 +379,8 @@ pub(super) fn inspected_rows(
         if !clips.is_empty() {
             fields.set("clippedBy", Value::list(clips))
         }
-        fields.set("visible", Value::Bool(reach.visible.is_some() && !hidden));
+        let visible = reach.visible.is_some() && !hidden;
+        fields.set("visible", Value::Bool(visible));
         if !meets(frame.x, frame.width, bounds.width)
             || !meets(frame.y, frame.height, bounds.height)
         {
@@ -438,7 +439,7 @@ pub(super) fn inspected_rows(
         if topics.all && screen.flag(i, PropKey::Disabled) {
             fields.set("disabled", Value::Bool(true))
         }
-        if interactive {
+        if interactive && visible {
             fields.set("tappable", Value::Bool(true))
         }
         if query.detailed {

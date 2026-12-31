@@ -108,6 +108,27 @@ fn a_row_names_the_views_that_clip_it_and_tells_whether_it_is_seen() {
 }
 
 #[test]
+fn the_tree_only_marks_a_reachable_slider_as_tappable() {
+    for (look, reachable) in [
+        ("", true),
+        (".opacity(0)", false),
+        (".offset(x: 120)", false),
+    ] {
+        let source = format!(
+            r#"state amount = 0.5
+Slider(value: $amount, min: 0, max: 1).frame(width: 80, height: 30).id("amount"){look}"#
+        );
+        let rows = tree(&source, &[]);
+        let slider = rows
+            .iter()
+            .find(|r| r.string("id") == Some("amount"))
+            .unwrap();
+        assert_eq!(slider.field("visible").is_truthy(), reachable, "{look}");
+        assert_eq!(slider.field("tappable").is_truthy(), reachable, "{look}");
+    }
+}
+
+#[test]
 fn a_question_chooses_what_is_told_about_a_row() {
     let source = r##"VStack { VStack { Text("row").foreground("#0080ff").frame(width: 50, height: 12).id("row") }.id("inside") }.id("outer")"##;
     let color = row(source, "row", "Which COLOUR?");
