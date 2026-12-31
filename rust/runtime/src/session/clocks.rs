@@ -150,7 +150,7 @@ impl Clocks {
 
     fn paces(&self) -> impl Iterator<Item = &Subscriber> {
         self.entries.values().filter_map(|clock| match &clock.beat {
-            Beat::Frame { pace, .. } => pace.as_ref(),
+            Beat::Frame { pace, .. } if !self.held => pace.as_ref(),
             _ => None,
         })
     }
@@ -263,4 +263,21 @@ impl Turn<'_, '_> {
         let value = self.state.clocks.beat(index, self.state.pending.now);
         value.map_or(Ok(()), |value| self.deliver(slot, value))
     }
+}
+
+#[test]
+fn held_frames_request_no_wake_until_resumed() {
+    let mut clocks = Clocks::default();
+    let constants = crate::binary::Constants::default();
+    let arena = Arena::default();
+    let values = Values { constants: &constants, arena: &arena };
+    clocks.start(0, "time.frame", values, &[Value::Int(60)], Value::Null, 0., false).unwrap();
+    assert_eq!(clocks.paces().count(), 1);
+    clocks.held = true;
+    assert!(clocks.frames(1.).is_empty());
+    assert!(clocks.paces().next().is_none());
+    clocks.held = false;
+    assert_eq!(clocks.paces().count(), 1);
+    assert!(clocks.frames(2.).is_empty());
+    assert_eq!(clocks.frames(2.1).len(), 1);
 }
