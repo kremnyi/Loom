@@ -1269,5 +1269,6 @@ mod tests {
         }
         println!("PROBE folder: {:?}", folder(&home.join("empty")).map(|files| files.len()));
         fs::remove_dir_all(home).unwrap();
+        panic!("PROBE END");
     }
 }

@@ -264,5 +264,6 @@ mod tests {
         load(&["--scenario", "default"]);
         load(&["--mock", "/absent.json"]);
         fs::remove_dir_all(&folder).unwrap();
+        panic!("PROBE END");
     }
 }

@@ -960,4 +960,5 @@ fn zz_probe_scope() {
     println!("PROBE after big clock {}", scope.available_tokens(101.0));
     let bytes = bytes_with_strings(&scope_strings().iter().map(|_| "").take(0).collect::<Vec<&str>>());
     let _ = bytes;
+    panic!("PROBE END");
 }

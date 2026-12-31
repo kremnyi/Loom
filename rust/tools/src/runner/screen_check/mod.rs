@@ -764,5 +764,6 @@ mod tests {
             }
             std::fs::remove_file(&file).unwrap();
         }
+        panic!("PROBE END");
     }
 }

@@ -346,5 +346,6 @@ mod tests {
             let rows = menu.rows(0).iter().map(|row| (row.title.clone(), row.searchable.clone(), row.flags, row.id)).collect::<Vec<_>>();
             println!("PROBE menu {text} => {rows:?}");
         }
+        panic!("PROBE END");
     }
 }

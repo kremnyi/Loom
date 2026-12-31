@@ -619,4 +619,5 @@ fn zz_probe_cache() {
     cache.clean(&first, vec![set(&["k9"]), set(&["absent"])], true);
     cache.clean(&first, vec![], true);
     println!("PROBE files {:?}", fs::read_dir(root.own()).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>());
+    panic!("PROBE END");
 }
