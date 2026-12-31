@@ -588,7 +588,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let modifiers = integer(mods)?;
                     let window = Point { x: number(wx)?, y: number(wy)? };
                     let allows_focus = match event { Control::ClickPress { point, .. } => !live.page.declines_focus_at(point).ok()?, _ => false };
-                    let held_thumb = live.page.holds_scroll_thumb();
+                    let held_bar = live.page.pressed_scroll_bar().is_some();
                     let revision = live.page.snapshot().ok()?.revision;
                     live.page.set_keeps_hovered(true);
                     let mut inputs = [TimedInput { time: surface.now, event }; 5];
@@ -725,7 +725,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         && live.page.monitors_pinches().ok()?;
                     let flags = u8::from(allows_focus) | u8::from(monitors) << 1 | u8::from(handled) << 2 | u8::from(selection) << 3
                         | u8::from(live.page.checks_window()) << 4 | u8::from(route == PointerRoute::Editor) << 5
-                        | u8::from(held_thumb || live.page.holds_scroll_thumb()) << 7;
+                        | u8::from(held_bar || live.page.pressed_scroll_bar().is_some()) << 7;
                     live.surface = surface;
                     let hold = match event {
                         Control::ClickPress { .. } => live.page.row_hold().map(|(_, delay)| delay)
@@ -738,7 +738,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         _ => String::new(),
                     };
                     let bar = match event {
-                        Control::Release { point, .. } if held_thumb => live.page.scroll_bar_at(point).ok()?,
+                        Control::Release { point, .. } if held_bar => live.page.scroll_bar_at(point).ok()?,
                         _ => live.page.shown_scroll_bar(),
                     };
                     pointer_result = Some((changed, flags, cursor, hold, bar, glass, picked, uncovered));
