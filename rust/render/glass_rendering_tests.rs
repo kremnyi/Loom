@@ -2010,3 +2010,26 @@ HStack(spacing: 4) {
     assert_eq!(released, held);
     assert_eq!(held, [88, 162]);
 }
+
+#[test]
+fn wide_glass_probe() {
+    let _guard = exclusive();
+    glass::set_window_effects(true);
+    let pane = ".glass(radius: 10)";
+    for (label, spacing, boxes) in [
+        ("near", 5, vec![(10, 40), (100, 40)]),
+        ("far", 5, vec![(10, 40), (4400, 40)]),
+        ("wide member", 5, vec![(10, 40), (100, 4200)]),
+        ("wide alone", 0, vec![(100, 4200)]),
+    ] {
+        glass::reset();
+        let body: Vec<String> = boxes.iter().map(|&(x, w)| glass_box(x, 20, w, 40, pane)).collect();
+        let src = format!(
+            "ZStack(alignment: .topLeading) {{\n{}\n}}.frame(width: 4600, height: 100).glassGroup(spacing: {spacing})",
+            body.join("\n")
+        );
+        let mut stage = GlassStage::open(&src, 4600., 100.);
+        let drawn = stage.glass_bounds(0.);
+        eprintln!("PROBE {label}: {drawn:?}");
+    }
+}
