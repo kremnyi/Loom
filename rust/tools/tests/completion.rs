@@ -2100,6 +2100,42 @@ fn hover_resolves_parameter_labels_after_comments_and_interpolations() {
 }
 
 #[test]
+fn geometry_shader_effects_and_selected_are_offered_and_described() {
+    let mut client = Client::new(Host::default());
+    for (name, partial, inserted, argument, help) in [
+        ("geometry", "geom", "geometry($)", "$size", ".geometry(size: $binding) #0"),
+        (
+            "colorEffect",
+            "colorEff",
+            "colorEffect()",
+            "\"tint\"",
+            ".colorEffect(name: string, args..., animated?: bool) #0",
+        ),
+        (
+            "distortionEffect",
+            "distort",
+            "distortionEffect()",
+            "\"wave\"",
+            ".distortionEffect(name: string, args..., animated?: bool) #0",
+        ),
+        (
+            "layerEffect",
+            "layerEff",
+            "layerEffect()",
+            "\"glow\"",
+            ".layerEffect(name: string, args..., animated?: bool) #0",
+        ),
+        ("selected", "selected", "selected()", "true", ".selected(value: bool) #0"),
+    ] {
+        let offered = client.inserted(&format!("Image(\"a\").{partial}‸"));
+        assert_eq!(offered.split(' ').next(), Some(inserted), "{name}");
+        assert_eq!(client.help(&format!("Image(\"a\").{name}(‸{argument})")), help);
+        let hover = client.hover(&format!("Image(\"a\").{name}‸({argument})"));
+        assert!(hover.contains("*modifier · Modifiers · "), "{name}: {hover}");
+    }
+}
+
+#[test]
 fn a_scene_offers_its_nodes_their_modifiers_and_its_library() {
     let mut client = Client::new(Host::default());
     let scene = |inside: &str| format!("Scene3D(camera: .perspective()) {{\n    {inside}");
