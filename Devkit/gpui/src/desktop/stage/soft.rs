@@ -15,7 +15,7 @@ pub(in crate::desktop) use below::{Look, Place, Texels};
 pub(super) use flat::{cut_corners, flatten, lift_full, split_fade};
 pub use glyphs::with_glyphs;
 use still::EDGE_CELLS;
-use super::{Contours, Group as Layer, Fill, PathStyleKey, Shape, Step, Stop, as_painted, corners, hidden, layer, loom_glass_supported, media, rect, replay::Pictures, stage};
+use super::{Contours, Group as Layer, Fill, PATH_CACHE_STEPS, PathStyleKey, Shape, Step, Stop, as_painted, corners, hidden, layer, loom_glass_supported, media, rect, replay::Pictures, stage};
 use crate::desktop::{
     blend::{self, Blend, Tint},
     blur::{self, MAX_TURNED_SIDE, blur, blur_last},
@@ -38,6 +38,11 @@ use std::{
     sync::{Arc, LazyLock},
     time::Duration,
 };
+
+#[cfg(test)]
+thread_local! {
+    static PATHS_DRAWN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 fn is_painted(items: &[super::Item], stops: &[Stop], area: &Bounds<Pixels>) -> bool {
     let holds = |bounds: Bounds<Pixels>, clip: &Bounds<Pixels>| bounds.intersect(clip).intersect(area) == *area;
@@ -142,6 +147,11 @@ const MOVING_AREA: f32 = MAX_SIDE * MAX_SIDE / 2.;
 const MIXED_AREA: f32 = 2. * MAX_SIDE * MAX_SIDE;
 const KAPPA: f32 = 0.552_284_8;
 const GRID: f32 = 64.;
+
+pub(super) struct Alone {
+    look: ([u32; 2], Transform, Option<Bounds<Pixels>>, Hsla),
+    map: Option<Pixmap>,
+}
 
 pub(super) struct Drawn {
     item: usize,
@@ -996,12 +1006,28 @@ impl Group {
                 }
                 Part::Path(index, bounds, ink) => {
                     let drawn = &drawn[*index].contours;
+                    let look = match ink {
+                        Ink::Solid(color) if rows.is_empty() && drawn.steps.len() > PATH_CACHE_STEPS && idx > 0 && matches!(self.parts[idx - 1].1, Part::Layer(Layer::Keep { clears: true }, _)) => {
+                            Some((size, view, mask.map(|_| clip.intersect(&self.bounds)), *color))
+                        }
+                        _ => None,
+                    };
+                    let is_known = look.is_some_and(|look| drawn.alone.borrow().as_ref().is_some_and(|alone| alone.look == look));
+                    if is_known && let Some(alone) = drawn.alone.borrow().as_ref().and_then(|alone| alone.map.as_ref()) {
+                        map.data_mut().copy_from_slice(alone.data());
+                        continue;
+                    }
                     let (Some(path), Some(paint)) = (drawn.soft_path.get_or_init(|| outline(&drawn.steps)).as_ref(), ink.paint(bounds)) else { continue };
+                    #[cfg(test)]
+                    PATHS_DRAWN.with(|count| count.set(count.get() + 1));
                     match drawn.style {
                         PathStyleKey::Fill(even_odd) => map.fill_path(&path, &paint, rule(even_odd), view, mask),
                         PathStyleKey::Stroke { width, cap, join, miter } => {
                             map.stroke_path(&path, &paint, &stroke(f32::from_bits(width), f32::from_bits(miter), cap, join, &drawn.dash, 0.), view, mask);
                         }
+                    }
+                    if let Some(look) = look {
+                        *drawn.alone.borrow_mut() = Some(Alone { look, map: is_known.then(|| map.clone()) });
                     }
                 }
                 Part::Shadow(bounds, radii, sigma, color) => {
@@ -2857,7 +2883,7 @@ pub(crate) fn effect_end(kind: u32, time: f32, x: f32, y: f32, w: f32, h: f32, a
 #[cfg(test)]
 mod tests {
     use super::super::{
-        STAGE, begin, layer::{loom_fade_begin, loom_fade_end, loom_mix_end, loom_round_begin, loom_round_end}, loom_blend, loom_clip_pop, loom_clip_push, loom_gradient, loom_gradient_stop, loom_path_begin, loom_path_close, loom_path_fill, loom_path_line, loom_path_move,
+        STAGE, begin, layer::{loom_fade_begin, loom_fade_end, loom_mix_end, loom_round_begin, loom_round_end}, loom_blend, loom_clip_pop, loom_clip_push, loom_gradient, loom_gradient_stop, loom_group_begin, loom_group_end, loom_group_next, loom_path_begin, loom_path_close, loom_path_fill, loom_path_line, loom_path_move,
         loom_path_stroke, loom_quad, loom_shadow, loom_smooth_corners, replay::{loom_record_begin, loom_record_end}, reset,
     };
     use super::*;
@@ -4605,6 +4631,50 @@ mod tests {
         square(0., 0.);
         assert!(effect(1, 1., [0., 0., 40., 40.], &[]));
         assert_eq!(STAGE.with_borrow(|s| s.layers.canvases.len()), 1);
+        reset();
+    }
+
+    #[test]
+    fn a_long_path_under_a_moving_light_is_drawn_once() {
+        let _guard = exclusive();
+        let frame = |light: f32, x: f32, color: u32, clip: f32| {
+            start_plain();
+            loom_clip_push(0., 0., 400., clip);
+            assert!(loom_group_begin(20., 30., 200., 60., true));
+            loom_gradient(20.);
+            loom_gradient_stop(light, 0x30406080);
+            loom_gradient_stop(light + 0.3, 0xffffffff);
+            loom_quad(20., 30., 200., 60., 0., 0., 0., 0., 0, 0., 0);
+            loom_group_next();
+            loom_path_begin();
+            loom_path_move(x, 40.);
+            for i in 1..60 {
+                loom_path_line(x + i as f32 * 3., 40. + (i % 2) as f32 * 12.3);
+            }
+            loom_path_stroke(color, 2.5, 1, 1);
+            loom_group_end(0, 1.);
+            loom_clip_pop();
+            let image = images().pop().unwrap().1;
+            sweep();
+            stage(|s| s.sweep_long_paths());
+            image.as_bytes(0).unwrap().to_vec()
+        };
+        let looks = [(24., 0x000000ff, 400.), (24., 0x000000ff, 400.), (24., 0x000000ff, 400.), (24., 0x000000ff, 400.), (24.5, 0x000000ff, 400.), (24., 0x00000080, 400.), (24., 0x000000ff, 47.5), (24., 0x000000ff, 47.5), (24., 0x000000ff, 47.5)];
+        let light = |i: usize| i as f32 * 0.07;
+        reset();
+        PATHS_DRAWN.set(0);
+        let mut counts = Vec::new();
+        let moving: Vec<_> = looks.iter().enumerate().map(|(i, &(x, color, clip))| {
+            let shown = frame(light(i), x, color, clip);
+            counts.push(PATHS_DRAWN.get());
+            shown
+        }).collect();
+        for (i, (&(x, color, clip), shown)) in looks.iter().zip(&moving).enumerate() {
+            reset();
+            assert!(frame(light(i), x, color, clip) == *shown, "frame {i}");
+        }
+        assert!(moving[0] != moving[1] && moving[3].iter().any(|byte| *byte > 0));
+        assert_eq!(counts, [1, 2, 2, 2, 3, 4, 5, 6, 6]);
         reset();
     }
 }

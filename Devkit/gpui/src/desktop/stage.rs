@@ -172,11 +172,12 @@ struct Contours {
     dash: Vec<f32>,
     path: OnceCell<Option<Path>>,
     soft_path: OnceCell<Option<tiny_skia::Path>>,
+    alone: RefCell<Option<soft::Alone>>,
 }
 
 impl Contours {
     fn new(style: PathStyleKey, steps: &[Step], dash: &[f32]) -> Rc<Self> {
-        Rc::new(Self { style, steps: steps.to_vec(), dash: dash.to_vec(), path: OnceCell::new(), soft_path: OnceCell::new() })
+        Rc::new(Self { style, steps: steps.to_vec(), dash: dash.to_vec(), path: OnceCell::new(), soft_path: OnceCell::new(), alone: RefCell::default() })
     }
 
     fn path(&self) -> Option<&Path> {
