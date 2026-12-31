@@ -19,7 +19,7 @@ final class MovingMaskTests: XCTestCase {
     }
 
     func testAShimmerIsAsWideAsTheGradientOnTheMac() throws {
-        for (time, stops) in [(0, SpoilerDustPlan.shimmerFromLocations), (Double(1.6).nextDown, SpoilerDustPlan.shimmerToLocations)] {
+        for (time, stops) in [(0, [-0.6, -0.3, 0]), (Double(1.6).nextDown, [1, 1.3, 1.6])] {
             let mask = try XCTUnwrap(LoomMovingMask("shimmer", width: 200, at: time))
             for (edge, stop) in zip([mask.center - mask.reach, mask.center, mask.center + mask.reach], stops) { XCTAssertEqual(Double(edge), 200 * stop, accuracy: 1e-6) }
         }
