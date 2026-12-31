@@ -278,7 +278,9 @@ fn copied(page: &mut Page, at: [f64; 2]) -> String {
 }
 
 fn words_page(content: &str) -> (Page, [f64; 4]) {
-    let page = opened(&format!("VStack(alignment: .leading) {{ {content} }}"), vec![0]);
+    let at = content.rfind("\n        VStack").map_or(0, |found| found + 1);
+    let (head, body) = content.split_at(at);
+    let page = opened(&format!("{head}VStack(alignment: .leading) {{ {body} }}"), vec![0]);
     let frame = places(&page)[0];
     (page, frame)
 }
@@ -337,6 +339,40 @@ fn a_triple_click_takes_the_paragraph_under_the_pointer() {
     let (mut page, [x, y, _, height]) = words_page(r#"Text("first line\nsecond line").selectable()"#);
     assert_eq!(clicked(&mut page, [x + 4., y + height / 4.], 3), "first line");
     assert_eq!(clicked(&mut page, [x + 4., y + height * 0.75], 3), "second line");
+}
+
+#[test]
+fn a_double_click_finds_the_words_of_an_indented_first_line_where_they_are_drawn() {
+    let _guard = exclusive();
+    let words = |indent: &str, row: f64, shift: f64| {
+        let (mut page, [x, y, width, height]) = words_page(&format!(r#"Text("alpha beta\ngamma delta"){indent}.frame(width: 300).selectable()"#));
+        (0..(width - shift) as usize)
+            .step_by(3)
+            .map(|step| clicked(&mut page, [x + shift + step as f64 + 0.5, y + height * row], 2))
+            .collect::<Vec<_>>()
+    };
+    let plain = words("", 0.25, 39.);
+    let indented = words(".firstLineIndent(39)", 0.25, 39.);
+    assert!(plain.iter().any(|word| word == "beta"), "{plain:?}");
+    assert_eq!(words("", 0.25, 0.)[..20], indented[..20]);
+    assert_eq!(words("", 0.75, 0.)[..20], words(".firstLineIndent(39)", 0.75, 0.)[..20]);
+}
+
+#[test]
+fn a_hidden_container_drops_the_selection() {
+    let _guard = exclusive();
+    let (_, [x, y, width, height]) = words_page(r#"Text("Hello brave world").selectable()"#);
+    let (mut page, _) = words_page(
+        r#"state gone = false
+        on hide() { gone = true }
+        VStack(alignment: .leading) { Text("Hello brave world").selectable() }.hidden(gone)"#,
+    );
+    let at = [x + width / 2., y + height / 2.];
+    assert_eq!(clicked(&mut page, at, 2), "brave");
+    assert_eq!(copied(&mut page, at), "brave");
+    page.send(&[int(1), text("hide"), list(&[])]);
+    let after = selected(&mut page, at, 1 << 18, list(&[int(4), text("c")])).unwrap_or_default();
+    assert_eq!(after, (String::new(), String::new()));
 }
 
 fn lines_at_width_30(words: &str) -> (f64, f64) {

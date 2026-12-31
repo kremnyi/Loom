@@ -191,6 +191,7 @@ impl Selection {
         let instance = snap.layout.mounted_instance(self.identity)?;
         selectable(snap, instance)?;
         if self.direct && loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
+        if !self.direct && snap.layout.is_hidden(snap.layout.element(instance as usize)?) { return None }
         let spot = snap.layout.text_spot(snap.session, instance, Point::default()).ok()??;
         if spot.text != self.spot.text { return None }
         if instance != self.spot.instance { self.cached.clear(); }
