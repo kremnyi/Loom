@@ -473,6 +473,31 @@ mod tests {
     }
 
     #[test]
+    fn each_button_in_a_narrow_bar_takes_its_own_click() {
+        use WindowButton::{Close, Maximize, Minimize};
+
+        let split = WindowButtonLayout {
+            left: [Some(Close), None, None],
+            right: [Some(Minimize), Some(Maximize), None],
+        };
+        let right = WindowButtonLayout {
+            left: [None; 3],
+            right: [Some(Minimize), Some(Maximize), Some(Close)],
+        };
+        for layout in [split, right] {
+            for width in [72., 80., 96., 100., 108., 8192.] {
+                let extent = size(px(width), px(300.));
+                let places: Vec<_> = buttons(extent.width, layout).collect();
+                assert_eq!(places.len(), 3);
+                for (button, bounds) in places {
+                    assert_eq!(part(bounds.center(), extent, free(), layout), Some(Part::Button(button)));
+                    assert!(bounds.left() >= px(0.) && bounds.right() <= extent.width);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn buttons_stand_on_the_sides_the_settings_name() {
         let layout = WindowButtonLayout {
             left: [Some(WindowButton::Close), None, None],
