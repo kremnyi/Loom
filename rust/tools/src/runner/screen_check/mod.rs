@@ -726,4 +726,43 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         assert_eq!(results, [Ok(true), Err("no picture".into())]);
     }
+
+    #[test]
+    fn zz_probe_check() {
+        let sources = [
+            ("empty", "state rows: [String] = []\nScroll { VStack { ForEach(rows, id: \\.self) { row in Text(row) } } }"),
+            ("one", "state rows = [[\"id\": 1, \"title\": \"A b\"]]\nScroll { VStack { ForEach(rows, id: \\.id) { row in Text(row.title) } } }"),
+            ("list", "state rows = [[\"id\": 1, \"title\": \"\u{5e9}\u{5dc}\u{5d5}\u{5dd} e\u{301}\"]]\nList(rows, id: \\.id) { row in Text(row.title) }"),
+            ("big", "state rows = [[\"id\": 9223372036854775807, \"title\": \"A\"], [\"id\": 1000001, \"title\": \"B\"]]\nList(rows, id: \\.id) { row in Text(row.title) }"),
+            ("strid", "state rows = [[\"id\": \"a\", \"title\": \"A\"], [\"id\": \"a-2\", \"title\": \"B\"]]\nList(rows, id: \\.id) { row in Text(row.title) }"),
+            ("nested", "state groups = [[\"id\": 1, \"rows\": [[\"id\": 2, \"title\": \"A\"]]]]\nList(groups, id: \\.id) { group in VStack { ForEach(group.rows, id: \\.id) { row in Text(row.title) } } }"),
+            ("blank", "Spacer()"),
+            ("anim", "Text(\"x\").keyframes(rotation: [0, 360], duration: 1, repeat: true)"),
+        ];
+        for (name, source) in sources {
+            let file = std::env::temp_dir().join(format!("zz-check-{name}-{}.loom", std::process::id()));
+            std::fs::write(&file, source).unwrap();
+            for (data, steps, size) in [(None, None, None), (Some("one,none,one"), Some("scroll,scroll,close,open"), Some((1., 1.))), (Some(""), Some(""), None), (Some("many"), Some("resize"), Some((100., 100.)))] {
+                let request = Request {
+                    data,
+                    steps,
+                    find: Some("rows-jump"),
+                    size,
+                    scale: None,
+                    theme: None,
+                    media: None,
+                    icons: None,
+                    pictures: None,
+                    paint: &|_, _, _| Err("no picture".into()),
+                };
+                let report = run(&file, &Environment::default(), &Scenario::default(), &request);
+                let said = report.map(|report| {
+                    let runs = report.runs.iter().map(|run| format!("{} rows={} width={}", run.data, run.rows, run.size.width)).collect::<Vec<_>>();
+                    format!("{runs:?} {}", report.text())
+                });
+                println!("PROBE {name} {data:?} {steps:?} {size:?}: {said:?}");
+            }
+            std::fs::remove_file(&file).unwrap();
+        }
+    }
 }

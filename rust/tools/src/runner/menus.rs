@@ -331,4 +331,20 @@ mod tests {
         assert_eq!(new.rows(after.source).len(), 2);
         assert_ne!(old.rows(0)[0].id, new.rows(0)[0].id);
     }
+
+    #[test]
+    fn zz_probe_menu() {
+        for text in [
+            "[]", r#"[{"separator":true}]"#, r#"[""]"#, r#"[null]"#, r#"[1.5, -9223372036854775808, true]"#,
+            r#"["אאאאאאאאאאאאאאאאאאאאאאאאאאאאאאאאאאא", "é́́ 👨‍👩‍👧 1️⃣ © ™ #"]"#,
+            r#"[{"title":"A","items":[{"title":"B","items":[{"separator":true}],"omitEmpty":true}],"omitEmpty":true}]"#,
+            r#"[{"slider":{"min":-1e308,"max":1e308}},{"slider":{}},{"slider":{"min":5,"max":5}},{"strip":[{"id":null}]}]"#,
+            r#"[{"id":"a","title":"x"},{"id":"a","title":"y"},{"title":"z","id":0},"w"]"#,
+            r#"[{"title":"","spans":[{"text":"Hi"}]},{"spans":["a","b"]},{"title":"t","enabled":0,"checked":"","wrap":-4}]"#,
+        ] {
+            let menu = read(text);
+            let rows = menu.rows(0).iter().map(|row| (row.title.clone(), row.searchable.clone(), row.flags, row.id)).collect::<Vec<_>>();
+            println!("PROBE menu {text} => {rows:?}");
+        }
+    }
 }

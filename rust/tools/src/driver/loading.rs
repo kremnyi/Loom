@@ -241,4 +241,28 @@ mod tests {
         assert_eq!(fixture_steps(&scenario(r#"[{"key":"down"}]"#)).unwrap_err(), "scenario action key is not supported here");
         assert_eq!(fixture_steps(&scenario(r#"[{"tap":"a","key":"b"}]"#)).unwrap_err(), "each scenario action is one command");
     }
+
+    #[test]
+    fn zz_probe_load() {
+        let folder = std::env::temp_dir().join(format!("zz-load-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let write = |name: &str, text: &str| fs::write(folder.join(name), text).unwrap();
+        write("card.loom", "\u{feff}state name = \"\"\nText(name)");
+        write("card.mock.json", "\u{feff}{\"state\":{\"name\":\"Ann\"}}");
+        write("Localizable.strings", "\u{feff}\"Greeting\" = \"Hello\";");
+        write("desktop.json", "\u{feff}{\"card\":{\"width\":300}}");
+        let load = |args: &[&str]| {
+            let screen = folder.join("card.loom").display().to_string();
+            let args = [screen.as_str()].iter().chain(args).map(|arg| arg.to_string()).collect::<Vec<_>>();
+            let loaded = Options::parse(&args).and_then(|mut options| options.load().map(|loaded| (loaded.size, loaded.title, loaded.scenario.state, loaded.setup.env.strings.len(), options.steps)));
+            println!("PROBE load {args:?}: {loaded:?}");
+        };
+        load(&[]);
+        load(&["--size", "0x0"]);
+        load(&["--size", "-5x1e300"]);
+        load(&["--wait", "-1", "--select", "0,0,1,1,-5", "--preedit", "\u{5d0}e\u{301}@9,2", "--scale", "-3"]);
+        load(&["--scenario", "default"]);
+        load(&["--mock", "/absent.json"]);
+        fs::remove_dir_all(&folder).unwrap();
+    }
 }

@@ -950,3 +950,14 @@ fn two_pages_with_different_clocks_count_elapsed_time_independently() {
     .unwrap();
     assert_eq!(session_scope.pending_messages(), 1);
 }
+
+#[test]
+fn zz_probe_scope() {
+    let scope = DocumentScope::with_clock(100.0);
+    println!("PROBE tokens {} {} {} {}", scope.available_tokens(100.0), scope.available_tokens(-1e300), scope.available_tokens(1e300), scope.available_tokens(f64::NAN));
+    scope.set_clock(1e300);
+    scope.set_clock(100.0);
+    println!("PROBE after big clock {}", scope.available_tokens(101.0));
+    let bytes = bytes_with_strings(&scope_strings().iter().map(|_| "").take(0).collect::<Vec<&str>>());
+    let _ = bytes;
+}

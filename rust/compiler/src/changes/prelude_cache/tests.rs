@@ -597,3 +597,26 @@ fn a_broken_own_index_lets_the_one_of_the_app_be_taken() {
     let rebuilt = PreludeCache::new(build(), root.folder("abi-2", OWN_KEY), root.bundled("bundled 2 9"), None);
     assert_eq!(rebuilt.restore("prelude", SKIN, true), Some(own));
 }
+
+#[test]
+fn zz_probe_cache() {
+    let root = Root::new();
+    let cache = root.cache();
+    let mut stored = copy("k1", Compiled::Memory);
+    println!("PROBE store {} load {:?}", cache.store("a.b", &stored, b""), cache.load("a.b", "k1").map(|c| c.entry.compiled));
+    println!("PROBE empty doc {:?}", cache.document("a.b", "k1"));
+    stored.modules.clear();
+    println!("PROBE rtl {} {:?}", cache.store("\u{5d0}e\u{301}", &stored, b"x"), cache.document("\u{5d0}e\u{301}", "k1"));
+    println!("PROBE other id {:?} then {:?}", cache.document("a.b", "k1"), cache.document("\u{5d0}e\u{301}", "k1"));
+    println!("PROBE bad keys {} {}", cache.store("a", &copy("", Compiled::Memory), b"x"), cache.store("a", &copy("../x", Compiled::Memory), b"x"));
+    let first = table(screens(), &["z.z"]);
+    println!("PROBE index {}", cache.store_index(&first));
+    println!("PROBE restore {:?}", cache.restore("prelude", SKIN, false));
+    let none = table(Vec::new(), &[]);
+    println!("PROBE empty index {} restore {:?}", cache.store_index(&none), root.cache().restore("prelude", SKIN, false).map(|t| t.entries.len()));
+    let big = "r".repeat(300 << 10);
+    println!("PROBE huge failure store {} load {:?}", cache.store("a", &copy("k9", failure(&big)), b""), cache.load("a", "k9").map(|_| ()));
+    cache.clean(&first, vec![set(&["k9"]), set(&["absent"])], true);
+    cache.clean(&first, vec![], true);
+    println!("PROBE files {:?}", fs::read_dir(root.own()).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>());
+}

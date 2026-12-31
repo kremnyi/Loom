@@ -1247,4 +1247,27 @@ mod tests {
         assert!(!failed.is_empty());
         assert_eq!(open_sounds(&absent, true, false).unwrap_err(), format!("no own sounds: {failed}"));
     }
+
+    #[test]
+    fn zz_probe_sounds() {
+        let home = std::env::temp_dir().join(format!("zz-sounds-{}", std::process::id()));
+        fs::create_dir_all(home.join("empty")).unwrap();
+        fs::write(home.join("a.wav"), wave(1000, 0.1)).unwrap();
+        let open = |name: &str, text: &[u8], found: bool| {
+            fs::write(home.join(name), text).unwrap();
+            let said = SoundFiles::new(&home.join(name), found, DEFAULT_MOST_BYTES, "", Reporter::standard());
+            println!("PROBE {name} found={found}: {:?}", said.map(|files| { let mut all = files.paths.keys().cloned().collect::<Vec<_>>(); all.sort(); all }));
+        };
+        for found in [false, true] {
+            open("plain.json", br#"{"a":"a.wav"}"#, found);
+            open("bom.json", b"\xef\xbb\xbf{\"a\":\"a.wav\"}", found);
+            open("empty.json", b"{}", found);
+            open("rtl.json", "{\"\u{5d0}\u{301}\":\"a.wav\",\"e\\u0301\":\"a.wav\",\"\\ud83d\\ude00\":\"./x/../a.wav\"}".as_bytes(), found);
+            open("twice.json", br#"{"a":"a.wav","a":"a.wav"}"#, found);
+            open("escape.json", br#"{"a":"a\/..\/a.wav"}"#, found);
+            open("long.json", format!("{{\"{}\":\"a.wav\"}}", "x".repeat(201)).as_bytes(), found);
+        }
+        println!("PROBE folder: {:?}", folder(&home.join("empty")).map(|files| files.len()));
+        fs::remove_dir_all(home).unwrap();
+    }
 }
