@@ -179,7 +179,7 @@ const EMOJI_MODIFIER_BASE: &[(u32, u32)] = &[
     (0x1f9cd, 0x1f9cf),
     (0x1f9d1, 0x1f9dd),
     (0x1fac3, 0x1fac5),
-    (0x1faf0, 0x1faf8),
+    (0x1faf0, 0x1fafa),
 ];
 
 fn is_emoji_modifier_base(scalar: char) -> bool {
