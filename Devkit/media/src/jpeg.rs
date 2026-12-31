@@ -1,8 +1,11 @@
 use super::Size;
+use super::colors::MAX_PROFILE;
 use image::{
     ColorType, ImageDecoder, ImageError, ImageFormat, ImageResult, error::DecodingError,
     metadata::Orientation,
 };
+use moxcms::{ColorProfile, DataColorSpace, Layout, Transform8BitExecutor, TransformOptions};
+use std::{panic::catch_unwind, sync::Arc};
 use zune_jpeg::{
     JpegDecoder, JpegScale,
     zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions},
@@ -22,6 +25,7 @@ pub(super) struct Jpeg<'a> {
     scale: Option<JpegScale>,
     size: (u32, u32),
     is_gray: bool,
+    inks: Option<Arc<Transform8BitExecutor>>,
 }
 
 impl<'a> Jpeg<'a> {
@@ -41,9 +45,20 @@ impl<'a> Jpeg<'a> {
                 (Some(scale), size)
             }
         };
-        let is_gray = decoder.input_colorspace()? == ColorSpace::Luma;
+        let input = decoder.input_colorspace()?;
+        let is_gray = input == ColorSpace::Luma;
+        let inks = matches!(input, ColorSpace::CMYK | ColorSpace::YCCK)
+            .then(|| {
+                let profile = decoder
+                    .icc_profile()
+                    .filter(|profile| profile.len() <= MAX_PROFILE)?;
+                catch_unwind(|| of_inks(&profile)).ok()?
+            })
+            .flatten();
         let shown = if is_gray {
             ColorSpace::Luma
+        } else if inks.is_some() {
+            ColorSpace::CMYK
         } else {
             ColorSpace::RGB
         };
@@ -53,8 +68,24 @@ impl<'a> Jpeg<'a> {
             scale,
             size,
             is_gray,
+            inks,
         })
     }
+}
+
+fn of_inks(profile: &[u8]) -> Option<Arc<Transform8BitExecutor>> {
+    let source = ColorProfile::new_from_slice(profile)
+        .ok()
+        .filter(|source| source.color_space == DataColorSpace::Cmyk)?;
+    let srgb = ColorProfile::new_srgb();
+    source
+        .create_transform_8bit(
+            Layout::Rgba,
+            &srgb,
+            Layout::Rgb,
+            TransformOptions::default(),
+        )
+        .ok()
 }
 
 fn reduced(
@@ -110,7 +141,7 @@ impl ImageDecoder for Jpeg<'_> {
     }
 
     fn icc_profile(&mut self) -> ImageResult<Option<Vec<u8>>> {
-        Ok(self.decoder.icc_profile())
+        Ok(self.decoder.icc_profile().filter(|_| self.inks.is_none()))
     }
 
     fn orientation(&mut self) -> ImageResult<Orientation> {
@@ -120,13 +151,30 @@ impl ImageDecoder for Jpeg<'_> {
     }
 
     fn read_image(mut self, pixels: &mut [u8]) -> ImageResult<()> {
-        let read = match self.scale {
-            Some(scale) => self.decoder.decode_scaled_into(scale, pixels),
-            None => self.decoder.decode_into(pixels),
+        let failed =
+            |error| ImageError::Decoding(DecodingError::new(ImageFormat::Jpeg.into(), error));
+        let mut raw = Vec::new();
+        if self.inks.is_some() {
+            raw.resize(pixels.len() / 3 * 4, 0);
+        }
+        let out = if self.inks.is_some() {
+            &mut raw[..]
+        } else {
+            &mut *pixels
         };
-        read.map_err(|error| {
-            ImageError::Decoding(DecodingError::new(ImageFormat::Jpeg.into(), error))
-        })
+        match self.scale {
+            Some(scale) => self.decoder.decode_scaled_into(scale, out),
+            None => self.decoder.decode_into(out),
+        }
+        .map_err(|error| failed(error.to_string()))?;
+        if let Some(inks) = self.inks {
+            for sample in &mut raw {
+                *sample = !*sample;
+            }
+            inks.transform(&raw, pixels)
+                .map_err(|error| failed(error.to_string()))?;
+        }
+        Ok(())
     }
 
     fn read_image_boxed(self: Box<Self>, pixels: &mut [u8]) -> ImageResult<()> {
@@ -136,7 +184,7 @@ impl ImageDecoder for Jpeg<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::Jpeg;
+    use super::{ColorSpace, DecoderOptions, Jpeg, JpegDecoder, ZCursor};
     use crate::Media;
     use image::{GrayImage, ImageEncoder, ImageFormat, Rgb, RgbImage, codecs::jpeg::JpegEncoder};
     use moxcms::ColorProfile;
@@ -198,6 +246,84 @@ mod tests {
             shown += 1;
         }
         assert!(shown > 500, "only {shown} photos opened");
+    }
+
+    fn profile_of_cyan_alone() -> Vec<u8> {
+        let words = |values: &[u32]| {
+            values
+                .iter()
+                .flat_map(|v| v.to_be_bytes())
+                .collect::<Vec<_>>()
+        };
+        let identity: Vec<u8> = (0..=255).collect();
+        let mut table = [b"mft1".as_slice(), &[0; 4], &[4, 3, 2, 0]].concat();
+        table.extend(words(&[0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x10000]));
+        table.extend(identity.repeat(4));
+        table.extend((0..16).flat_map(|corner| [if corner < 8 { 255 } else { 0 }, 128, 128]));
+        table.extend(identity.repeat(3));
+        let size = 144 + table.len() as u32;
+        let mut profile = words(&[size, 0, 0x0240_0000]);
+        profile.extend(b"prtrCMYKLab ");
+        profile.resize(36, 0);
+        profile.extend(b"acsp");
+        profile.resize(68, 0);
+        profile.extend(words(&[0xf6d6, 0x10000, 0xd32d]));
+        profile.resize(128, 0);
+        profile.extend(words(&[
+            1,
+            u32::from_be_bytes(*b"A2B0"),
+            144,
+            table.len() as u32,
+        ]));
+        profile.extend(table);
+        profile
+    }
+
+    #[test]
+    fn a_cmyk_photo_takes_its_colors_from_its_profile() {
+        let photo: &[u8] = include_bytes!("../fixtures/cmyk.jpg");
+        let profile = profile_of_cyan_alone();
+        let length = (profile.len() as u16 + 16).to_be_bytes();
+        let data = [
+            &photo[..2],
+            &[0xff, 0xe2],
+            &length,
+            b"ICC_PROFILE\0\x01\x01",
+            &profile,
+            &photo[2..],
+        ]
+        .concat();
+        let media = Media::open(&data).unwrap();
+        let mut pixels = vec![0; media.size.bytes];
+        media.render(0., &mut pixels).unwrap();
+        for pixel in pixels.as_chunks::<4>().0 {
+            let [red, green, blue, alpha] = *pixel;
+            assert!(
+                red.abs_diff(green) <= 4 && green.abs_diff(blue) <= 4 && alpha == 255,
+                "{pixel:?}"
+            );
+        }
+        let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::CMYK);
+        let raw = JpegDecoder::new_with_options(ZCursor::new(photo), options)
+            .decode()
+            .unwrap();
+        for (raw, pixel) in raw.as_chunks::<4>().0.iter().zip(pixels.as_chunks::<4>().0) {
+            let lightness = f64::from(raw[0]) / 255. * 100.;
+            let light = if lightness > 8. {
+                ((lightness + 16.) / 116.).powi(3)
+            } else {
+                lightness / 903.3
+            };
+            let shown = if light > 0.003_130_8 {
+                1.055 * light.powf(1. / 2.4) - 0.055
+            } else {
+                12.92 * light
+            };
+            assert!(
+                (f64::from(pixel[0]) - shown * 255.).abs() < 4.,
+                "{raw:?} {pixel:?}"
+            );
+        }
     }
 
     #[test]

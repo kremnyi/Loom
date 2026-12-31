@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, LazyLock, Mutex},
 };
 
-const MAX_PROFILE: usize = 4 << 20;
+pub(super) const MAX_PROFILE: usize = 4 << 20;
 const MAX_CACHED_PROFILE: usize = 64 << 10;
 const MAX_CACHED_PROFILES: usize = 8;
 const RUN: usize = 4096;
