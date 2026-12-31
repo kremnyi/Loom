@@ -3711,3 +3711,44 @@ fn a_test_file_names_its_screen_and_filters_its_tests() {
     }
     assert_eq!(run(Some("missing")).err().as_deref(), Some("no tests matched missing"));
 }
+
+#[test]
+fn typing_obeys_the_limit_and_the_allowed_characters() {
+    let dir = document_cases(&[
+        (
+            "form.loom",
+            r#"state title = "abc"
+state amount = "12"
+state note = "a"
+state changes = 0
+VStack {
+    TextField("Title", text: $title).limit(5).onChange { changes += 1 }.id("title")
+    TextField("Amount", text: $amount).allow("[0-9.,]").onChange { changes += 1 }.id("amount")
+    TextField("Note", text: $note).id("note")
+}"#,
+        ),
+        (
+            "form.test.loom",
+            r#"test "a field keeps its limit" {
+    type("title", "defgh")
+    expect(title == "abcde" && changes == 1)
+    type("title", "i")
+    expect(title == "abcde" && changes == 1)
+}
+test "a field refuses characters it does not allow" {
+    type("amount", "x")
+    expect(amount == "12" && changes == 0)
+    type("amount", ".5")
+    expect(amount == "12.5" && changes == 1)
+}
+test "a plain field takes everything" {
+    type("note", "b c\n!")
+    expect(note == "ab c\n!")
+}"#,
+        ),
+    ]);
+    let summary = runner::run(&dir, &Environment::default(), None, None)
+        .unwrap()
+        .summary();
+    assert_eq!(summary, "3 passed, 0 failed", "{summary}");
+}

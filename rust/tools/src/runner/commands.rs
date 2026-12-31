@@ -266,9 +266,43 @@ impl Screen<'_> {
         if kind == NodeKind::KeyEntry as u8 {
             return self.type_key_entry(i, input);
         }
-        let mut text = self.text(i);
-        text.push_str(input);
+        let Some(text) = self.typed(i, input)? else {
+            return Ok(true);
+        };
         self.enter(i, PropKey::Text, Value::string(&text))
+    }
+
+    fn typed(&self, i: usize, input: &str) -> Result<Option<String>, String> {
+        use loom_runtime::controls::{
+            field::{EditKind, TextEdit},
+            typing::Segmented,
+        };
+        let limit = self
+            .property(i, PropKey::Limit)
+            .and_then(|v| v.as_finite_double())
+            .unwrap_or(0.) as usize;
+        let mut edit = TextEdit::new(&self.text(i), limit, true);
+        if let Some(pattern) = self.property(i, PropKey::Allow) {
+            edit.allow = pattern.as_str().unwrap_or_default().to_owned();
+        }
+        if limit == 0 && edit.allow.is_empty() {
+            return Ok(Some(edit.text().to_owned() + input));
+        }
+        let rules = Segmented {
+            clusters: |text| {
+                loom_strings::characters(text)
+                    .scan(0, |end, c| {
+                        *end += c.len();
+                        Some(*end)
+                    })
+                    .collect()
+            },
+            words: |_| vec![],
+        };
+        let before = edit.shared_text();
+        edit.replace(&rules, input, EditKind::Typing)
+            .map_err(|e| format!("{e:?}"))?;
+        Ok((input.is_empty() || edit.text() != &*before).then(|| edit.text().to_owned()))
     }
 
     fn type_secret_text(&mut self, i: usize, input: &str) -> Result<bool, String> {
