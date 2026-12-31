@@ -533,7 +533,7 @@ impl Lines<'_> {
         Ok(letters)
     }
 
-    pub fn page_lines(&self, text: &str, hidden: &[TableRange], line_height: f64, middle: f64) -> Result<Vec<PageLine>, Error> {
+    pub fn page_lines(&self, text: &str, line_height: f64, middle: f64) -> Result<Vec<PageLine>, Error> {
         use crate::desktop::text as renderer;
         let mut lines = Vec::with_capacity(self.rows.len());
         for (line, row) in self.rows.iter().enumerate() {
@@ -547,7 +547,7 @@ impl Lines<'_> {
                 let next = from + character.len() as u32;
                 let Some([left, right]) = self.edges(character, from, line, bytes.end) else { break };
                 let covered = |range: &TableRange| range.start < next && range.start + range.count > from;
-                if hidden.iter().any(covered) || row.cut.as_ref().is_some_and(covered) {
+                if row.cut.as_ref().is_some_and(covered) {
                     from = next;
                     continue;
                 }

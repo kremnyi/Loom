@@ -174,3 +174,25 @@ fn overlapping_rows_share_one_group_and_separated_rows_do_not() {
     assert_eq!(edges, [[0., 9.], [9., 18.]]);
     assert_eq!(groups([first, next(30.)]).len(), 2);
 }
+
+#[test]
+fn the_word_and_the_paragraph_of_a_press_keep_whole_characters() {
+    let word = |text: &str, offset| copy(text, word(text, offset, BYTES).unwrap(), BYTES);
+    let paragraph_text = |text: &str, offset| copy(text, paragraph(text, offset, BYTES), BYTES);
+    let greeting = "Héllo wörld_1!";
+    assert_eq!([2, 8, 15].map(|at| word(greeting, at)), ["Héllo", "wörld_1", "!"]);
+    assert_eq!(word("a 👩‍👧 b", 5), "👩‍👧");
+    assert_eq!(word("don't", 3), "don't");
+    assert_eq!(word("word", 4), "");
+    assert_eq!(paragraph_text("one\ntwo three\nfour", 6), "two three");
+    let text = "one\r\n🙂 two\n";
+    assert_eq!(paragraph_text(text, 1), "one\r");
+    assert_eq!(paragraph(text, 4, BYTES), 5..5);
+    assert_eq!(word(text, 6), "🙂");
+    assert_eq!(paragraph_text(text, 10), "🙂 two");
+    let end = length(text, BYTES);
+    assert_eq!(paragraph(text, end, BYTES), end..end);
+    for (start, end) in [(6, 9), (0, isize::MAX)] {
+        assert_ne!(loom_shown_copy(text.as_ptr(), text.len(), start, end, BYTES).state, DONE);
+    }
+}

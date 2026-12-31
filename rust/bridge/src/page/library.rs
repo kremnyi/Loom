@@ -252,6 +252,8 @@ pub struct PageLine {
 }
 
 pub struct PageLetters {
+    pub text: String,
+    pub headers: Vec<loom_runtime::model::Frame>,
     pub top: f64,
     pub height: f64,
     pub lines: Vec<PageLine>,
