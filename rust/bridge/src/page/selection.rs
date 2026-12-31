@@ -125,6 +125,21 @@ impl Selection {
             }
             return Some((top, height));
         }
+        if let Some(source) = super::library::page_letter_source() {
+            let letters = source(metrics.hosted.as_ref()?, &self.spot, snap.session)?;
+            let mut lines = Vec::with_capacity(letters.lines.len());
+            let mut glyphs = Vec::new();
+            for line in letters.lines {
+                let first = glyphs.len();
+                glyphs.extend(line.letters.into_iter().map(|g| Glyph { bytes: g.bytes, left: g.left, right: g.right, backwards: g.backwards }));
+                lines.push(Line {
+                    start: line.bytes.start, end: line.bytes.end, end_x: line.end_x, left: line.left, width: line.width,
+                    middle: line.middle, y: line.y, height: line.height, glyphs: first..glyphs.len(),
+                });
+            }
+            self.keep(lines, glyphs);
+            return Some((letters.top, letters.height));
+        }
         let mut query = self.spot.instance.to_le_bytes().to_vec();
         metrics.hosted.as_ref()?.asker.ask_with(GLYPHS, &mut query, |answer| {
             packet(answer, |value| self.read(value))
@@ -160,12 +175,16 @@ impl Selection {
                 middle: top + scalar(mid)?, y: top + band.y, height: band.height, glyphs: first..glyphs.len(),
             });
         }
+        self.keep(lines, glyphs);
+        Some((top, height))
+    }
+
+    fn keep(&mut self, lines: Vec<Line>, glyphs: Vec<Glyph>) {
         if self.lines != lines || self.glyphs != glyphs {
             self.lines = lines;
             self.glyphs = glyphs;
             self.cached.clear();
         }
-        Some((top, height))
     }
 
     fn refresh(&mut self, snap: &Snapshot<'_, '_>, metrics: &Measurements) -> Option<()> {

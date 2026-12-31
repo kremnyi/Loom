@@ -830,16 +830,20 @@ impl<'t> Laid<'t> {
         &self,
         request: &loom_render::page_text::TextRequest<'_>,
     ) -> Result<Vec<loom_render::text::ShownLetter>, Error> {
-        let is_hidden = |span: &&Span<'_>| {
-            let is_picture = || self.pictured.binary_search_by_key(&span.bytes.start, |range| range.start).is_ok();
-            span.bytes.count > 0 && (span.face.color & 255 == 0 || is_picture())
-        };
-        let hidden: Vec<_> = self.spans.iter().filter(is_hidden).map(|span| span.bytes).collect();
+        let hidden = self.hidden();
         let mut widths = Vec::new();
         let measured = self.measured(&mut widths, request.inner.width)?;
         let bands = self.bands(measured.origin(request), request, &measured)?;
         let metrics = self.line_metrics()?;
         self.lines(&metrics, &bands).letters(&request.text, &hidden)
+    }
+
+    fn hidden(&self) -> Vec<TableRange> {
+        let is_hidden = |span: &&Span<'_>| {
+            let is_picture = || self.pictured.binary_search_by_key(&span.bytes.start, |range| range.start).is_ok();
+            span.bytes.count > 0 && (span.face.color & 255 == 0 || is_picture())
+        };
+        self.spans.iter().filter(is_hidden).map(|span| span.bytes).collect()
     }
 
     pub fn page_letters(
@@ -858,7 +862,7 @@ impl<'t> Laid<'t> {
             self.grid.baseline(0) - self.grid.advance() / 2.
         };
         let height = self.fixed.unwrap_or(self.height);
-        let lines = self.lines(&metrics, &bands).page_lines(&request.text, height, middle)?;
+        let lines = self.lines(&metrics, &bands).page_lines(&request.text, &self.hidden(), height, middle)?;
         Ok(loom_bridge::PageLetters { top: origin[1], height: measured.size.height, lines })
     }
 
