@@ -411,7 +411,8 @@ extension Screen: LoomViewSurface {
         let placed = type.selectable(element), marks = type.marks(element, at: local, slop: 1), link = marks.first { $0.link != nil && $0.shown > 0 }
         let found = link.flatMap { link in type.links(element).first { $0.target == link.link && $0.frame.insetBy(dx: 0, dy: -1).contains(local) } }
         let range = link.flatMap { $0.start < $0.end ? placed.text.units(placed.span(of: $0)) : nil }
-        return LoomSurfaceText(element, word: placed.text.units(TextSelection.span(placed.text, placed.offset(local, under: true), .word)),
+        let word = hostedPage?.select(element, at: local, TextSelection.look)?.text
+        return LoomSurfaceText(element, word: word.map { $0.text.units($0.range) } ?? NSRange(location: 0, length: 0),
                                link: link?.link.map { ($0, view(found?.frame ?? placed.area, of: element)) }, linkRange: range,
                                linkHeader: link != nil && range == nil ? found?.text : nil, isConcealed: marks.contains { $0.spoiler && $0.shown == 0 })
     }
