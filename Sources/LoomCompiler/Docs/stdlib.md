@@ -7,8 +7,10 @@ The built-in functions every document can call without an import: collections, n
 ## Built-in functions
 
 - Collections: `count` (`len`), `sum`, `sort` (`sorted`), `reverse` (`reversed`), `slice(list, from, to)`, `first`, `last`, `keys`, `contains`, `join(list, sep)`, `range(n)`, `filterEq(list, field, value)` (`where`: the records whose field equals the value; it works in tests, where lambdas don't), `removeAt(list, i)` (a copy without item `i`; an index outside the list returns it unchanged).
-- Numbers: `min`, `max`, `abs`, `round`, `floor`, `ceil`, `fixed(n, digits)`, `compact(12345)` → `12.3K`, `hex(n)`.
-- Colours: `color(c, opacity: o)`, `color(light: a, dark: b[, opacity: o])`, `hsl(h, s, l[, a])` (see Colour and surface).
+  A negative index in `slice` and `substring` counts as 0, not from the end: the last two items are `slice(list, count(list) - 2)`.
+- Numbers: `min`, `max`, `abs`, `round`, `floor`, `ceil`, `fixed(n, digits)` (at most 10 digits), `compact(12345)` → `12.3K` (below 10,000 the number stays as it is), `hex(n)`.
+  `round` takes a half away from zero and `fixed` takes an exact half to the even digit: `round(2.5)` is `3`, `fixed(2.5, 0)` is `"2"`.
+- Colours: `color(c, opacity: o)`, `color(light: a, dark: b[, opacity: o])`, `hsl(h, s, l[, a])` with the hue in degrees, saturation and lightness in percent and alpha 0…1, as in `hsl(210, 60, 45)` (the `theme` topic, Colour modifiers).
   `darker(c[, amount])` and `lighter(c[, amount])` scale the HSB brightness by `1 - amount` or `1 + amount` (default 0.15, the same as `"red.darker"`); `mix(a, b[, t])` blends two colours in sRGB with premultiplied alpha (`t` 0 is `a`, 1 is `b`, default 0.5; `.clear` blends towards transparent).
   Tokens stay tokens and follow the theme; literals fold to `#rrggbbaa`. They return `nil` for a value that isn't a colour or a result longer than 64 characters.
   `oklch([r, g, b])` turns an sRGB colour (components 0…1) into OKLCH `[lightness, chroma, hue]` (hue in radians);
@@ -43,7 +45,7 @@ The built-in functions every document can call without an import: collections, n
 - `textRuns(text, marks, base)` splits `text` into `Text(spans:)` records at UTF-16 ranges, as a host counts message entities: each mark has `offset`, `length` and span fields (`weight`, `italic`, `mono`, `color`, `link`, `emoji`, …); a run takes the `base` fields, then those of every mark covering it, in list order. At most 512 runs.
   A string `replacement` on a mark substitutes its source range before the runs are split. All marks use original offsets. See `text` for insertions, overlap rules and the Swift API.
 - `contains(text, part)` is true when `part` is `""`. `indexOf(text, part, from)` is the character index of the first `part` at or after `from` (optional, default 0), or -1; on a list it finds an equal item.
-- Localisation: `l10n("Key", args…)` (`tr`), `plural(n, "# file", "# files")`. With arguments, `l10n` fills `%1$@`, `%2$d` … by position, `%@` and `%d` in order and `{0}` by index in one pass (a filled value is never re-scanned), and turns `%%` into `%`.
+- Localisation: `l10n("Key", args…)` (`tr`), `plural(n, "# file", "# files")` (`n` is cut to a whole number, so 1.5 gives `1 file`). With arguments, `l10n` fills `%1$@`, `%2$d` … by position, `%@` and `%d` in order and `{0}` by index in one pass (a filled value is never re-scanned), and turns `%%` into `%`.
   A host with its own localisation formatter receives the key and the arguments instead and may resolve plural forms: with a count, a `…_other` key can pick `_zero`/`_one`/`_few`/`_many` by the current language. The engine formatting above is the fallback for unknown keys and hosts without a formatter.
 
 ## Standard library
@@ -55,11 +57,13 @@ Functions can also use method syntax, for example `names.unique().join(", ")`.
 | Transform collections | `map(items, x => x.title)`, `filter(items, x => x.active)`, `sort(items)`, `sortBy(items, x => x.title)`, `reduce(items, 0, (sum, x) => sum + x.count)` |
 | Group and combine | `groupBy(items, x => x.section)` returns a record of lists keyed by the scalar key's string value. `unique([3, 1, 3.0])` keeps the first occurrence of each value. Integers and doubles match when the double represents the same integer exactly. `zip([1, 2], ["a"])` returns `[[1, "a"]]`. `chunk([1, 2, 3], 2)` returns `[[1, 2], [3]]`. |
 | Read collections | `first(items)`, `last(items)`, `contains(items, value)`, `slice(items, start, end)` with an exclusive end index. `first` and `last` of an empty list return `nil`. |
-| Work with strings | `split("a,b", ",")`, `join(items, ", ")`, `trim(text)`, `replace(text, "old", "new")`, `padStart(text, 4, "0")`, `padEnd(text, 4)`, `upper(text)`, `lower(text)`, `contains(text, part)`, `startsWith(text, prefix)`, `endsWith(text, suffix)` |
+| Work with strings | `split("a,b", ",")` (`nil` for an empty separator), `join(items, ", ")`, `trim(text)`, `replace(text, "old", "new")`, `padStart(text, 4, "0")`, `padEnd(text, 4)`, `upper(text)`, `lower(text)`, `contains(text, part)`, `startsWith(text, prefix)`, `endsWith(text, suffix)` |
 | Format a template | `format("{0} of {1}", current, total)` substitutes zero-based placeholders. It also accepts `%@`, `%d`, positional `%1$@`, and `%%`. |
 | Work with numbers | `min(a, b)`, `max(a, b)`, `clamp(value, 0, 100)`, `round(value)`, `abs(value)`, `pow(2, 8)`, `sqrt(16)` |
 | Encode and identify | `sha256("abc")` returns lowercase SHA-256 hex. `base64(text)` and `base64Decode(encoded)` use UTF-8 and return `nil` for invalid Base64 or UTF-8. `uuid("inbox:42")` derives a stable version-8 UUID from the seed string. |
 | Test a pattern | `regexMatches("ticket42", "^[a-z]+[0-9]+$")` returns a boolean, or `nil` for an unsupported pattern or an input over budget. `regexExtract(text, pattern, group?)` returns the first match (or a group of it), `regexFindAll(text, pattern, limit?, group?)` every match. |
+
+`groupBy` returns `nil` when one key is `nil`, a list or a record, so give a missing key a value: `groupBy(items, x => x.section ?? "")`.
 
 `parseInt` and `parseDouble` skip trimming when the input starts and ends with printable nonspace ASCII. Other string inputs still trim whitespace and newlines before conversion.
 
