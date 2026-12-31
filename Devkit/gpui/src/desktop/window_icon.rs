@@ -81,8 +81,12 @@ fn current(pane: u32, look: Look) -> bool {
     SHOWN.with_borrow(|shown| shown.get(&pane).map_or_else(|| ICON.with_borrow(Option::is_none), |shown| shown.look == look))
 }
 
+fn icon_dpi(window: &Window) -> u32 {
+    (window.scale_factor() * BASE_DPI).round() as u32
+}
+
 pub fn show(pane: u32, window: &Window) {
-    let look = Look { change: CHANGE.get(), dpi: (window.scale_factor() * BASE_DPI).round() as u32 };
+    let look = Look { change: CHANGE.get(), dpi: icon_dpi(window) };
     if current(pane, look) {
         return;
     }
@@ -111,6 +115,21 @@ pub fn loom_window_icon_push(width: u32, height: u32, rgba: c_slice::Ref<'_, u8>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn window_icons_follow_the_display_when_the_page_is_zoomed() {
+        let (_, mut cx) = gpui::TestAppContext::single().add_window_view(|_, _| gpui::Empty);
+        cx.update(|window, cx| {
+            for zoom in [1., 1.25, 0.9] {
+                window.set_content_scale(zoom, cx);
+                for dpi in [96, 120, 144, 168, 192, 240] {
+                    window.set_scale_factor(dpi as f32 / BASE_DPI * zoom);
+                    assert_eq!(icon_dpi(window), dpi);
+                }
+            }
+        });
+    }
 
     #[test]
     fn each_window_tracks_its_own_icon_and_scale() {
