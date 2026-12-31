@@ -25,12 +25,15 @@ fn themed<'a>(name: &str, data_folders: impl Iterator<Item = &'a str> + Clone) -
         return None;
     }
     let ends = std::iter::once(name.len()).chain(name.rmatch_indices('-').map(|(end, _)| end));
-    for name in ends.map(|end| &name[..end]) {
+    for directory in ["sounds/freedesktop/stereo", "sounds"] {
         for folder in data_folders.clone() {
-            for kind in ["disabled", "oga", "ogg", "wav"] {
-                let file = Path::new(folder).join(format!("sounds/freedesktop/stereo/{name}.{kind}"));
-                if file.exists() {
-                    return (kind != "disabled").then_some(file);
+            for end in ends.clone() {
+                for kind in ["disabled", "oga", "ogg", "wav"] {
+                    let file =
+                        Path::new(folder).join(format!("{directory}/{}.{kind}", &name[..end]));
+                    if file.exists() {
+                        return (kind != "disabled").then_some(file);
+                    }
                 }
             }
         }
@@ -159,6 +162,27 @@ mod tests {
         let text = |text: &str| std::ffi::CString::new(text).unwrap();
         let open = |name: &str| loom_sound_open(text(name).as_c_str().into(), text(&folders.join("\n")).as_c_str().into());
         assert_eq!(["complete", "Glass", "bell", "folder", "camera", "missing"].map(open), [17, 17, 15, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_users_message_sound_or_mute_precedes_the_systems_more_specific_sound() {
+        let root = TestFolder::new();
+        let folders = [root.path("user"), root.path("system")];
+        let find = || themed("message-new-instant", folders.iter().map(String::as_str));
+        let fallback = "user/sounds/message-new-instant.wav";
+        let system = "system/sounds/freedesktop/stereo/message-new-instant.oga";
+        let user = "user/sounds/freedesktop/stereo/message-new.wav";
+        root.write(system, "");
+        root.write(user, "");
+        root.write("user/sounds/freedesktop/stereo/message-new.disabled", "");
+        assert_eq!(find(), None);
+        fs::remove_file(root.path("user/sounds/freedesktop/stereo/message-new.disabled")).unwrap();
+        assert_eq!(find(), Some(PathBuf::from(root.path(user))));
+        fs::remove_file(root.path(user)).unwrap();
+        root.write(fallback, "");
+        assert_eq!(find(), Some(PathBuf::from(root.path(system))));
+        fs::remove_file(root.path(system)).unwrap();
+        assert_eq!(find(), Some(PathBuf::from(root.path(fallback))));
     }
 
     #[test]
