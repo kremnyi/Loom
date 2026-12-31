@@ -4752,6 +4752,24 @@ pub(crate) mod tests {
         field::reset();
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_number_row_opens_chats_and_switches_accounts() {
+        for (digit, sign) in [("1", "&"), ("2", "é"), ("1", "+"), ("0", "à")] {
+            let layout = |key: &str, _: bool| if key == digit { sign.to_owned() } else { key.to_owned() };
+            let sent = |modifiers, shift| {
+                let stroke = Keystroke { key: sign.into(), key_char: None, modifiers };
+                number_key(&stroke, shift, pressed_digits(), layout)
+            };
+            for modifiers in [Modifiers { platform: true, ..Modifiers::none() }, Modifiers::control()] {
+                assert_eq!(sent(modifiers, false), Some(digit));
+                assert_eq!(sent(modifiers, true), None);
+            }
+            assert_eq!(sent(Modifiers::none(), false), None);
+            assert_eq!(sent(Modifiers::alt(), false), None);
+        }
+    }
+
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn control_and_a_number_key_send_the_digit_that_needs_shift() {
