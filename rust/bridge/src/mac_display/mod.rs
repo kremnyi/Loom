@@ -2964,7 +2964,7 @@ impl Presenter {
                                 };
                                 let look = self.looks.of(&s, cmd.element, cmd.instance);
                                 if let Some(run) = self.counters.get(
-                                    &s, resources, cmd.instance, &node.name, count, look, scale, roll.map(|r| r.turns),
+                                    &s, resources, cmd.instance, item.identity.0, &node.name, count, look, scale, roll.map(|r| r.turns),
                                 ) && run.fits(style)
                                 {
                                     node.name.clear();
