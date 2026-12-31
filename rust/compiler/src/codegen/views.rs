@@ -611,6 +611,13 @@ impl Codegen<'_> {
         loc: Location,
         scope: &Scope,
     ) -> Result<Vec<i32>> {
+        let repeated = self.type_of(items, scope, 0);
+        if let LoomType::Named(name) = repeated.unwrapped()
+            && matches!(name.as_str(), "string" | "int" | "double" | "number" | "bool")
+        {
+            let at = location_of(items).unwrap_or(loc);
+            return Err(error(format!("for needs a list, got {repeated}"), Some(at)));
+        }
         let inner = scope.child();
         let base = scope.local_count();
         inner.set_local(item, base);

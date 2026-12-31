@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use loom_compiler::{Record, Value, json, service};
+use loom_compiler::{Options, Record, Trust, Value, compile, json, libraries::Libraries, service};
 
 fn record(fields: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
     Value::Record(Record::from_pairs(fields.into_iter().map(|(key, value)| (key.into(), value))))
@@ -185,6 +185,28 @@ fn casts_top_level_lets_and_two_block_buttons_get_hints() {
     assert_eq!(message(&button), r#"Button takes ("title") { actions } or { label views }.onTap { actions }, not two blocks"#);
     assert_eq!(line(&button), 3);
     assert_message(r#"VStack { Text("a") } { Text("b") }"#, "VStack takes one { … } block");
+}
+
+#[test]
+fn a_loop_over_a_number_or_a_text_is_reported() {
+    let page = |items: &str| {
+        format!("type Row {{ total: int }}\nstate number: int = 3\nstate text: string = \"a\"\nstate row: Row = [total: 1]\nstate numbers: [int] = [1]\nstate maybe: [int]? = nil\nstate loose: value = [1]\nVStack {{\n    for x in {items} {{ Text(str(x)) }}\n}}")
+    };
+    for (items, expected, at) in [
+        ("number", "for needs a list, got int", 14),
+        ("text", "for needs a list, got string", 14),
+        ("numbers.count", "for needs a list, got int", 14),
+    ] {
+        let error = diagnostic(&page(items));
+        assert_eq!((message(&error), line(&error), column(&error)), (expected, 9, at), "{items}");
+    }
+    let libraries = Libraries::standard();
+    let options = Options {
+        trust: Trust::App, prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false,
+    };
+    for items in ["numbers", "maybe", "loose", "range(number)", "range(numbers.count)", "[1, 2]", "numbers.map(n => n + 1)", "split(text, \",\")"] {
+        assert!(compile(&page(items), &options).is_ok(), "{items}");
+    }
 }
 
 #[test]
