@@ -2668,3 +2668,59 @@ fn an_untrusted_page_keeps_five_hundred_boxes_and_drops_the_last_two_hundred() {
         );
     }
 }
+
+fn ee_room() -> Vec<u8> {
+    let floats = |values: &[f32]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    let mut words = vec![0x334d_4754, 1, 1, 1, 1];
+    words.extend(floats(&[1., 1., 1., 1., 0., 1.]));
+    words.extend([0, 1, 0, 2, 2]);
+    words.extend([[200, 0, 0, 255]; 4].map(u32::from_le_bytes));
+    words.extend([8, 4, 3, 0]);
+    let wall = |z: f32| [-6., -6., z, 6., -6., z, 6., 6., z, -6., 6., z];
+    words.extend(floats(&[wall(-5.), wall(6.)].concat()));
+    words.extend(floats(&[0., 0., 1.].repeat(8)));
+    words.extend(floats(&[0., 0., 1., 0., 1., 1., 0., 1.].repeat(2)));
+    words.extend([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    words.into_iter().flat_map(u32::to_le_bytes).collect()
+}
+
+fn ee_hit(nodes: &str) -> (String, [u8; 4]) {
+    let bytes = compile(&format!(
+        "Scene3D(camera: .perspective(fov: 45, position: [0, 0, 4], target: [0, 0, 0]), shadows: false, linear: true) {{ Light(.ambient, intensity: 1)\n{nodes} }}.frame(width: 40, height: 40)"
+    ));
+    let session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), loom_runtime::model::Trust::App).unwrap();
+    let root = DocumentScene::containers(&session, 0, None, 4)[0];
+    let mut scene = DocumentScene::new(Trust::App);
+    let model = loom_model_payload::decode(&ee_room(), Trust::App.payload_limits()).unwrap();
+    let asset = loom_scene_3d::ModelAsset::prepare(&model, Trust::App).unwrap();
+    scene.model_asset("sign", Some(asset)).unwrap();
+    let frame = scene.frame_session(&session, 1, root, 0., [40.; 2], &mut NoPhysics, &mut Rest).unwrap();
+    let pixels = loom_raster_3d::Renderer::default().draw(frame.picture, 80, 80).unwrap().pixels.to_vec();
+    let id = scene.pointer_hit([20., 20.], false).map(|h| h.0.to_string()).unwrap_or("none".into());
+    (id, pixels[(40 * 80 + 40) * 4..][..4].try_into().unwrap())
+}
+
+#[test]
+fn ee_cases_inside() {
+    let room = r##"Model("sign").id("room")"##;
+    let tree = r##"Mesh(.box).color("#00ff00").id("tree").position([0, 0, -8])"##;
+    let lamp = r##"Mesh(.box).color("#00ff00").id("lamp")"##;
+    let edge = r##"Mesh(.box).color("#0000ff").size([2, 2, 2]).position([0, 0, 3]).id("edge")"##;
+    let big = r##"Mesh(.box).size([30, 30, 30]).id("big")"##;
+    let mut bad = vec![];
+    for (name, nodes, want) in [
+        ("wall drawn, tree beyond it", format!("{room}\n{tree}"), "room"),
+        ("wall drawn, tree first", format!("{tree}\n{room}"), "room"),
+        ("lamp in the model room", format!("{room}\n{lamp}"), "lamp"),
+        ("wall alone", room.to_string(), "room"),
+        ("camera on the surface, drawn box", edge.to_string(), "edge"),
+        ("camera on the surface, lamp behind the drawn face", format!("{edge}\n{lamp}"), "edge"),
+        ("nested rooms and a lamp", format!("{big}\n{room}\n{lamp}"), "lamp"),
+        ("nested rooms, wall drawn", format!("{big}\n{room}"), "room"),
+    ] {
+        let (id, pixel) = ee_hit(&nodes);
+        println!("EE {name}: hit {id}, pixel {pixel:?}, want {want}");
+        if id != want { bad.push(name) }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
