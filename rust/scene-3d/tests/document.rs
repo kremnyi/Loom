@@ -752,6 +752,34 @@ fn testTapsNameTheNodeOrTheGround() {
 }
 
 #[test]
+fn a_tap_inside_a_room_names_what_stands_in_it() {
+    let bytes = compile(
+        r#"Scene3D(camera: .perspective(fov: 60, position: [0, 0, 4], target: [0, 0, 0])) {
+        Mesh(.box).size([20, 20, 20]).id("room")
+        Mesh(.box).id("lamp")
+        Group { Mesh(.box).id("chair") }.position([1.5, 0, 0]).rotation([0, 30, 0]).scale([0.5, 2, 0.5])
+    }"#,
+    );
+    let session = Session::open(
+        decode(&bytes, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    )
+    .unwrap();
+    let root = DocumentScene::containers(&session, 0, None, 4)[0];
+    let mut scene = DocumentScene::new(Trust::App);
+    scene
+        .frame_session(&session, 1, root, 0., [100.; 2], &mut NoPhysics, &mut Rest)
+        .unwrap();
+    for hover in [false, true] {
+        let (id, [_, _, z]) = scene.pointer_hit([50., 50.], hover).unwrap();
+        assert_eq!(id, "lamp");
+        assert!((z - 0.5).abs() < 0.002, "{z}");
+        assert_eq!(scene.pointer_hit([82., 50.], hover).unwrap().0, "chair");
+        assert_eq!(scene.pointer_hit([50., 5.], hover).unwrap().0, "room");
+    }
+}
+
+#[test]
 fn a_tap_and_a_query_find_the_slope_of_a_terrain() {
     use loom_scene_3d::GameAnswer;
     let bytes = compile(

@@ -309,7 +309,8 @@ impl PagePanels {
                 let delta = sub(centre, eye);
                 dist > 0.0001
                     && s.pick(eye, delta.map(|v| v / dist), |_| true)
-                        .is_some_and(|(_, hit)| length(sub(hit, eye)) < dist - 0.02)
+                        .map(|(_, hit)| length(sub(hit, eye)))
+                        .is_some_and(|hit| hit > 0. && hit < dist - 0.02)
             });
             if p.shown && style.texture {
                 area += r.width * r.height;

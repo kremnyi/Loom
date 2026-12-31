@@ -365,7 +365,7 @@ impl Snapshot<'_> {
                 None => local.ray(o, d),
             };
             if let Some(t) = hit {
-                if best.is_none_or(|b| t < b.0) {
+                if best.is_none_or(|b| t > 0. && (b.0 <= 0. || t < b.0)) {
                     best = Some((t, id))
                 }
             }

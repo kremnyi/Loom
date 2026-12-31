@@ -434,6 +434,29 @@ fn a_tap_reaches_a_button_through_the_projection_of_its_panel() {
 }
 
 #[test]
+fn a_panel_takes_taps_when_the_camera_is_inside_a_room() {
+    for (room, behind) in [
+        ("", false),
+        ("Mesh(.box).size([40, 40, 40])", false),
+        ("Mesh(.sphere).position([0, 0, 6])", false),
+        (
+            "Mesh(.box).size([40, 40, 40]) Mesh(.box).size([4, 4, 0.2]).position([0, 0, 3])",
+            true,
+        ),
+    ] {
+        let room = room.replace(") Mesh", ")\nMesh");
+        let source = format!(
+            "Scene3D(camera: .perspective(fov: 45, position: [0, 0, 6], target: [0, 0, 0])) {{\n{room}\nPanel3D(width: 3) {{ Button(\"Tap\") {{ }}.frame(width: 200, height: 100) }}\n}}.frame(width: 400, height: 400)"
+        );
+        Shown::open(&source, Trust::App, [400., 400.]).see(|sight| {
+            let [card] = sight.frame.panels else { panic!() };
+            assert_eq!(card.placement.behind, behind, "{room}");
+            assert_eq!(card.hit([200., 200.]).is_some(), !behind, "{room}");
+        });
+    }
+}
+
+#[test]
 fn a_panel_of_layers_is_a_picture_without_light_and_shadows() {
     for (mode, is_solid) in [("", false), (".layers, ", false), (".texture, ", true)] {
         let source = format!(
