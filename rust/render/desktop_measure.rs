@@ -9,7 +9,7 @@ use loom_render::{
     },
 };
 use crate::desktop::text::{loom_ink_begin, loom_ink_end};
-use loom_bridge::PageText;
+use loom_bridge::{PageLetters, PageText};
 use std::{cell::RefCell, collections::HashMap};
 
 const KEPT: usize = 1 << 16;
@@ -94,6 +94,37 @@ pub(super) fn page_text(host: &loom_bridge::Hosted, instance: u32, width: f64, s
         })
         .ok()?
     })
+}
+
+pub(super) fn page_letters(host: &loom_bridge::Hosted, spot: &TextSpot, session: &Session<'_>) -> Option<PageLetters> {
+    spot_letters(Flow::Page(Some(host)), spot, session)
+}
+
+pub(super) fn spot_letters(flow: Flow<'_>, spot: &TextSpot, session: &Session<'_>) -> Option<PageLetters> {
+    let item = session.instances().get(spot.instance as usize)?;
+    let props = item.properties.slice(session.properties())?;
+    measuring(|paragraphs, theme| {
+        requested(session, spot.instance, props, spot.text.clone(), spot.spans, spot_place(spot), |request| {
+            let unknown = |_: &str, _: &str| Err(super::Error::Resource);
+            let laid = desktop_rows::lay(paragraphs, flow, &request, theme, None, |_| Err(super::Error::Resource), unknown);
+            laid.ok()?.page_letters(&request).ok()
+        })
+        .ok()?
+    })
+}
+
+fn spot_place(spot: &TextSpot) -> TextPlace {
+    TextPlace {
+        inner: spot.inner,
+        color: spot.color,
+        suffix: None,
+        alignment: spot.align,
+        natural: spot.natural,
+        indents_from_right: spot.indents_from_right,
+        uncovered: spot.uncovered,
+        marked: None,
+        reveal: None,
+    }
 }
 
 pub(super) fn page_title(title: &str, size: f32, weight: Option<&str>, design: Option<&str>) -> Option<PageText> {
@@ -267,17 +298,7 @@ impl DesktopMeasurer {
         read: impl FnOnce(&desktop_rows::Laid<'_>, &TextRequest<'_>) -> Result<T, super::Error>,
     ) -> Option<T> {
         let item = session.instances().get(spot.instance as usize)?;
-        let place = TextPlace {
-            inner: spot.inner,
-            color: spot.color,
-            suffix: None,
-            alignment: spot.align,
-            natural: spot.natural,
-            indents_from_right: spot.indents_from_right,
-            uncovered: spot.uncovered,
-            marked: None,
-            reveal: None,
-        };
+        let place = spot_place(&spot);
         let props = item.properties.slice(session.properties())?;
         requested(session, spot.instance, props, spot.text, spot.spans, place, |request| {
             let laid = self.laid(&request, None)?;
