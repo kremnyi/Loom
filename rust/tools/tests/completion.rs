@@ -2283,3 +2283,34 @@ fn the_runner_accepts_every_explained_command() {
         }
     }
 }
+
+#[test]
+fn a_new_name_is_not_replaced_by_a_known_one() {
+    let mut client = Client::new(Host::default());
+    for source in [
+        "state cou‸ = 0",
+        "state sor‸ = 0",
+        "component Row() {\n    let cou‸ = 1\n    Text(\"a\")\n}",
+        "func cou‸() = 1",
+        "component Lis‸() { Text(\"a\") }",
+        "type Tex‸ { x: number }",
+        "enum Tex‸ { left }",
+        "VStack { for tit‸ in [1] { Text(\"a\") } }",
+        "VStack { for row, ind‸ in [1] { Text(\"a\") } }",
+        "component Side(color, tit‸) { Text(color) }",
+        "component Side(\n    color = min(1, 2),\n    tit‸\n) { Text(color) }",
+        "on rowPinRows(first, las‸) { }",
+    ] {
+        assert_eq!(client.inserted(source), "", "{source}");
+    }
+    for (source, expected) in [
+        ("state total = cou‸", "count()"),
+        ("component Side(color = cou‸) { Text(color) }", "count()"),
+        ("component Side(color = min(cou‸)) { Text(color) }", "count()"),
+        ("let total = 1\nText(str(cou‸))", "count()"),
+        ("state type = 1\nstate total = type\nTex‸", "Text(\"\")"),
+    ] {
+        let found = client.inserted(source);
+        assert!(found.starts_with(expected), "{source}: {found}");
+    }
+}

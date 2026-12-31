@@ -251,6 +251,49 @@ fn theme(name: &str, font: bool) -> Item {
 }
 
 impl Data<'_> {
+    fn is_new_name(&self, from: usize) -> bool {
+        let tokens = self.symbols.tokens.as_slice();
+        let Some(mut at) = tokens.partition_point(|t| start(t) < from).checked_sub(1) else {
+            return false;
+        };
+        let gap = self.units.slice(end(&tokens[at]).min(from)..from);
+        let is_same_line = !gap.iter().any(|&u| matches!(u, 10 | 13));
+        if let Some(word) = tokens.ident(at) {
+            return is_same_line
+                && matches!(
+                    word,
+                    "component" | "enum" | "for" | "ForEach" | "func" | "let" | "state" | "type" | "var"
+                );
+        }
+        if !matches!(tokens.symbol(at), Some("(" | ",")) {
+            return false;
+        }
+        let mut item = at;
+        while tokens.is_symbol(item, ",") && item > 1 && tokens.ident(item - 1).is_some() {
+            item -= 2
+        }
+        if item < at && matches!(tokens.ident(item), Some("for" | "ForEach")) {
+            return true;
+        }
+        let mut depth = 0;
+        loop {
+            match tokens.symbol(at) {
+                Some(")" | "]" | "}") => depth += 1,
+                Some("(") if depth == 0 => break,
+                Some("[" | "{") if depth == 0 => return false,
+                Some("(" | "[" | "{") => depth -= 1,
+                _ => {}
+            }
+            let Some(before) = at.checked_sub(1) else {
+                return false;
+            };
+            at = before
+        }
+        at > 1
+            && tokens.ident(at - 1).is_some()
+            && matches!(tokens.ident(at - 2), Some("component" | "func" | "on"))
+    }
+
     pub fn complete(&self) -> (Range<usize>, Vec<Item>) {
         let (units, symbols, index) = (self.units, self.symbols, self.index);
         let context = context(units, self.cursor);
@@ -265,6 +308,7 @@ impl Data<'_> {
             Context::Comment => vec![],
             Context::Text(_) => self.text_completions(&partial),
             Context::Code if self.is_test() => self.test_completions(from, &partial),
+            Context::Code if self.is_new_name(from) => vec![],
             Context::Code => {
                 let is_after = |c| from > 0 && units.is(from - 1, c);
                 let line = units.line_before(from);
