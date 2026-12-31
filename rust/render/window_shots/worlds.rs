@@ -194,3 +194,35 @@ fn every_letter_of_equal_texts_is_drawn_until_it_is_back() {
     }
     assert_eq!(shown.shot(), rest);
 }
+
+fn jumping(text: &str) -> Shown {
+    let mut shown = Shown::open(&format!("import p2d\non jump() {{ p2d.jump(\"msg\") }}\nPhysics(gravity: [0, 1500]) {{ Text(\"{text}\").font(size: 15).padding(12).letters().id(\"msg\") }}.frame(width: 360, height: 300).background(\"#ffffff\")"), 360., 300., 2.);
+    shown.lit();
+    shown
+}
+
+#[test]
+fn letters_at_rest_have_the_pixels_of_their_text() {
+    let apart = |a: &Shot, b: &Shot| a.picture.pixels().zip(b.picture.pixels()).filter(|(a, b)| a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 2)).count();
+    let mut shown = jumping("Kerning AV To fi, café שלום");
+    let before = shown.shot();
+    assert_eq!(shown.does("jump").letters(), (1, 22));
+    let overlaps = apart(&shown.shot(), &before);
+    assert!(overlaps < 200, "{overlaps}");
+    let moved = apart(&shown.play(6).shot(), &before);
+    assert!(moved > 1000, "{moved}");
+    for _ in 0..600 {
+        if shown.letters() != (0, 0) {
+            shown.play(1);
+        }
+    }
+    assert_eq!(shown.letters(), (0, 0));
+    assert_eq!(shown.shot(), before);
+}
+
+#[test]
+fn a_cluster_is_one_letter_and_a_space_is_none() {
+    for text in ["e\u{301}👍🏽👨\u{200d}👩\u{200d}👧", "a b  c"] {
+        assert_eq!(jumping(text).does("jump").letters(), (1, 3), "{text}");
+    }
+}
