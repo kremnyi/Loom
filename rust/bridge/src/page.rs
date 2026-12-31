@@ -43,8 +43,8 @@ pub(crate) mod interaction;
 pub use interaction::{TypingHost, set_dictionary, set_typing_host};
 pub(crate) mod library;
 pub use library::{
-    PageFonts, PageStyle, PageText, PageTexts, letters_arrived, letters_measured, page_fonts,
-    set_page_texts, set_text_queries,
+    PageFonts, PageLetter, PageLetterSource, PageLetters, PageLine, PageStyle, PageText, PageTexts, letters_arrived,
+    letters_measured, page_fonts, page_letter_source, set_page_letters, set_page_texts, set_text_queries,
 };
 mod list_moves;
 mod measurements;

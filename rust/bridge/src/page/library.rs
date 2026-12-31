@@ -8,7 +8,7 @@ use loom_render::page_font::{self, PageFont};
 use loom_runtime::{
     environment::{Answer, FactHost, FormatBatch, Query, asks_letters},
     host::{LibraryCall, LibraryHost, TextQueries},
-    layout::box_model::Size,
+    layout::{box_model::Size, page::TextSpot},
     model::{Trust, Value},
     session::{Input, Session},
     values::{Error, Result, Values},
@@ -18,11 +18,13 @@ use std::{
     cell::RefCell,
     collections::{BTreeSet, HashMap, HashSet, VecDeque},
     hash::{DefaultHasher, Hash, Hasher},
+    ops::Range,
     sync::{Arc, Mutex, OnceLock, RwLock},
 };
 
 static LETTERS: OnceLock<TextQueries> = OnceLock::new();
 static TEXTS: OnceLock<(PageTexts, PageTitles)> = OnceLock::new();
+static PAGE_LETTERS: OnceLock<PageLetterSource> = OnceLock::new();
 static ARRIVED: RwLock<ArrivedLetters> = RwLock::new(ArrivedLetters {
     letters: VecDeque::new(),
     count: 0,
@@ -229,6 +231,40 @@ pub type PageTitles = fn(&str, f32, Option<&str>, Option<&str>) -> Option<PageTe
 
 pub fn set_page_texts(texts: PageTexts, titles: PageTitles) {
     let _ = TEXTS.set((texts, titles));
+}
+
+pub struct PageLetter {
+    pub bytes: Range<usize>,
+    pub left: f64,
+    pub right: f64,
+    pub backwards: bool,
+}
+
+pub struct PageLine {
+    pub bytes: Range<usize>,
+    pub left: f64,
+    pub width: f64,
+    pub end_x: f64,
+    pub middle: f64,
+    pub y: f64,
+    pub height: f64,
+    pub letters: Vec<PageLetter>,
+}
+
+pub struct PageLetters {
+    pub top: f64,
+    pub height: f64,
+    pub lines: Vec<PageLine>,
+}
+
+pub type PageLetterSource = fn(&super::Hosted, &TextSpot, &Session<'_>) -> Option<PageLetters>;
+
+pub fn set_page_letters(letters: PageLetterSource) {
+    let _ = PAGE_LETTERS.set(letters);
+}
+
+pub fn page_letter_source() -> Option<PageLetterSource> {
+    PAGE_LETTERS.get().copied()
 }
 
 pub(super) fn page_texts() -> Option<PageTexts> {
