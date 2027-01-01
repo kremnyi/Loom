@@ -15,10 +15,6 @@ final class TextMorph {
     let drawn: Drawn?
     private(set) var ended = false
 
-    #if DEBUG
-    static var live = 0
-    #endif
-
     struct Side {
         let box: TextBox
         let color: CGColor
@@ -28,6 +24,7 @@ final class TextMorph {
 
         var at: CGPoint { TextLayer.origin(box, bounds: bounds, inset: inset, align: align) }
         var isHosted: Bool { box.key.host != nil }
+        var lineCount: Int { min(box.lines.count, box.origins.count) }
 
         func matchesLines(of other: Side) -> Bool {
             !box.truncated && !other.box.truncated && CFEqual(color, other.color) && box.key.font == other.box.key.font
@@ -71,15 +68,6 @@ final class TextMorph {
         self.total = total
         self.counts = counts
         self.drawn = drawn
-        #if DEBUG
-        TextMorph.live += 1
-        #endif
-    }
-
-    deinit {
-        #if DEBUG
-        TextMorph.live -= 1
-        #endif
     }
 
     fileprivate final class Build {
@@ -91,14 +79,13 @@ final class TextMorph {
         let curve: LoomCurve?
         private let units: [UInt16]
         private lazy var keepsLines = old.matchesLines(of: new)
-        private lazy var oldLines = old.lines(ranged: keepsLines)
-        private lazy var lines = oldLines + new.lines(ranged: keepsLines)
-        private lazy var size = LoomTextMorphSize(old_units: old.box.string.length, new_units: new.box.string.length, old_lines: oldLines.count, new_lines: lines.count - oldLines.count, keeps_lines: keepsLines)
+        private lazy var lines = old.lines(ranged: keepsLines) + new.lines(ranged: keepsLines)
+        private lazy var size = LoomTextMorphSize(old_units: old.box.string.length, new_units: new.box.string.length, old_lines: old.lineCount, new_lines: new.lineCount, keeps_lines: keepsLines)
         private lazy var edit = loom_text_morph_edit(units, units.count, lines, lines.count, size, LoomTextMorphRequest(), nil, 0, 0, 0, false)
 
         init(old: Side, new: Side, shift: CGPoint, scale: CGFloat, space: CGColorSpace, curve: LoomCurve?) {
             (self.old, self.new, self.shift, self.scale, self.space, self.curve) = (old, new, shift, scale, space, curve)
-            units = Array((old.box.string as String).utf16) + Array((new.box.string as String).utf16)
+            units = Array((old.box.string as String).utf16) + (new.box.string as String).utf16
         }
 
         func letters(_ drawn: Drawn?) -> TextMorph? {
@@ -185,8 +172,10 @@ final class TextMorph {
             let change = LoomTextMorphChange(old_units: old.box.string.length, new_units: new.box.string.length, old_letters: a?.glyphs.count ?? 0, new_letters: b?.glyphs.count ?? 0,
                                              window: mode == 1 ? edit.redrawn : LoomTextWindow(), mode: mode, x: shift.x, y: shift.y, duration: curve?.duration ?? 0, delay: curve?.delay ?? 0,
                                              recolors: mode == 0 && !CFEqual(old.color, new.color), curved: settings.kind != 0, springs: settings.kind == 2)
-            let none = LoomTextMorphRaster(), carets = carets(windowed: mode == 1)
-            var layers = [LoomTextMorphLayer](repeating: LoomTextMorphLayer(), count: (change.old_letters + change.new_letters) * 2 + size.new_lines * 2 + maxGlyphs + TextMorph.maxBands * 2 + fills.count * (lines.count + 1))
+            let none = LoomTextMorphRaster(), carets = carets(windowed: mode == 1), lines = mode == 0 ? [] : self.lines
+            let letters = change.old_letters + change.new_letters
+            let capacity = mode == 0 ? letters + fills.count : letters * 2 + size.new_lines * 2 + maxGlyphs + TextMorph.maxBands * 2 + fills.count * (lines.count + 1)
+            var layers = [LoomTextMorphLayer](repeating: LoomTextMorphLayer(), count: capacity)
             let plan = loom_text_morph_tracks(units, units.count, lines, lines.count, carets, carets.count, size,
                                               pictures.map { raster(mode == 2 ? old : new, $0.old) } ?? none, pictures.map { raster(new, $0.new) } ?? none,
                                               a?.glyphs ?? [], change.old_letters, a?.cells ?? [], a?.cells.count ?? 0,
