@@ -14,6 +14,7 @@ pub mod inspector;
 pub use loom_compiler::formatter;
 pub mod live;
 pub mod lsp;
+pub mod recording;
 pub mod repair;
 pub use loom_compiler::{Record, Value};
 #[rustfmt::skip]

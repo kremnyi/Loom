@@ -76,7 +76,9 @@ final class HiddenFieldRecordTests: DesktopTextTestCase {
                         try look()
                         screen.key("z", modifiers: 18)
                         try look()
-                        frames = trace?.frames.map { "\($0.slots) \($0.events)" } ?? []
+                        frames = try (trace?.frames ?? []).indices.compactMap { index in
+                            try trace?.replay(index: index, recording: false) { _, _ in ([], []) }
+                        }.map { "\($0["state"] ?? "") \($0["events"] ?? "")" }
                         trace?.detach()
                     }
                     XCTAssertFalse(rows.isEmpty, name)

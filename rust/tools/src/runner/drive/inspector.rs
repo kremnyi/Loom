@@ -809,7 +809,7 @@ impl<'a> Host<'a> {
                     .last()
                     .and_then(|e| e.recording.as_ref())
                     .ok_or_else(|| Error::new("recording", "Start a recording first"))?;
-                rec.replay_index(index, direction.as_deref())
+                rec.step(index, direction.as_deref())
                     .map_err(|message| Error::new("recording", message))?;
             }
             let prepared_mockup = self

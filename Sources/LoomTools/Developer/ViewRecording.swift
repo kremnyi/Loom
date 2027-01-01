@@ -13,8 +13,8 @@ final class LoomRecording {
     var allowed: ((LoomView) -> Bool)?
 
     init(document: Document, context: LoomUIContext, registry: LoomLibraries, trust: LoomTrust,
-         scenario: LoomScenario, seconds: Int, live: Bool, clock: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }) throws {
-        self.trace = try LoomRecordingTrace(document: document, seconds: seconds, live: live, clock: clock)
+         scenario: LoomScenario, seconds: Int, live: Bool) throws {
+        self.trace = try LoomRecordingTrace(document: document, seconds: seconds, live: live)
         self.registry = registry
         self.trust = trust
         self.context = context
