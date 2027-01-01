@@ -50,16 +50,6 @@ public enum LoomPortableCheck {
         throw LoomToolError("screen or path not found: \(value)")
     }
 
-    public static func fixtureRegistry(for screen: URL, base: LoomLibraries) throws -> LoomLibraries {
-        let manifest = screen.deletingPathExtension().appendingPathExtension("libraries.json")
-        guard FileManager.default.fileExists(atPath: manifest.path) else { return base }
-        let library = try LoomLibraryManifest.load(manifest)
-        guard base.libraries[library.name] == nil else { return base }
-        let local = LoomLibraries().merged(with: base)
-        local.declare(library)
-        return local
-    }
-
     public static func loadStrings(_ url: URL) -> [String: String] {
         (NSDictionary(contentsOf: url) as? [String: String]) ?? [:]
     }
