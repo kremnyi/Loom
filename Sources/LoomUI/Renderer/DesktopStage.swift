@@ -628,12 +628,6 @@ extension Screen: LoomWordSurface {
     }
 }
 
-private extension LoomDustLayer {
-    var patches: [Dust.Patch] {
-        words.map { Dust.Patch(rect: $0.rect, bounds: CGRect(origin: .zero, size: bounds.size), births: $0.births, seed: $0.seed, from: $0.from, until: $0.until) }
-    }
-}
-
 private final class FlightDeck: LoomPageFlightHost {
     private let screen: Screen
     private weak var window: LoomHostWindow?
@@ -1179,7 +1173,7 @@ public final class DesktopStage: LoomWindowSystem {
         LoomHostMotion.onNeedsFrame = { RenderWindows.redraw(reason: LoomHostMotion.frameReason) }
         LoomHostMotion.onNeedsWindowFrame = { RenderWindows.redraw($0, reason: $1) }
         if let presenter { LoomPresentedWindow.presenter = presenter }
-        LoomDustLayer.drawsSpecks = { layer, time, draw in for patch in layer.patches { patch.specks(at: time, draw) } }
+        LoomDustLayer.drawsSpecks = Dust.specks
         LoomFlights.host = { FlightDeck(holding($0)?.screen, in: $0) }
         LoomView.releasePointerLocks = { PointerLock.end() }
         LoomRedrawMarks.show = { loom_show_damage($0) }
