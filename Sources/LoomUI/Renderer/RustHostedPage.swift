@@ -62,7 +62,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         fileprivate init(_ id: Int, _ page: RustHostedPage) { (self.id, self.page) = (id, page) }
         deinit { page?.drop([id]) }
     }
-    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], hasTurned = false, slotsMoved = false, drafts: [Value] = [], found: [Value] = [], followed: Double??
+    private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], hasTurned = false, slotsMoved = false, drafts: [Value] = [], followed: Double??
     private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
     private(set) var isMoving = false, clearsTokens = false, deadline = Double.infinity
     private(set) var listsMoved = false, scrollGeneration = 0, scrolls: [LoomRustScroll] = [], surface: Surface?
@@ -547,19 +547,10 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return changed == 0 || tick()
     }
 
-    func giveFound(of screen: Screen) -> Bool {
-        let turned = hasTurned
-        if turned { hasTurned = false; screen.rowsChanged?() }
-        if !screen.painter.found.isEmpty, screen.runtime.hasPendingChanges { _ = screen.runtime.flush() }
-        var known: [ObjectIdentifier: [Value]] = [:]
-        let new = screen.painter.found.values.joined().compactMap { mark -> Value? in
-            guard let e = mark.element, mark.text == e.textRuns, let way = runtime.pagePath(to: e, &known) else { return nil }
-            let sides = mark.rects.flatMap { [$0.minX, $0.minY, $0.width, $0.height] }, ink = [mark.ink.r, mark.ink.g, mark.ink.b, mark.ink.a]
-            return .list([.list(way), .list(ink.map { .double($0) }), .list(sides.map { .double($0) })])
-        }
-        guard new != found || turned && !new.isEmpty else { return true }
-        found = new
-        return observe([.string("found"), .list(new)]) != nil && tick()
+    func tellTurned(_ screen: Screen) {
+        guard hasTurned else { return }
+        hasTurned = false
+        screen.rowsChanged?()
     }
 
     func land(_ e: Element) { landing.append(e.link) }
@@ -892,8 +883,9 @@ extension Screen {
         held.followSwipes()
         guard held.followPage(self) else { return failure("scroll path of another page") }
         painter.rowMoves.removeSettled(at: time)
-        guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self), held.giveRaised(of: self),
-              held.uncover(type.spoilers) else { return failure("rows") }
+        guard held.startSlides(), held.giveDrafts(of: self) else { return failure("rows") }
+        held.tellTurned(self)
+        guard held.giveRaised(of: self), held.uncover(type.spoilers) else { return failure("rows") }
         runtime.retirePageRows()
         guard held.conceal(in: self, flights: painter.flights), held.giveHolds() else { return failure("views that the app hides or holds") }
         guard held.followHost(self), held.giveGlassPresses(of: self) else { return failure("effects") }

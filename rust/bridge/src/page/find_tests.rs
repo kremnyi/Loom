@@ -1335,3 +1335,12 @@ ScrollView { List(spacing: 0) { for i in range(0, 100) key i {
         assert_eq!(marked(), kept);
     }
 }
+
+#[test]
+fn a_text_without_letters_is_told_as_missing_from_the_search() {
+    let page = TestPage::new(r#"VStack { Text("one needle") Text("two needle") }"#);
+    let (generation, omitted, texts) = page.shown(&[], &[typed("one needle"), Bool(false)]);
+    assert_eq!((omitted, texts), (UNREALIZED, vec![(0, "one needle".into())]));
+    assert_eq!(page.matches(generation, "needle").len(), 1);
+    assert!(page.ask("findGlyphs", &[Null, Int(1000), List(vec![Bool(false)])]).is_none());
+}

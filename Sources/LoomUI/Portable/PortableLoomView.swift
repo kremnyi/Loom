@@ -112,7 +112,6 @@ public protocol LoomViewSurface: AnyObject {
     func textMeasurer(_ theme: LoomTheme) -> TextMeasurer?
     func placedText(_ element: Element, revealed: Bool, by measurer: TextMeasurer) -> LoomShownText?
     func revealsText(of element: Element) -> Bool
-    func highlight(_ highlights: [LoomTextHighlight])
     func pointerState(of element: Element) -> LoomPointerState?
     func setPointerRoll(_ roll: Double, reference: String)
     var freezesPointerTransforms: Bool { get set }
@@ -229,7 +228,6 @@ public extension LoomViewSurface {
     func textMeasurer(_ theme: LoomTheme) -> TextMeasurer? { nil }
     func placedText(_ element: Element, revealed: Bool, by measurer: TextMeasurer) -> LoomShownText? { nil }
     func revealsText(of element: Element) -> Bool { false }
-    func highlight(_ highlights: [LoomTextHighlight]) {}
     var secretTexts: [String: String] { [:] }
     func setSecretText(_ text: String?, for name: String) {}
     func segmentFrames(of element: Element) -> [CGRect] { [] }

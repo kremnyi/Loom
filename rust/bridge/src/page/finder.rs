@@ -1,6 +1,6 @@
 use super::*;
 use crate::page::{Output, Scroll, host, input::packet, perform};
-use loom_runtime::display::{FoundMark, Rgba};
+use loom_runtime::{controls::Point, display::{FoundMark, Rgba}, layout::page::{ShownText, TextHost, TextSpot}};
 use std::borrow::Cow;
 
 pub(in crate::page) struct Finder {
@@ -254,7 +254,7 @@ impl LivePage {
             let element = layout.element(leaf.instance as usize)?;
             let is_open = layout.is_uncovered(element);
             let reading = if draws_itself {
-                read_letters(&snapshot, &mut self.metrics, leaf, is_open, left)
+                read_letters(&snapshot, leaf, is_open, left, |spot| self.metrics.shown_text(spot, session))
             } else {
                 let frame = layout.text_frame_in_page(element);
                 let mut w = Writer(Vec::new());
@@ -276,7 +276,7 @@ impl LivePage {
                     reading
                 })
             };
-            let reading = reading.or_else(|| read_whole(&snapshot, leaf, is_open)).unwrap_or(Reading { pieces: Vec::new(), cost: 0, omitted: UNREALIZED, is_open });
+            let reading = reading.or_else(|| read_whole(&snapshot, leaf, is_open)).unwrap_or_else(|| Reading::unrealized(is_open));
             left -= reading.cost;
             readings.push(reading);
         }
@@ -287,11 +287,15 @@ impl LivePage {
     }
 }
 
-fn read_letters(snapshot: &Snapshot<'_, '_>, metrics: &mut crate::page::Measurements, leaf: &Leaf, is_open: bool, room: usize) -> Option<Reading> {
-    use loom_runtime::{controls::Point, layout::page::TextHost};
+pub(super) fn read_letters(
+    snapshot: &Snapshot<'_, '_>, leaf: &Leaf, is_open: bool, room: usize, shown: impl FnOnce(TextSpot) -> Option<ShownText>,
+) -> Option<Reading> {
     let text = snapshot.layout.searched_text(snapshot.session, leaf.instance).ok()??;
+    if text.text.is_empty() {
+        return Some(Reading { pieces: Vec::new(), cost: 0, omitted: 0, is_open });
+    }
     let spot = snapshot.layout.text_spot(snapshot.session, leaf.instance, Point::default()).ok()??;
-    let shown = metrics.shown_text(spot, snapshot.session)?;
+    let shown = shown(TextSpot { uncovered: if is_open { 1. } else { 0. }, ..spot })?;
     if shown.letters.len() > room || shown.text != text.text {
         return Some(Reading { pieces: Vec::new(), cost: 0, omitted: if shown.text == text.text { LIMIT } else { UNSUPPORTED }, is_open });
     }

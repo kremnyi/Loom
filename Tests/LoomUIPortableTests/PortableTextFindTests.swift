@@ -26,7 +26,6 @@ final class PortableTextFindTests: XCTestCase {
 
         func report(to view: LoomRuntimeDelegate) { session.runtime.delegate = view }
         func revealsText(of element: Element) -> Bool { revealed.contains(ObjectIdentifier(element)) }
-        func highlight(_ highlights: [LoomTextHighlight]) {}
 
         func textMeasurer(_ theme: LoomTheme) -> TextMeasurer? {
             projections.append(theme)

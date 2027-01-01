@@ -81,7 +81,12 @@ final class FirstLineIndentTests: DesktopTextTestCase {
             screen.type.rects(placed.block, mark) { CGPoint(x: placed.block.lead($0, width: placed.width, align: placed.align), y: 0) }
         }
         parts.selection = placed.selectionRects(0..<placed.string.utf8.count)
-        parts.letters = placed.glyphs(revealed: true).map(\.rect)
+        var byte = 0
+        for character in placed.string {
+            let bytes = byte..<byte + character.utf8.count
+            parts.letters += placed.rects(bytes)
+            byte = bytes.upperBound
+        }
         return parts
     }
 

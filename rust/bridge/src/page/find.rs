@@ -255,6 +255,12 @@ struct Reading {
     is_open: bool,
 }
 
+impl Reading {
+    fn unrealized(is_open: bool) -> Self {
+        Self { pieces: Vec::new(), cost: 0, omitted: UNREALIZED, is_open }
+    }
+}
+
 fn reading(answer: Input<'_>, clip: Frame, room: usize) -> Option<Reading> {
     let mut reading = Reading { pieces: Vec::new(), cost: 0, omitted: 0, is_open: false };
     let (string, is_open, glyphs) = match answer {
@@ -619,17 +625,7 @@ impl Find {
         Some(w.0)
     }
 
-    fn read(&mut self, limit: usize, answers: &[Input<'_>]) -> Option<Vec<u8>> {
-        if answers.len() != self.texts.leaves.len() {
-            return None;
-        }
-        let mut left = limit.min(MOST_GLYPHS);
-        let mut readings = Vec::with_capacity(answers.len());
-        for (leaf, &answer) in self.texts.leaves.iter().zip(answers) {
-            let found = reading(answer, leaf.clip, left)?;
-            left -= found.cost;
-            readings.push(found);
-        }
+    fn read(&mut self, readings: Vec<Reading>) -> Option<Vec<u8>> {
         self.keep(readings);
         let mut w = Writer(Vec::new());
         w.u32(self.generation)?;
@@ -864,7 +860,7 @@ impl LivePage {
     pub(super) fn find(&mut self, name: &str, args: &[Input<'_>]) -> Option<Option<Vec<u8>>> {
         Some(match (name, args) {
             ("findTexts", &[Input::List(hidden), Input::Bool(has_trees)]) => self.find_texts(hidden, has_trees),
-            ("findGlyphs", &[Input::Null, limit, Input::List(answers)]) => self.find.read(integer(limit).unwrap_or(0), answers),
+            ("findGlyphs", &[Input::Null, limit, Input::List(answers)]) => self.read_answers(integer(limit).unwrap_or(0), answers),
             ("findOrder", &[id]) => self.find.order(id),
             ("findStep", &[id, from, to, Input::Bool(forward)]) => self.find.step(id, from, to, forward),
             ("findMatches", &[generation, Input::Text(query)]) => self.find.matches(generation, query),
@@ -885,6 +881,29 @@ impl LivePage {
             ("findSelect", &[index]) => self.find_select(index),
             _ => return None,
         })
+    }
+
+    fn read_answers(&mut self, limit: usize, answers: &[Input<'_>]) -> Option<Vec<u8>> {
+        let leaves = &self.find.texts.leaves;
+        if answers.len() != leaves.len() {
+            return None;
+        }
+        let snapshot = self.page.snapshot().ok()?;
+        let hosted = self.metrics.hosted.as_ref();
+        let _fonts = hosted.and_then(|hosted| hosted.library.as_ref()).map(|library| library.lend_fonts());
+        let mut left = limit.min(MOST_GLYPHS);
+        let mut readings = Vec::with_capacity(answers.len());
+        for (leaf, &answer) in leaves.iter().zip(answers) {
+            let found = match answer {
+                Input::Bool(is_open) => finder::read_letters(&snapshot, leaf, is_open, left, |spot| {
+                    (library::page_spots()?.shown)(hosted?, spot, snapshot.session)
+                }).unwrap_or_else(|| Reading::unrealized(is_open)),
+                answer => reading(answer, leaf.clip, left)?,
+            };
+            left -= found.cost;
+            readings.push(found);
+        }
+        self.find.read(readings)
     }
 
     fn find_texts(&mut self, hidden: &[Input<'_>], has_trees: bool) -> Option<Vec<u8>> {

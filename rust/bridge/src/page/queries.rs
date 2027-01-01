@@ -2,7 +2,7 @@
 use super::{PageHandle, find};
 use super::projection::{Projection, shared_key};
 use super::{LivePage, Reason, flight_deck::{self, FlightDeck}, frame::Writer, host, input::integer, number, row_ways};
-use loom_runtime::{controls::Point, display::{EmitterBudget, FoundMark}, layout::{drafts::{Draft, DraftField}, tree::Kind}, model::Frame, session::Input};
+use loom_runtime::{controls::Point, display::EmitterBudget, layout::{drafts::{Draft, DraftField}, tree::Kind}, model::Frame, session::Input};
 
 use loom_motion::element_transition::Pose;
 use loom_runtime::display::Affine;
@@ -2296,16 +2296,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let presented = super::interaction::missed_layers(presented)?;
             w.byte(super::raised::draw_in(page, &live.raised, &planes, &presented)?.into())?;
         }
-        [Input::Text("found"), Input::List(marks)] => {
-            let marks = marks.iter().map(|&mark| found_mark(mark)).collect::<Option<Vec<_>>>()?;
-            let ways = marks.iter().map(|mark| mark.0).collect::<Vec<_>>();
-            let rows = row_ways::rows(page, &ways)?;
-            let marks = rows.into_iter().zip(marks).filter_map(|(row, (_, color, frames))| {
-                Some(FoundMark { instance: instance(page, row?.0 as i64)?, frames, color })
-            }).collect::<Vec<_>>();
-            page.mark_found(&marks);
-            w.byte(1)?;
-        }
         [Input::Text("captureMoves"), slot, field, Input::List(keys), Input::Bool(enters)] => {
             live.moves.capture(page, slot, field, keys, enters, &mut w)?;
         }
@@ -3973,13 +3963,6 @@ fn identity(page: &loom_runtime::page::Page<'_>, owner: Input<'_>) -> Option<i64
         Input::List(_) => Some(row_ways::rows(page, &[owner])?.pop()??.0 as i64),
         _ => None,
     }
-}
-
-fn found_mark(mark: Input<'_>) -> Option<(Input<'_>, [f64; 4], Vec<Frame>)> {
-    let Input::List(&[way, Input::List(color), Input::List(sides)]) = mark else { return None };
-    let numbers = |list: &[Input<'_>]| list.iter().map(|&side| number(side).filter(|side| side.is_finite())).collect::<Option<Vec<_>>>();
-    let frames = numbers(sides)?.as_chunks().0.iter().map(|&[x, y, width, height]| Frame { x, y, width, height }).collect();
-    Some((way, numbers(color)?.try_into().ok()?, frames))
 }
 
 fn decode_host_text_batch(

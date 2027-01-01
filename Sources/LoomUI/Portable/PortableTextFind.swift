@@ -15,12 +15,6 @@ public struct LoomShownText {
     public init(string: String, glyphs: [Glyph]) { (self.string, self.glyphs) = (string, glyphs) }
 }
 
-public struct LoomTextHighlight {
-    public let element: Element
-    public let rects: [CGRect]
-    public let color: LoomColor
-}
-
 extension LoomRenderedTextState {
     var hasScrolled: Bool { scrolls.contains { $0.link.element?.scrollOffset != $0.offset } }
 }
@@ -37,7 +31,7 @@ extension LoomView {
         let style = element.style
         guard style.counter.isEmpty, style.roll == .null, LoomHostText.id(style.spans) == nil, style.spans.isNull || LoomSpans.parse(style.spans).runs.allSatisfy({ $0.image.map(hasImage) ?? true }) else { return .int(2) }
         if element.textLayout == nil { _ = measurer.measureText(element, maxWidth: max(0, element.frame.width - style.padding.horizontal)) }
-        guard let placed = surface.placedText(element, revealed: revealed, by: measurer) else { return .int(1) }
+        guard let placed = surface.placedText(element, revealed: revealed, by: measurer) else { return element.frame.isEmpty ? .int(1) : .bool(revealed) }
         return .list([.string(placed.string), .bool(revealed), .list(placed.glyphs.flatMap { glyph -> [Value] in
             let rect = glyph.rect
             return [.int(glyph.range.location), .int(glyph.range.length), .double(rect.minX), .double(rect.minY), .double(rect.width), .double(rect.height), .int(glyph.line)]

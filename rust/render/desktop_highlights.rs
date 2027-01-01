@@ -754,6 +754,25 @@ mod tests {
     }
 
     #[test]
+    fn a_long_line_with_many_covered_letters_is_read_in_linear_time() {
+        use super::super::{desktop_rows::plain, resources::Paragraphs};
+        use crate::desktop::text;
+
+        text::tests::install_bundled();
+        let source = "ab".repeat(50_000);
+        let face = Face { family: ".SystemUIFont", size: 13., weight: 400., flags: 0, color: 255 };
+        let laid = plain(&mut Paragraphs::default(), &source, face, f64::INFINITY, 1).unwrap();
+        let hidden: Vec<_> = (0..50_000).map(|at| TableRange { start: at * 2 + 1, count: 1 }).collect();
+        let lines = Lines { block: laid.block.handle(), rows: &laid.rows, metrics: &[(12., 4.)], bands: &[Band { origin: [0., 12.], ascent: 12., descent: 4. }] };
+        let started = std::time::Instant::now();
+        assert_eq!(lines.letters(&source, &[]).unwrap().len(), 100_000);
+        let open = lines.letters(&source, &hidden).unwrap();
+        assert_eq!(open.len(), 50_000);
+        assert!(open.iter().all(|letter| letter.units.start % 2 == 0));
+        assert!(started.elapsed().as_secs() < 10);
+    }
+
+    #[test]
     fn a_reveal_ends_at_the_leading_edge_of_the_next_letter() {
         use super::super::{desktop_rows::plain, resources::Paragraphs};
         use crate::desktop::text;

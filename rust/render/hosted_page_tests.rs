@@ -15,6 +15,8 @@ const REDUCED_MOTION: i64 = 4;
 
 #[path = "hosted_editing_tests.rs"]
 mod editing;
+#[path = "hosted_find_tests.rs"]
+mod finds;
 #[path = "hosted_letters_tests.rs"]
 mod letters;
 #[path = "hosted_list_tests.rs"]
