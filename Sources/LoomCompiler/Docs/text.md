@@ -44,7 +44,7 @@ Tags that aren't four ASCII letters or digits are ignored, and a list with no va
 
 ### bold, monospaced, lineLimit
 
-`bold()`, `italic()`, `monospaced()` (SF Mono; `monospaced("digits")` keeps the system font with equal-width digits), `lineLimit(n)` (`lines`), `textAlign(.leading/.center/.trailing)`, `strikethrough()`, `underline()`.
+`bold()`, `monospaced()` (SF Mono; `monospaced("digits")` keeps the system font with equal-width digits), `lineLimit(n)` (`lines`), `textAlign(.leading/.center/.trailing)`, `strikethrough()`, `underline()`. `italic()` is for a span only: write `Text { Span(text).italic() }`.
 
 ### selectable
 
