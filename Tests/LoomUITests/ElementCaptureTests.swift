@@ -111,6 +111,14 @@ final class ElementCaptureTests: XCTestCase {
         XCTAssertEqual(Double(try ink(copy)), Double(shown), accuracy: Double(shown) * 0.02)
     }
 
+    func testAPictureLongerThanALoomBitmapIsStillTaken() throws {
+        let root = CALayer(), long = CALayer()
+        long.frame = CGRect(x: 0, y: 0, width: 4, height: 9000)
+        root.addSublayer(long)
+        long.backgroundColor = CGColor(gray: 0, alpha: 1)
+        XCTAssertEqual(LoomLayerSnapshot.image(of: [long], in: long.frame, relativeTo: root, scale: 1)?.height, 9000)
+    }
+
     func testLayerCopyRestoresMaskAndCropsInTheParentsCoordinates() throws {
         let root = CALayer(), branch = CALayer(), stop = CALayer()
         root.bounds = CGRect(x: 0, y: 0, width: 20, height: 20)
