@@ -30,7 +30,6 @@
     "loom_clock_window",
     "loom_code_chrome",
     "loom_code_literal",
-    "loom_color_parse",
     "loom_color_transform",
     "loom_compiler_highlight",
     "loom_compiler_run",
@@ -232,7 +231,6 @@
     "loom_clock_window",
     "loom_code_chrome",
     "loom_code_literal",
-    "loom_color_parse",
     "loom_color_transform",
     "loom_compiler_highlight",
     "loom_compiler_run",
@@ -436,7 +434,6 @@
     "proc_pid_rusage"
   ],
   "selectors": [
-    "loom_color_parse.mode",
     "loom_screen_inputs.mode"
   ]
 }

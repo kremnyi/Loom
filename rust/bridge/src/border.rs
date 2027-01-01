@@ -261,7 +261,6 @@ pub extern "C" fn loom_bridge_free(id: u64) -> bool {
 }
 
 crate::border! {
-    fill loom_color_parse = crate::page::color::parse;
     fill loom_markdown_parse = crate::markdown::parse;
 }
 
