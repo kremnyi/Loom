@@ -241,7 +241,14 @@ fn each_tag(text: &str, kinds: LinkKinds, mut found: impl FnMut(Range<usize>)) {
         };
         let (start, count) = (at, end.unwrap_or(name.len()));
         at += 1 + count;
-        let closing = text[at..].chars().next().filter(|_| letter == '/' && command.is_none());
+        let mut closing = text[at..].chars().next().filter(|_| letter == '/' && command.is_none());
+        if letter == '/' && let Some(suffix) = text[at..].strip_prefix(['-', '.']) {
+            let rest = suffix.trim_start_matches(|c| matches!(c, '-' | '.') || is_word_part(c));
+            if suffix.starts_with(is_word_part) && rest.starts_with('/') {
+                at = text.len() - rest.len();
+                closing = Some('/');
+            }
+        }
         if count > 0 && closing != Some('/') && !(letter == '@' && name.starts_with(|c: char| c.is_ascii_digit())) {
             found(start..at);
         }

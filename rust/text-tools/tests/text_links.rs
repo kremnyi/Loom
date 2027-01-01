@@ -121,6 +121,14 @@ fn a_path_is_not_a_command() {
 }
 
 #[test]
+fn punctuation_in_a_directory_name_does_not_make_a_command() {
+    check(TAGS, "Open /usr/bin or (/start) /start-now /start@bot", &["/start", "/start", "/start@bot"]);
+    check(TAGS, "Open /git-repos/team", &[]);
+    check(TAGS, "Open (/git-repos/team) then /help", &["/help"]);
+    check(TAGS, "/git-repos/(team)/login /config.d/settings /start,/help", &["/start", "/help"]);
+}
+
+#[test]
 fn commands_start_after_punctuation_and_emoji() {
     let commands = LinkKinds { commands: true, ..NONE };
     check(commands, "Help (/start)", &["/start"]);
