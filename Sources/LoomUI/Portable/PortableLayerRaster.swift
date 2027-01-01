@@ -9,8 +9,8 @@ import LoomNavigation
 extension LoomPictureRect {
     var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
 
-    init(_ keys: LoomLayerKeyframes?) {
-        let pose = keys?.pose ?? LoomLayerKeyframes.Pose()
+    init(_ keys: LoomLayerRuns?) {
+        let pose = keys?.pose ?? LoomRunPose()
         self.init(x: pose.offset.x, y: pose.offset.y, width: pose.scale.width, height: pose.scale.height)
     }
 
