@@ -10,13 +10,12 @@ use super::{
 use crate::{
     arguments::OPTIONS,
     protocol::{object, printed},
+    recording::{EVENT_BYTES, FRAME_BYTES, Frame, Layout, Pending, Ring, Shown, lists, numbers, size},
     runner::Fonts,
 };
 use loom_compiler::{NodeKind, PropKey};
 use std::{
     cell::RefCell,
-    collections::hash_map::DefaultHasher,
-    hash::{Hash, Hasher},
     path::Path,
     rc::Rc,
     time::Instant,
@@ -27,11 +26,6 @@ const SNAPSHOT_ROWS: usize = 513;
 const DETAIL_ROWS: usize = 80;
 const DETAIL_TOKENS: usize = 2400;
 const SNAPSHOT_TOKENS: usize = 8000;
-const STORAGE: usize = 8 << 20;
-const FRAMES: usize = 600;
-const EVENTS: usize = 256;
-const EVENT_BYTES: usize = 524288;
-const FRAME_BYTES: usize = 2 << 20;
 
 struct Scroll {
     id: String,
@@ -39,15 +33,16 @@ struct Scroll {
     offset: f64,
 }
 
-struct Frame {
-    time: f64,
-    size: (f64, f64),
+struct Page {
     slots: Vec<Value>,
     scroll: Option<Scroll>,
     events: Vec<Value>,
-    geometry: Vec<Value>,
-    content: Option<u64>,
-    bytes: usize,
+}
+
+impl Shown for Page {
+    fn events(&self, _: bool) -> Vec<Value> {
+        self.events.clone()
+    }
 }
 
 struct Inputs(RefCell<Vec<Value>>, Vec<String>);
@@ -98,12 +93,7 @@ impl loom_runtime::journal::Trace for Inputs {
 struct Trace {
     inputs: Rc<Inputs>,
     origin: Instant,
-    seconds: i64,
-    live: bool,
-    frames: Vec<Frame>,
-    storage: usize,
-    dropped: usize,
-    cursor: usize,
+    ring: Ring<Page>,
     attached: bool,
     settle: bool,
 }
@@ -154,43 +144,6 @@ fn trace_size(value: &Value, limit: usize) -> Option<usize> {
     charge(value, &mut remaining, 32).then(|| limit - remaining as usize)
 }
 
-fn mask(text: &str) -> String {
-    "x".repeat(loom_strings::characters(text).count())
-}
-
-fn masked(value: &Value) -> Value {
-    match value {
-        Value::String(text) => Value::string(&mask(text)),
-        Value::List(items) => Value::list(items.iter().map(masked).collect()),
-        Value::Record(fields) => {
-            let mut pairs: Vec<_> = fields.iter().collect();
-            pairs.sort_by(|a, b| a.0.cmp(b.0));
-            Value::list(
-                pairs
-                    .into_iter()
-                    .map(|(key, item)| Value::list(vec![Value::string(&mask(key)), masked(item)]))
-                    .collect(),
-            )
-        }
-        other => other.clone(),
-    }
-}
-
-fn masked_events(events: &[Value]) -> Value {
-    Value::list(
-        events
-            .iter()
-            .filter(|event| event.as_record().is_some())
-            .map(|event| {
-                object([
-                    ("kind", Value::string(event.string("kind").unwrap_or(""))),
-                    ("arguments", masked(event.field("arguments"))),
-                ])
-            })
-            .collect(),
-    )
-}
-
 /// The rows of one query, the way the Swift inspector marks a list that hit its limit.
 fn inspected(screen: &mut Screen<'_>, query: Query<'_>) -> Result<Vec<Row>, String> {
     let limit = query.limit;
@@ -217,35 +170,11 @@ fn snapshot(screen: &mut Screen<'_>) -> Result<Vec<Row>, String> {
 
 pub(super) fn snapshot_content(screen: &mut Screen<'_>) -> Result<i64, String> {
     let rows = snapshot(screen)?;
-    Ok(layout(&rows).1.map_or(0, |hash| hash as i64))
+    Ok(layout(&rows).content.map_or(0, |hash| hash as i64))
 }
 
-/// What identifies a row for comparing a recorded frame with its replay, and the rectangles of the rows.
-fn layout(rows: &[Row]) -> (Vec<Value>, Option<u64>) {
-    let mut hash = DefaultHasher::new();
-    for row in rows.iter().take(512) {
-        for key in ["kind", "id", "text"] {
-            row.fields.string(key).hash(&mut hash)
-        }
-        row.fields.integer("depth").hash(&mut hash);
-        match row.fields.field("value") {
-            Value::Double(n) => Some(n.to_bits()),
-            _ => None,
-        }
-        .hash(&mut hash);
-        match row.fields.field("tappable") {
-            Value::Bool(v) => Some(*v),
-            _ => None,
-        }
-        .hash(&mut hash);
-    }
-    let geometry = rows
-        .iter()
-        .take(512)
-        .filter(|row| row.fields.field("frame").as_list().is_some())
-        .map(|row| row.fields.field("frame").clone())
-        .collect();
-    (geometry, (rows.len() <= 512).then(|| hash.finish()))
+fn layout(rows: &[Row]) -> Layout {
+    Layout::of(rows.iter().map(|row| &row.fields))
 }
 
 fn scroll_of(screen: &Screen<'_>) -> Option<Scroll> {
@@ -289,6 +218,16 @@ fn restore(screen: &mut Screen<'_>, saved: &Scroll) -> Result<(), String> {
 }
 
 impl Trace {
+    fn new(inputs: Rc<Inputs>, seconds: i64, live: bool) -> Self {
+        Self {
+            inputs,
+            origin: Instant::now(),
+            ring: Ring::new(seconds, live),
+            attached: true,
+            settle: false,
+        }
+    }
+
     fn capture(&mut self, screen: &mut Screen<'_>) -> Result<(), String> {
         if self.settle {
             screen.viewport.page.build_settled_rows()
@@ -301,47 +240,32 @@ impl Trace {
             return Ok(());
         }
         let time = self.origin.elapsed().as_secs_f64();
-        let mut events = vec![];
-        let mut event_bytes = 0;
+        let mut kept = Pending::default();
         for event in pending {
-            match trace_size(&event, EVENT_BYTES - event_bytes) {
-                Some(bytes) if events.len() < EVENTS => {
-                    event_bytes += bytes;
-                    events.push(event)
-                }
-                _ => self.dropped += 1,
+            let bytes = trace_size(&event, EVENT_BYTES);
+            if !kept.add(event, bytes) {
+                self.ring.dropped += 1
             }
         }
         let key = Value::list(vec![Value::list(slots.clone()), Value::Null]);
         let Some(bytes) = trace_size(&key, FRAME_BYTES) else {
-            self.dropped += 1;
+            self.ring.dropped += 1;
             return Ok(());
         };
-        let (geometry, content) = layout(&rows);
-        let size = bytes + event_bytes + 256 + geometry.len() * 80;
-        while let Some(first) = self.frames.first() {
-            if time - first.time > self.seconds as f64
-                || self.frames.len() >= FRAMES
-                || self.storage + size > STORAGE
-            {
-                self.storage -= self.frames.remove(0).bytes;
-                self.cursor = self.cursor.saturating_sub(1);
-            } else {
-                break;
-            }
-        }
+        let (events, event_bytes) = kept.take();
         let viewport = screen.viewport.size;
-        self.frames.push(Frame {
-            time,
-            size: (viewport.width, viewport.height),
+        let page = Page {
             slots,
             scroll,
             events,
-            geometry,
-            content,
-            bytes: size,
-        });
-        self.storage += size;
+        };
+        self.ring.push(
+            time,
+            (viewport.width, viewport.height),
+            layout(&rows),
+            bytes + event_bytes,
+            page,
+        );
         Ok(())
     }
 }
@@ -388,18 +312,7 @@ impl LiveRecording {
             .collect();
         let inputs = Rc::new(Inputs(RefCell::new(vec![]), names));
         let mut recording = Self {
-            trace: Trace {
-                inputs,
-                origin: Instant::now(),
-                seconds,
-                live: true,
-                frames: vec![],
-                storage: 0,
-                dropped: 0,
-                cursor: 0,
-                attached: true,
-                settle: false,
-            },
+            trace: Trace::new(inputs, seconds, true),
         };
         recording.trace.capture(screen)?;
         Ok(recording)
@@ -431,105 +344,28 @@ impl LiveRecording {
 
     fn reset(&mut self) {
         self.detach();
-        self.trace.frames.clear();
-        self.trace.storage = 0;
-        self.trace.cursor = 0;
+        self.trace.ring.clear();
     }
 
     pub(super) fn summary(&self) -> Record {
-        let mut record = Record::empty();
-        record.set("frames", Value::Int(self.trace.frames.len() as i64));
-        record.set("recording", Value::Bool(self.trace.attached));
-        record.set("seconds", Value::Int(self.trace.seconds));
-        record.set(
-            "mode",
-            Value::string(if self.trace.live { "local" } else { "mock" }),
-        );
-        record.set("dropped", Value::Int(self.trace.dropped as i64));
-        record
+        self.trace.ring.summary(self.trace.attached)
     }
 
     pub(super) fn export(&self) -> Result<String, String> {
-        if self.trace.frames.is_empty() {
-            return Err("No recorded frames".into());
-        }
-        let first = self.trace.frames[0].time;
-        let rows: Vec<Value> = self
-            .trace
-            .frames
-            .iter()
-            .map(|frame| {
-                object([
-                    ("ms", Value::Int(((frame.time - first) * 1000.) as i64)),
-                    (
-                        "size",
-                        Value::list(vec![
-                            Value::Double(frame.size.0),
-                            Value::Double(frame.size.1),
-                        ]),
-                    ),
-                    (
-                        "state",
-                        Value::list(frame.slots.iter().map(masked).collect()),
-                    ),
-                    ("events", masked_events(&frame.events)),
-                    ("frames", Value::list(frame.geometry.clone())),
-                ])
-            })
-            .collect();
-        let data = crate::inspector::protocol::sorted_json(&object([
-            ("anonymized", Value::Bool(true)),
-            ("steps", Value::list(rows)),
-        ]));
         let folder = std::env::temp_dir().join("loom-recordings");
         #[cfg(unix)]
         {
-            use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(&folder)
-                .map_err(|_| "Could not save recording".to_string())?;
+            use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700));
         }
-        #[cfg(not(unix))]
-        std::fs::create_dir_all(&folder).map_err(|_| "Could not save recording".to_string())?;
         let file = folder.join(format!("{}.json", crate::inspector::generate_token()));
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        use std::io::Write;
-        options
-            .open(&file)
-            .and_then(|mut out| out.write_all(data.as_bytes()))
-            .map_err(|_| "Could not save recording".to_string())?;
+        let ring = &self.trace.ring;
+        ring.export(&file, ring.frames.iter().map(|frame| frame.page.slots.clone()))?;
         Ok(file.to_string_lossy().into_owned())
     }
 
-    pub(super) fn replay_index(
-        &self,
-        index: Option<i64>,
-        direction: Option<&str>,
-    ) -> Result<i64, String> {
-        let count = self.trace.frames.len() as i64;
-        let mut next = index.unwrap_or(0);
-        if let Some(direction) = direction {
-            if direction != "back" && direction != "forward" {
-                return Err("Expected back or forward".into());
-            }
-            next = self.trace.cursor as i64 + if direction == "back" { -1 } else { 1 };
-        }
-        if next == -1 && direction.is_none() {
-            next = count - 1;
-        }
-        if !(0..count).contains(&next) {
-            return Err(format!("No frame at step {next}, retained {count}"));
-        }
-        Ok(next)
+    pub(super) fn step(&self, index: Option<i64>, direction: Option<&str>) -> Result<usize, String> {
+        self.trace.ring.step(index, direction)
     }
 
     pub(super) fn replay_on(
@@ -541,16 +377,15 @@ impl LiveRecording {
         element: Option<&str>,
         anonymize: bool,
     ) -> Result<Record, String> {
-        let next = self.replay_index(index, direction)?;
-        let frame = &self.trace.frames[next as usize];
+        let next = self.step(index, direction)?;
         let options = Options {
             width: None,
-            step: next,
+            step: next as i64,
             element,
             anonymize,
         };
-        let value = replay_page(prepared, scenario, &self.trace, frame, next, &options)?;
-        self.trace.cursor = next as usize;
+        let value = replay_page(prepared, scenario, &self.trace, next, &options)?;
+        self.trace.ring.cursor = next;
         match value {
             Value::Record(record) => Ok(record),
             _ => Err("Replay did not produce a record".into()),
@@ -592,18 +427,7 @@ fn record(
             .map(|s| s.name.to_string())
             .collect();
         let inputs = Rc::new(Inputs(RefCell::new(vec![]), names));
-        let trace = Rc::new(RefCell::new(Trace {
-            inputs: inputs.clone(),
-            origin: Instant::now(),
-            seconds: SECONDS as i64,
-            live: false,
-            frames: vec![],
-            storage: 0,
-            dropped: 0,
-            cursor: 0,
-            attached: true,
-            settle: false,
-        }));
+        let trace = Rc::new(RefCell::new(Trace::new(inputs.clone(), SECONDS as i64, false)));
         let watcher = trace.clone();
         prepared.simulate_mocks = true;
         prepared.observer = Some(Rc::new(move |screen| watcher.borrow_mut().capture(screen)));
@@ -646,18 +470,9 @@ fn replay(
     trace: &Trace,
     options: &Options<'_>,
 ) -> Result<Value, String> {
-    let count = trace.frames.len() as i64;
-    let next = if options.step == -1 {
-        count - 1
-    } else {
-        options.step
-    };
-    if !(0..count).contains(&next) {
-        return Err(format!("No frame at step {next}, retained {count}"));
-    }
-    let frame = &trace.frames[next as usize];
+    let next = trace.ring.step(Some(options.step), None)?;
     with_page(file, env, |prepared| {
-        replay_page(prepared, scenario, trace, frame, next, options)
+        replay_page(prepared, scenario, trace, next, options)
     })
 }
 
@@ -665,11 +480,10 @@ fn replay_page(
     prepared: &mut super::Prepared<'_>,
     scenario: &crate::scenario::Scenario,
     trace: &Trace,
-    frame: &Frame,
-    next: i64,
+    next: usize,
     options: &Options<'_>,
 ) -> Result<Value, String> {
-    let count = trace.frames.len() as i64;
+    let frame = &trace.ring.frames[next];
     let names: Vec<String> = prepared
         .compiled
         .state
@@ -683,9 +497,9 @@ fn replay_page(
     replayed.state = names
         .iter()
         .cloned()
-        .zip(frame.slots.iter().cloned())
+        .zip(frame.page.slots.iter().cloned())
         .collect();
-    let window = if trace.live {
+    let window = if trace.ring.live {
         RowWindow::Standard
     } else {
         RowWindow::Nearest
@@ -696,7 +510,7 @@ fn replay_page(
         ..Surface::default()
     };
     let (rows, tree) = Screen::run_on(prepared, &replayed, surface, |screen| {
-        if let Some(saved) = &frame.scroll {
+        if let Some(saved) = &frame.page.scroll {
             restore(screen, saved)?
         }
         let rows = snapshot(screen)?;
@@ -712,13 +526,7 @@ fn replay_page(
         )?;
         Ok((rows, tree))
     })?;
-    let (geometry, content) = layout(&rows);
-    let first = trace.frames[0].time;
-    let mask = options.anonymize || trace.live;
-    let state: Record = Record::from_pairs(names.iter().zip(&frame.slots).map(|(name, value)| {
-        let shown = if mask { masked(value) } else { value.clone() };
-        (name.as_str().into(), shown)
-    }));
+    let mask = options.anonymize || trace.ring.live;
     let tree: Vec<Value> = tree
         .into_iter()
         .map(|row| {
@@ -736,45 +544,16 @@ fn replay_page(
             ))
         })
         .collect();
-    let events = if mask {
-        masked_events(&frame.events)
-    } else {
-        Value::list(frame.events.clone())
-    };
-    Ok(object([
-        ("frames", Value::Int(count)),
-        ("recording", Value::Bool(trace.attached)),
-        ("seconds", Value::Int(trace.seconds)),
-        (
-            "mode",
-            Value::string(if trace.live { "local" } else { "mock" }),
-        ),
-        ("dropped", Value::Int(trace.dropped as i64)),
-        ("step", Value::Int(next)),
-        ("ms", Value::Int(((frame.time - first) * 1000.) as i64)),
-        (
-            "size",
-            Value::list(vec![
-                Value::Double(frame.size.0),
-                Value::Double(frame.size.1),
-            ]),
-        ),
-        (
-            "complete",
-            Value::Bool(frame.content.is_some() && content.is_some()),
-        ),
-        ("geometryMatched", Value::Bool(frame.geometry == geometry)),
-        (
-            "matched",
-            Value::Bool(
-                frame.content.is_some() && frame.content == content && frame.geometry == geometry,
-            ),
-        ),
-        ("anonymized", Value::Bool(mask)),
-        ("state", Value::Record(state)),
-        ("events", events),
-        ("tree", Value::list(tree)),
-    ]))
+    let names = names.iter().map(String::as_str);
+    let mut reply = trace.ring.reply(
+        next,
+        names.zip(frame.page.slots.iter().cloned()),
+        &layout(&rows),
+        options.anonymize,
+        trace.attached,
+    );
+    reply.set("tree", Value::list(tree));
+    Ok(Value::Record(reply))
 }
 
 pub fn command(args: &[String], fonts: Fonts) -> Result<String, String> {
@@ -875,8 +654,8 @@ fn decode_scenario(value: &Value) -> crate::scenario::Scenario {
     }
 }
 
-fn encode_frame(frame: &Frame) -> Value {
-    let scroll = match &frame.scroll {
+fn encode_frame(frame: &Frame<Page>) -> Value {
+    let scroll = match &frame.page.scroll {
         Some(scroll) => object([
             ("id", Value::string(&scroll.id)),
             ("horizontal", Value::Bool(scroll.horizontal)),
@@ -884,29 +663,23 @@ fn encode_frame(frame: &Frame) -> Value {
         ]),
         None => Value::Null,
     };
-    let content = match frame.content {
+    let content = match frame.layout.content {
         Some(hash) => Value::string(&format!("{hash:016x}")),
         None => Value::Null,
     };
     object([
         ("time", Value::Double(frame.time)),
-        (
-            "size",
-            Value::list(vec![
-                Value::Double(frame.size.0),
-                Value::Double(frame.size.1),
-            ]),
-        ),
-        ("slots", Value::list(frame.slots.clone())),
+        ("size", size(frame.size)),
+        ("slots", Value::list(frame.page.slots.clone())),
         ("scroll", scroll),
-        ("events", Value::list(frame.events.clone())),
-        ("geometry", Value::list(frame.geometry.clone())),
+        ("events", Value::list(frame.page.events.clone())),
+        ("geometry", lists(&frame.layout.geometry)),
         ("content", content),
         ("bytes", Value::Int(frame.bytes as i64)),
     ])
 }
 
-fn decode_frame(value: &Value) -> Option<Frame> {
+fn decode_frame(value: &Value) -> Option<Frame<Page>> {
     let size = value.field("size").as_list()?;
     if size.len() != 2 {
         return None;
@@ -926,12 +699,21 @@ fn decode_frame(value: &Value) -> Option<Frame> {
     Some(Frame {
         time: value.field("time").as_double().unwrap_or(0.),
         size: (width, height),
-        slots: value.field("slots").as_list()?.to_vec(),
-        scroll,
-        events: value.field("events").as_list()?.to_vec(),
-        geometry: value.field("geometry").as_list()?.to_vec(),
-        content,
+        layout: Layout {
+            geometry: value
+                .field("geometry")
+                .as_list()?
+                .iter()
+                .map(numbers)
+                .collect::<Option<_>>()?,
+            content,
+        },
         bytes: value.integer("bytes").unwrap_or(0).max(0) as usize,
+        page: Page {
+            slots: value.field("slots").as_list()?.to_vec(),
+            scroll,
+            events: value.field("events").as_list()?.to_vec(),
+        },
     })
 }
 
@@ -960,18 +742,7 @@ impl SavedRecording {
                 .map(|s| s.name.to_string())
                 .collect();
             let inputs = Rc::new(Inputs(RefCell::new(vec![]), names));
-            let trace = Rc::new(RefCell::new(Trace {
-                inputs: inputs.clone(),
-                origin: Instant::now(),
-                seconds,
-                live: false,
-                frames: vec![],
-                storage: 0,
-                dropped: 0,
-                cursor: 0,
-                attached: true,
-                settle: false,
-            }));
+            let trace = Rc::new(RefCell::new(Trace::new(inputs.clone(), seconds, false)));
             let watcher = trace.clone();
             prepared.simulate_mocks = true;
             prepared.observer = Some(Rc::new(move |screen| watcher.borrow_mut().capture(screen)));
@@ -1028,7 +799,7 @@ impl SavedRecording {
         element: Option<&str>,
         anonymize: bool,
     ) -> Result<Record, String> {
-        self.recording.replay_index(index, direction)?;
+        self.recording.step(index, direction)?;
         let scenario = self.scenario.clone();
         with_page(file, env, |prepared| {
             self.recording
@@ -1039,15 +810,15 @@ impl SavedRecording {
     pub(crate) fn save(&self, path: &Path) -> Result<(), String> {
         let trace = &self.recording.trace;
         let payload = object([
-            ("seconds", Value::Int(trace.seconds)),
-            ("live", Value::Bool(trace.live)),
-            ("dropped", Value::Int(trace.dropped as i64)),
-            ("cursor", Value::Int(trace.cursor as i64)),
+            ("seconds", Value::Int(trace.ring.seconds)),
+            ("live", Value::Bool(trace.ring.live)),
+            ("dropped", Value::Int(trace.ring.dropped as i64)),
+            ("cursor", Value::Int(trace.ring.cursor as i64)),
             ("attached", Value::Bool(trace.attached)),
             ("scenario", encode_scenario(&self.scenario)),
             (
                 "frames",
-                Value::list(trace.frames.iter().map(encode_frame).collect()),
+                Value::list(trace.ring.frames.iter().map(encode_frame).collect()),
             ),
         ]);
         let data = crate::protocol::encode(&payload);
@@ -1100,12 +871,14 @@ impl SavedRecording {
         let trace = Trace {
             inputs: Rc::new(Inputs(RefCell::new(vec![]), vec![])),
             origin: Instant::now(),
-            seconds: parsed.integer("seconds").unwrap_or(SECONDS as i64),
-            live: matches!(parsed.field("live"), Value::Bool(true)),
-            frames,
-            storage,
-            dropped: parsed.integer("dropped").unwrap_or(0).max(0) as usize,
-            cursor: parsed.integer("cursor").unwrap_or(0).max(0) as usize,
+            ring: Ring {
+                seconds: parsed.integer("seconds").unwrap_or(SECONDS as i64),
+                live: matches!(parsed.field("live"), Value::Bool(true)),
+                frames,
+                storage,
+                dropped: parsed.integer("dropped").unwrap_or(0).max(0) as usize,
+                cursor: parsed.integer("cursor").unwrap_or(0).max(0) as usize,
+            },
             attached: matches!(parsed.field("attached"), Value::Bool(true)),
             settle: false,
         };

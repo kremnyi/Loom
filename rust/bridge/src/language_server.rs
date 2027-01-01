@@ -76,6 +76,8 @@ mod support;
 #[cfg(feature = "page-tests")]
 mod profiles;
 #[cfg(feature = "page-tests")]
+mod recordings;
+#[cfg(feature = "page-tests")]
 mod runs;
 
 fn table(
@@ -190,6 +192,10 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
         if let Some(request) = request.as_ref().filter(|r| r.string("action") == Some("open")) {
             return live::open(request);
         }
+        #[cfg(feature = "page-tests")]
+        if let Some(request) = request.as_ref().filter(|r| r.string("action") == Some("record")) {
+            return recordings::open(request);
+        }
         return crate::keep(|_| 0, || {
             let request = request?;
             demo::Transfer::open(
@@ -271,6 +277,10 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         }
                         if request.string("operation") == Some("mockBind") {
                             return Some(mock_bind(&request));
+                        }
+                        #[cfg(feature = "page-tests")]
+                        if request.string("operation") == Some("record") {
+                            return recordings::call(&request);
                         }
                         #[cfg(feature = "page-tests")]
                         if let Some(result) = profiles::call(&request) {

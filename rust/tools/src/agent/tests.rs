@@ -2878,6 +2878,17 @@ fn scenario_recording_start_step_stop_and_replay_with_anonymize() {
         Some("Recording requires a non-sensitive screen and a duration of 1 to 60 seconds")
     );
 
+    let saved = repo.0.join("overrides/.loom-recordings");
+    fs::create_dir_all(&saved).unwrap();
+    fs::write(
+        saved.join("shop.counter.json"),
+        include_bytes!("shop.counter.recording.json"),
+    )
+    .unwrap();
+    let previous = repo.tool("replay", r#"{"screen":"shop.counter","step":0}"#);
+    assert_eq!(previous.field("geometryMatched"), &Value::Bool(true), "{previous:?}");
+    assert_eq!(previous.field("matched"), &Value::Bool(true), "{previous:?}");
+
     let started = repo.tool("record_start", r#"{"screen":"shop.counter"}"#);
     assert_eq!(started.field("ok"), &Value::Bool(true), "{started:?}");
     assert_eq!(started.string("mode"), Some("mock"), "{started:?}");

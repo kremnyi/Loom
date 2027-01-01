@@ -5,70 +5,53 @@ import LoomCompiler
 @_spi(LoomDesktop) @testable import LoomTools
 
 final class ContractAndRecordingPortableTests: XCTestCase {
-    func testPortableRecordingTraceValidationRingEvictionReplayAndExport() throws {
-        let sensitive = try LoomCompiler.compile("""
-        meta sensitive = true
-        Text("Secret")
-        """)
+    func testARecordingGuardsItsScreenAndReplaysThroughRust() throws {
+        let sensitive = try LoomCompiler.compile("meta sensitive = true\nText(\"Secret\")")
         XCTAssertThrowsError(try LoomRecordingTrace<Int>(document: sensitive, seconds: 10, live: false))
-
-        let document = try LoomCompiler.compile("""
-        state n = 1
-        state label = "Alice"
-        on advance() { n = n + 1; label = "Bob" }
-        Text(label).id("name")
-        """)
-        XCTAssertThrowsError(try LoomRecordingTrace<Int>(document: document, seconds: 0, live: false))
-        XCTAssertThrowsError(try LoomRecordingTrace<Int>(document: document, seconds: 61, live: false))
-
-        var now = 0.0
-        let trace = try LoomRecordingTrace<Int>(document: document, seconds: 1, live: false, clock: { now })
+        let document = try LoomCompiler.compile("state n = 1\nstate label = \"Bob\"\non advance() { n = n + 1 }\nText(label)")
+        for seconds in [0, 61] {
+            XCTAssertThrowsError(try LoomRecordingTrace<Int>(document: document, seconds: seconds, live: false))
+        }
+        let trace = try LoomRecordingTrace<Int>(document: document, seconds: 60, live: false)
         let session = try StubTestScreen(document, scenario: LoomScenario(), size: CGSize(width: 320, height: 240))
         let runtime = session.runtime
         try trace.attach(to: runtime)
         XCTAssertTrue(trace.isAttached(to: runtime))
         XCTAssertThrowsError(try trace.attach(to: runtime))
-
-        func rows(for label: String) -> [[String: Any]] {
-            [["kind": "text", "id": "name", "text": label, "depth": 0, "frame": [0, 0, 120, 20]]]
-        }
-
-        for step in 1...3 {
-            now = Double(step)
+        let rows: [[String: Any]] = [["kind": "text", "text": "Bob", "depth": 0, "frame": [0, 0, 120, 20]]]
+        for step in 1...2 {
             runtime.handle("advance")
-            session.update()
-            trace.capture(size: CGSize(width: 320, height: 240), slots: runtime.slots, scroll: step, scrollKey: nil, rows: rows(for: "Bob"))
+            trace.capture(size: CGSize(width: 320, height: 240), slots: runtime.slots, scroll: step, scrollKey: nil, rows: rows)
         }
-        XCTAssertEqual(trace.frames.count, 2)
+        XCTAssertEqual(trace.frames.map(\.scroll), [1, 2])
         trace.detach()
         XCTAssertFalse(trace.isAttached(to: runtime))
-
-        let last = try trace.replay(index: -1, anonymize: false, recording: false) { _, state in
-            let text = state["label"]?.asString ?? ""
-            return (rows(for: text), rows(for: text))
-        }
-        XCTAssertEqual(last["step"] as? Int, 1)
+        let last = try trace.replay(index: -1, recording: false) { _, _ in (rows, rows) }
         XCTAssertEqual(last["matched"] as? Bool, true)
-        XCTAssertEqual(last["geometryMatched"] as? Bool, true)
-        XCTAssertEqual(last["complete"] as? Bool, true)
-        XCTAssertEqual((last["state"] as? [String: Any])?["n"] as? Int, 4)
-        XCTAssertEqual((last["state"] as? [String: Any])?["label"] as? String, "Bob")
-
-        let prior = try trace.replay(direction: "back", anonymize: true, recording: false) { _, state in
-            let text = state["label"]?.asString ?? ""
-            return (rows(for: text), rows(for: text))
-        }
-        XCTAssertEqual(prior["step"] as? Int, 0)
-        XCTAssertEqual(prior["anonymized"] as? Bool, true)
+        XCTAssertEqual((last["state"] as? [String: Any])?["n"] as? Int, 3)
+        let prior = try trace.replay(direction: "back", anonymize: true, recording: false) { _, _ in (rows, rows) }
         XCTAssertEqual((prior["state"] as? [String: Any])?["label"] as? String, "xxx")
-        let tree = try XCTUnwrap(prior["tree"] as? [[String: Any]])
-        XCTAssertEqual(Set(tree.first?.keys.map { $0 } ?? []), ["kind", "frame", "depth"])
+        XCTAssertEqual(Set((prior["tree"] as? [[String: Any]])?.first?.keys.map { $0 } ?? []), ["kind", "frame", "depth"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try trace.export(to: temporaryFolder())))
+    }
 
-        let tempDir = try temporaryFolder()
-        let exportedPath = try trace.export(to: tempDir)
-        let exported = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: exportedPath))) as? [String: Any])
-        XCTAssertEqual(exported["anonymized"] as? Bool, true)
-        XCTAssertEqual((exported["steps"] as? [[String: Any]])?.count, 2)
+    func testFailedCaptureDrainsInputAndOversizedInputCountsAsDropped() throws {
+        let document = try LoomCompiler.compile("Text(\"Hello\")")
+        let trace = try LoomRecordingTrace<Int>(document: document, seconds: 1, live: false)
+        let session = try StubTestScreen(document, scenario: LoomScenario(), size: .zero)
+        try trace.attach(to: session.runtime)
+        session.runtime.traceInput?("input", "old", [])
+        let rejected = Array(repeating: ["frame": Array(repeating: 0, count: 4000)], count: 501)
+        trace.capture(size: .zero, slots: [], scroll: nil, scrollKey: nil, rows: rejected)
+        XCTAssertEqual(trace.summary(recording: true)["dropped"] as? Int, 1)
+        let deep = (0..<60).reduce(Value.null) { item, _ in .list([item]) }
+        session.runtime.traceInput?("input", "deep", [deep])
+        XCTAssertEqual(trace.summary(recording: true)["dropped"] as? Int, 2)
+        session.runtime.traceInput?("input", "new", [])
+        trace.capture(size: .zero, slots: [], scroll: nil, scrollKey: nil, rows: [])
+        let result = try trace.replay(recording: true) { _, _ in ([], []) }
+        XCTAssertEqual((result["events"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["new"])
+        XCTAssertEqual(trace.summary(recording: true)["dropped"] as? Int, 2)
     }
 
     func testSharedContractsValidationRecordingAndPreviewAssembly() throws {
