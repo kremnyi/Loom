@@ -6521,9 +6521,10 @@ impl<'doc> Page<'doc> {
             theme.flat_glass = surface.flat_glass;
             theme
         };
-        if self.revision == 0 {
+        let is_first = self.revision == 0;
+        if is_first && self.layout.element(0).is_none() {
             self.layout.theme = theme(&self.session);
-        } else if theme_changed || environment_changed {
+        } else if is_first || theme_changed || environment_changed {
             self.layout.sync(&self.session)?;
             self.layout.wear(theme(&self.session), &self.session)?;
         }
