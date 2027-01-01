@@ -270,11 +270,14 @@ public enum LoomLayerSnapshot {
 
     public static func image(of layers: [CALayer], in rect: CGRect, relativeTo root: CALayer, scale: CGFloat) -> CGImage? {
         func composite(_ draw: (CGImage, CGRect, CGFloat) -> Void) -> Bool {
-            var hasContent = false
-            for layer in LoomLayerSnapshotPlan.orderedSiblings(layers, parent: \.superlayer, children: { $0.sublayers ?? [] }, depth: \.zPosition) {
+            var hasContent = false, parents = Set<CALayer>()
+            let picked = Set(layers), shown = layers.compactMap(\.superlayer).filter { parents.insert($0).inserted }.flatMap {
+                ($0.sublayers ?? []).filter(picked.contains).sorted { $0.zPosition < $1.zPosition }
+            }
+            for layer in shown {
                 let frame = frame(of: layer, relativeTo: root), opacity = opacity(of: layer, relativeTo: root)
                 guard opacity > 0, frame.intersects(rect), let image = image(of: layer) else { continue }
-                draw(image, LoomLayerSnapshotPlan.drawRect(frame: frame, in: rect), opacity)
+                draw(image, CGRect(x: frame.minX - rect.minX, y: rect.maxY - frame.maxY, width: frame.width, height: frame.height), opacity)
                 hasContent = true
             }
             return hasContent
@@ -294,9 +297,10 @@ public enum LoomLayerSnapshot {
     public static func containsMask(_ layer: CALayer) -> Bool { layer.mask != nil || layer.sublayers?.contains(where: containsMask) == true }
 
     private static func bitmap(_ size: CGSize, scale: CGFloat, nativeSpace: CGColorSpace? = nil) -> CGContext? {
-        guard let metrics = LoomLayerSnapshotPlan.pixelMetrics(size: size, scale: scale, usesNativeSpace: nativeSpace != nil) else { return nil }
+        guard size.width >= 1, size.height >= 1,
+              let pixels = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale, rounding: nativeSpace == nil ? .up : .down) else { return nil }
         let bgra = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
-        let context = CGContext(data: nil, width: metrics.width, height: metrics.height, bitsPerComponent: 8, bytesPerRow: metrics.bytesPerRow,
+        let context = CGContext(data: nil, width: pixels.width, height: pixels.height, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: nativeSpace ?? CGColorSpaceCreateDeviceRGB(), bitmapInfo: nativeSpace == nil ? CGImageAlphaInfo.premultipliedLast.rawValue : bgra)
         context?.scaleBy(x: scale, y: scale)
         return context
@@ -335,7 +339,7 @@ public enum LoomLayerSnapshot {
         context.restoreGState()
         shown.forEach { $0.isHidden = false }
         flipSublayers(of: layer, in: context)
-        for sublayer in LoomLayerSnapshotPlan.ordered(shown, depth: \.zPosition) { place(sublayer, in: context, scale: scale, documentOrigin: documentOrigin) }
+        for sublayer in shown.sorted(by: { $0.zPosition < $1.zPosition }) { place(sublayer, in: context, scale: scale, documentOrigin: documentOrigin) }
         context.restoreGState()
     }
 
@@ -394,7 +398,7 @@ public enum LoomLayerSnapshot {
     private static func alphaImage(_ context: CGContext) -> CGImage? {
         let width = context.width, height = context.height, stride = context.bytesPerRow
         guard height > 0, let data = context.makeImage()?.dataProvider?.data as Data?,
-              let alpha = LoomLayerSnapshotPlan.extractAlphaChannel(from: [UInt8](data), width: width, height: height, bytesPerRow: stride),
+              let alpha = LoomPixelEffect.alpha.packed([UInt8](data), width: width, height: height, stride: stride),
               let provider = CGDataProvider(data: Data(alpha) as CFData) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
