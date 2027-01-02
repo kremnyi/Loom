@@ -379,13 +379,14 @@ fn doubts_suggest_findings_and_utf16_seam() {
     assert!(!forb.accepts("FOO/BAR"));
     assert!(forb.suggestions("FOO/BAR-wrold", 8).is_empty());
 
+    let tildes = "~".repeat(10);
     let expand = dictionary(
-        "SET UTF-8\nTRY a\nICONV 2\nICONV z bbbbbbbbbbbbbbbb\nICONV ~ 0\n",
+        &format!("SET UTF-8\nTRY a\nICONV 2\nICONV z bbbbbbbbbbbbbbbb\nICONV {tildes} c\n"),
         "1\ncat\n",
     );
     let huge = "z".repeat(200_000);
     assert!(expand.suggestions(&huge, 8).is_empty());
-    let stripped = format!("{}ct{}", "~".repeat(200), ".".repeat(200));
+    let stripped = format!("{tildes}t{}", ".".repeat(200));
     assert_eq!(expand.suggestions(&stripped, 8), ["cat"]);
 }
 

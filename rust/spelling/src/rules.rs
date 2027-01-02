@@ -439,7 +439,6 @@ impl<'a> Reading<'a> {
     fn conversion(&self, from: &[u8], to: &[u8]) -> Replacement {
         let from = self.encoding.letters(from);
         let (at_start, at_end, from) = anchored(&from, 0x5F, 0x5F);
-        let to = if to == b"0" { &[] } else { to };
         Replacement {
             from: from.to_vec(),
             to: spaced(&self.encoding.letters(to)),

@@ -107,6 +107,12 @@ fn specific_input_conversions_take_priority_over_the_general_rule() {
 }
 
 #[test]
+fn a_zero_in_the_input_conversion_is_a_zero() {
+    let dict = dictionary("SET UTF-8\nICONV 1\nICONV s 0\n", "1\ncat\n");
+    check(&dict, "cat", "cats scat cast");
+}
+
+#[test]
 fn turkish_keeps_its_two_letters_apart() {
     let dict = dictionary("SET UTF-8\nLANG tr_TR\n", "2\nışık\nizin\n");
     check(&dict, "Işık IŞIK İzin İZİN", "İşık Izin IZIN");
