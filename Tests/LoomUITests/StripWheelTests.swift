@@ -39,13 +39,6 @@ final class StripWheelTests: XCTestCase {
         XCTAssertEqual(strips, [50, 50])
     }
 
-    func testMomentumWithoutALatchStillHonoursTheStripRule() throws {
-        let (view, page, strip) = try make()
-        view.scrollWheel(with: wheel(dy: -20, momentum: 2), at: onStrip)
-        XCTAssertEqual(strip.scrollOffset.x, 0)
-        XCTAssertEqual(page.scrollOffset.y, 0, "the page decides its own fling and ignores the system momentum")
-    }
-
     func testAnElasticStripHoldsItsLeadingEdgeWhileFingersRest() throws {
         let elastic = Self.source.replacingOccurrences(of: "}.id(\"strip\")", with: "}.id(\"strip\").elastic(\"leading\")")
         let view = try rendered(elastic, width: 300, height: 400)

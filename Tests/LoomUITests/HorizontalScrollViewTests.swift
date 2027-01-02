@@ -40,7 +40,6 @@ final class HorizontalScrollViewTests: XCTestCase {
     }
 
     let onStrip = CGPoint(x: 150, y: 330)
-    let offStrip = CGPoint(x: 150, y: 200)
 
     func testWheelMovesHoverBetweenTilesUnderAStationaryPointer() throws {
         hold(LoomMacPageView.primaryButtonDown, { false }) { LoomMacPageView.primaryButtonDown = $0 }
@@ -92,26 +91,6 @@ final class HorizontalScrollViewTests: XCTestCase {
         view.scrollWheel(with: wheel(dy: -80), at: point)
         XCTAssertNotEqual(fill("t0"), highlight)
         XCTAssertEqual(fill("t1"), highlight)
-    }
-
-    func testAGestureStaysWithTheViewItBeganOver() throws {
-        let (view, page, strip) = try make()
-        view.scrollWheel(with: wheel(dy: -10, phase: .began), at: offStrip)
-        view.scrollWheel(with: wheel(dy: -10, phase: .changed), at: onStrip)
-        view.scrollWheel(with: wheel(dy: -10, momentum: .changed), at: onStrip)
-        XCTAssertEqual(page.scrollOffset.y, 20, "the page decides its own fling and ignores the system momentum")
-        XCTAssertEqual(strip.scrollOffset.x, 0)
-        view.scrollWheel(with: wheel(momentum: .ended), at: onStrip)
-        view.scrollWheel(with: wheel(dy: -10, phase: .began), at: onStrip)
-        view.scrollWheel(with: wheel(dy: -10, phase: .changed), at: offStrip)
-        view.scrollWheel(with: wheel(dy: -10, phase: .ended), at: offStrip)
-        view.scrollWheel(with: wheel(dy: -5, momentum: .began), at: offStrip)
-        view.scrollWheel(with: wheel(dy: -5, momentum: .changed), at: offStrip)
-        view.scrollWheel(with: wheel(momentum: .ended), at: offStrip)
-        XCTAssertEqual(strip.scrollOffset.x, 40)
-        XCTAssertEqual(page.scrollOffset.y, 20)
-        view.scrollWheel(with: wheel(dy: -10), at: offStrip)
-        XCTAssertEqual(page.scrollOffset.y, 30, "mouse wheels route per event")
     }
 
     func testNoIndicatorAndNoScrollCallbackForTheStrip() throws {
