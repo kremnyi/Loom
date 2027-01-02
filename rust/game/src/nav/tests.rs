@@ -266,3 +266,36 @@ fn grazing_steps_agree_with_the_smallest_distance() {
         }
     }
 }
+
+#[test]
+fn axis_aligned_box_paint_matches_reference_at_float_extremes() {
+    let reference = |shape: &NavShape, x: f32, z: f32| {
+        let lx = (x - shape.x).abs() - shape.half_width;
+        let lz = (z - shape.z).abs() - shape.half_depth;
+        super::shape::box_distance(lx, lz)
+    };
+    let check = |shape: NavShape, xs: &[f32], zs: &[f32], init: f32, opens: bool| {
+        let area = super::Rect { j0: 0, i0: 0, j1: zs.len() as i32 - 1, i1: xs.len() as i32 - 1 };
+        let mut got = vec![init; xs.len() * zs.len()];
+        let mut want = got.clone();
+        let mut canvas = super::shape::Canvas { clearance: &mut got, xs, zs };
+        shape.paint(&mut canvas, area, 0.0, opens);
+        for (j, &z) in zs.iter().enumerate() {
+            for (i, &x) in xs.iter().enumerate() {
+                let d = reference(&shape, x, z);
+                let cell = &mut want[j * xs.len() + i];
+                *cell = if opens {
+                    if (d <= 0.0) & (-d > *cell) { -d } else { *cell }
+                } else {
+                    super::min(*cell, d)
+                };
+            }
+        }
+        assert_eq!(got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), want.iter().map(|v| v.to_bits()).collect::<Vec<_>>());
+    };
+    check(rectangle(0.0, 0.0, 2e-30, 2.0), &[2e-30], &[0.0], -0.5, true);
+    check(rectangle(0.0, 0.0, 2e-30, 2e-30), &[2e-30], &[2e-30], -0.5, true);
+    check(rectangle(0.0, 0.0, 2.0, 2.0), &[-f32::from_bits(0x5f80_0000) * 2.0, 0.0, f32::from_bits(0x5f80_0000) * 2.0], &[0.0], f32::INFINITY, false);
+    check(rectangle(0.0, 0.0, 2.0, 2.0), &[-f32::MAX, 0.0, f32::MAX], &[0.0], f32::INFINITY, false);
+    check(rectangle(0.0, 0.0, 2e-30, 2.0), &[-2e-30, 0.0, 2e-30], &[0.0], 1.0, false);
+}

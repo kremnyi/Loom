@@ -140,15 +140,91 @@ impl NavShape {
             }
         } else if self.sine == 0.0 || self.cosine == 0.0 {
             let (half_x, half_z) = if self.sine == 0.0 { (half_width, half_depth) } else { (half_depth, half_width) };
-            for j in area.rows() {
-                let lz = (canvas.zs[j] - self.z).abs() - half_z;
-                let oz = max(lz, 0.0);
-                let square = oz * oz;
-                canvas.fill(j, area.columns(), opens, |x| {
-                    let lx = (x - self.x).abs() - half_x;
-                    let ox = max(lx, 0.0);
-                    (ox * ox + square).sqrt() + min(max(lx, lz), 0.0)
-                });
+            let cols = area.columns();
+            let xs = &canvas.xs[cols.clone()];
+            let left_len = xs.partition_point(|&x| x < self.x && (x - self.x).abs() - half_x > 0.0);
+            let mid_end = left_len + xs[left_len..].partition_point(|&x| x <= self.x || (x - self.x).abs() - half_x <= 0.0);
+            let min_normal = f32::from_bits(0x2000_0000);
+            let max_normal = f32::from_bits(0x5f7f_ffff);
+            let left_fast = left_len == 0
+                || ((self.x - xs[left_len - 1]) - half_x >= min_normal
+                    && (self.x - xs[0]) - half_x <= max_normal);
+            let right_fast = mid_end == xs.len()
+                || ((xs[mid_end] - self.x) - half_x >= min_normal
+                    && (xs[xs.len() - 1] - self.x) - half_x <= max_normal);
+            let inside_fast = left_fast && right_fast;
+            let width = canvas.xs.len();
+            let cx = self.x;
+            let cz = self.z;
+            if opens {
+                if inside_fast {
+                    for j in area.rows() {
+                        let lz = (canvas.zs[j] - cz).abs() - half_z;
+                        let base = j * width + cols.start;
+                        let cells = &mut canvas.clearance[base + left_len..base + mid_end];
+                        if lz <= 0.0 {
+                            for (cell, &x) in cells.iter_mut().zip(&xs[left_len..mid_end]) {
+                                let d = -(0.0 + max((x - cx).abs() - half_x, lz));
+                                if d > *cell {
+                                    *cell = d;
+                                }
+                            }
+                        } else {
+                            let d = -(lz * lz).sqrt();
+                            if d == 0.0 {
+                                for cell in cells {
+                                    if d > *cell {
+                                        *cell = d;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    for j in area.rows() {
+                        let lz = (canvas.zs[j] - cz).abs() - half_z;
+                        let oz = max(lz, 0.0);
+                        let square = oz * oz;
+                        canvas.fill(j, cols.clone(), true, |x| {
+                            let lx = (x - cx).abs() - half_x;
+                            let ox = max(lx, 0.0);
+                            (ox * ox + square).sqrt() + min(max(lx, lz), 0.0)
+                        });
+                    }
+                }
+            } else {
+                for j in area.rows() {
+                    let lz = (canvas.zs[j] - cz).abs() - half_z;
+                    let base = j * width + cols.start;
+                    let row = &mut canvas.clearance[base..base + cols.len()];
+                    if lz <= 0.0 {
+                        if inside_fast {
+                            for (cell, &x) in row.iter_mut().zip(xs) {
+                                *cell = min(*cell, 0.0 + max((x - cx).abs() - half_x, lz));
+                            }
+                        } else {
+                            for (cell, &x) in row.iter_mut().zip(xs) {
+                                let lx = (x - cx).abs() - half_x;
+                                let ox = max(lx, 0.0);
+                                *cell = min(*cell, (ox * ox).sqrt() + min(max(lx, lz), 0.0));
+                            }
+                        }
+                    } else {
+                        let square = lz * lz;
+                        let mid_d = square.sqrt();
+                        for (cell, &x) in row[..left_len].iter_mut().zip(&xs[..left_len]) {
+                            let ox = (cx - x) - half_x;
+                            *cell = min(*cell, (ox * ox + square).sqrt());
+                        }
+                        for cell in &mut row[left_len..mid_end] {
+                            *cell = min(*cell, mid_d);
+                        }
+                        for (cell, &x) in row[mid_end..].iter_mut().zip(&xs[mid_end..]) {
+                            let ox = (x - cx) - half_x;
+                            *cell = min(*cell, (ox * ox + square).sqrt());
+                        }
+                    }
+                }
             }
         } else {
             let is_culled = area.columns().len() > 24 && self.sine.abs() > 1e-3 && self.cosine.abs() > 1e-3;
