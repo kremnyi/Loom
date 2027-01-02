@@ -977,7 +977,13 @@ pub(super) fn describe(
                     hash_value(values, prop.value, &mut hasher, 0)?;
                 }
             }
-            _ if style.apply(prop.key, v) => style_touched = true,
+            _ if style.apply(prop.key, v) => {
+                style_touched = true;
+                if prop.key == super::style::key::TRUNCATION {
+                    prop.key.hash(&mut hasher);
+                    hash_value(values, prop.value, &mut hasher, 0)?;
+                }
+            }
             _ if !affects_layout(prop.key) => {}
             _ => {
                 prop.key.hash(&mut hasher);

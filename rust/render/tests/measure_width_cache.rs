@@ -30,7 +30,10 @@ impl TextHost for Words {
         props: &[EvaluatedProperty],
     ) -> TextAnswer {
         let size = props.iter().rev().find(|p| p.key == 25).and_then(|p| values.double(p.value)).unwrap_or(13.);
-        self.measure(item.text, width, size)
+        let is_cut_inside = props.iter().any(|p| p.key == 139 && matches!(p.value, Value::String(id) if values.string(id) == Ok("middle")));
+        let mut answer = self.measure(item.text, if is_cut_inside { f64::INFINITY } else { width }, size);
+        answer.size.width = answer.size.width.min(width);
+        answer
     }
 
     fn image(&mut self, name: &str) -> Size {
@@ -356,4 +359,20 @@ VStack {
     assert_ne!(page.frames(), frames);
     let changed = [(SlotId(0), Input::Text("tall")), (SlotId(1), Input::Text("tall"))];
     assert_eq!(page.frames(), fresh(&bytes, &changed, 400., 800.));
+}
+
+#[test]
+fn a_text_that_is_cut_in_another_place_gets_its_new_size() {
+    let bytes = compile(
+        r#"state inside = false
+VStack { Text("a name that is too long for one line").truncation(inside ? .middle : .tail) }"#,
+    );
+    let mut page = Layout::open(&bytes, &[]);
+    for (inside, lines) in [(false, 3.), (true, 1.), (false, 3.)] {
+        let inside = Input::Bool(inside);
+        page.set(inside);
+        page.place(100., 800.);
+        assert_eq!(page.frames()[1].height, lines * 17.);
+        assert_eq!(page.frames(), fresh(&bytes, &[(SlotId(0), inside)], 100., 800.));
+    }
 }
