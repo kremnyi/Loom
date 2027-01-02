@@ -52,6 +52,42 @@ fn texts(rows: &[Value], key: &str) -> Vec<String> {
 }
 
 #[test]
+fn capture_rejects_one_output_path_before_writing_either_format() {
+    let room = Room::new("capture-output");
+    room.write("page.loom", r#"Text("Capture proof")"#);
+    room.write("shared.png", b"existing output");
+    fs::create_dir(room.path("subfolder")).unwrap();
+    let shared = room.path("shared.png");
+    for tree in [&shared, &room.path("subfolder/../shared.png")] {
+        let error = room.run(&["--shot", &shared, "--tree", tree]).unwrap_err();
+        assert_eq!(error, "--shot and --tree need different output paths");
+        assert_eq!(fs::read(&shared).unwrap(), b"existing output");
+    }
+    let new = room.path("new.png");
+    let error = room
+        .run(&["--shot", &new, "--tree", &room.path("subfolder/../new.png")])
+        .unwrap_err();
+    assert_eq!(error, "--shot and --tree need different output paths");
+    assert!(!PathBuf::from(new).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn capture_rejects_a_symlink_to_the_other_output_even_before_it_exists() {
+    let room = Room::new("capture-output-link");
+    room.write("page.loom", r#"Text("Capture proof")"#);
+    let alias = room.path("alias.png");
+    let target = room.path("target.png");
+    std::os::unix::fs::symlink("target.png", &alias).unwrap();
+    let error = room
+        .run(&["--shot", &alias, "--tree", &target])
+        .unwrap_err();
+    assert_eq!(error, "--shot and --tree need different output paths");
+    assert!(!PathBuf::from(target).exists());
+    assert_eq!(fs::read_link(alias).unwrap(), PathBuf::from("target.png"));
+}
+
+#[test]
 fn the_tree_shows_the_screen_after_the_last_step() {
     let room = Room::new("tree");
     room.write("page.loom", r##"

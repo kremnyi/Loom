@@ -1,5 +1,6 @@
 use crate::{Value, files, json, protocol::Fields, scenario::Scenarios};
 use loom_runtime::number::parse_double;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage: LoomDesktop [screen.loom] [--mock file.json] [--prelude prelude.loom] [--scenario name] [--theme file.json[:name]]
@@ -85,6 +86,25 @@ pub struct Options {
     pub asks_help: bool,
 }
 
+fn capture_destination(path: &Path) -> Option<PathBuf> {
+    let mut path = path.to_path_buf();
+    let mut links = HashSet::new();
+    loop {
+        if let Ok(existing) = path.canonicalize() {
+            return Some(existing);
+        }
+        let parent = path.with_file_name(".").canonicalize().ok()?;
+        let entry = parent.join(path.file_name()?);
+        let Ok(next) = entry.read_link() else {
+            return Some(entry);
+        };
+        if !links.insert(entry) {
+            return None;
+        }
+        path = parent.join(next);
+    }
+}
+
 fn numbers<const N: usize>(text: &str, option: &str) -> Result<[f64; N], String> {
     let parts = text.split([',', 'x']).map(|part| parse_double(part).filter(|n| n.is_finite()));
     let found = parts.collect::<Option<Vec<_>>>().and_then(|all| all.try_into().ok());
@@ -151,8 +171,15 @@ impl Options {
         if options.element.is_some() && options.shot.is_none() {
             return Err("--element needs --shot".into());
         }
-        if options.tree.is_some() && options.shot.is_none() {
-            return Err("--tree needs --shot".into());
+        if let Some(tree) = &options.tree {
+            let shot = options.shot.as_ref().ok_or("--tree needs --shot")?;
+            if shot == tree
+                || capture_destination(shot)
+                    .zip(capture_destination(tree))
+                    .is_some_and(|(shot, tree)| shot == tree)
+            {
+                return Err("--shot and --tree need different output paths".into());
+            }
         }
         Ok(options)
     }
