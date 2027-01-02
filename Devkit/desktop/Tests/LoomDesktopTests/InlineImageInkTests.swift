@@ -27,7 +27,7 @@ final class InlineImageInkTests: ScreenTestCase {
         addTeardownBlock {
             InlineImageInkTests.source = nil
             loom_image_close(id)
-            _ = try Images(icons: nil, media: nil)
+            _ = Images()
         }
         loom_host_page_image_source { name, mode, width, height, scale, color, request in
             let name = String(cString: name), mode = String(cString: mode)

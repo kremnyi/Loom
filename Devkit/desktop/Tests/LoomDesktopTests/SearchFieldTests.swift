@@ -23,31 +23,29 @@ final class SearchFieldTests: ScreenTestCase {
 
     func testThemeIconsTintOnlyTheMagnifierAndTokenClearButton() throws {
         let folder = try temporaryFolder()
-        func icon(_ name: String, _ color: String) throws {
-            let svg = "<svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><path d=\"M0 0H16V16H0Z\" fill=\"\(color)\"/></svg>"
-            try Data(svg.utf8).write(to: folder.appendingPathComponent(name + ".svg"))
-        }
+        var icons: [String: [UInt8]] = [:]
         func shot(_ field: String) throws -> Data {
             let page = folder.appendingPathComponent("page.loom"), file = folder.appendingPathComponent("shot.png")
             try Data("state query = \"a\"\nVStack { \(field).frame(width: 300, height: 30) }".utf8).write(to: page)
-            let options = try Options([page.path, "--icons", folder.path, "--size", "300x30", "--shot", file.path])
-            XCTAssertTrue(try runLed(Screen(options), options))
+            let options = try Options([page.path, "--size", "300x30", "--shot", file.path]), screen = try Screen(options)
+            screen.images.wear(icons: nil, pictures: { name in icons[name].map { color in ((0..<256).flatMap { _ in color }, 16, 1) } })
+            XCTAssertTrue(try runLed(screen, options))
             return try Data(contentsOf: file)
         }
         let search = "SearchField(\"Find\", text: $query)", tinted = search + ".tint(.red)"
         let tokens = "TokenField(\"Find\", text: $query, tokens: [[\"id\": 1, \"title\": \"One\"]])"
         let plain = try shot(search), token = try shot(tokens)
-        try icon("searchField", "#00ff00")
+        icons["icon.searchField"] = [0, 255, 0, 255]
         let green = try shot(search), red = try shot(tinted)
         XCTAssertNotEqual(green, plain)
-        try icon("searchField", "#0000ff")
+        icons["icon.searchField"] = [255, 0, 0, 255]
         XCTAssertNotEqual(try shot(search), green)
         XCTAssertEqual(try shot(tinted), red)
-        try icon("searchClear", "#00ff00")
+        icons["icon.searchClear"] = [0, 255, 0, 255]
         let clear = try shot(tinted), chip = try shot(tokens)
         XCTAssertNotEqual(clear, red)
         XCTAssertNotEqual(chip, token)
-        try icon("searchClear", "#0000ff")
+        icons["icon.searchClear"] = [255, 0, 0, 255]
         XCTAssertNotEqual(try shot(tinted), clear)
         XCTAssertEqual(try shot(tokens), chip)
     }

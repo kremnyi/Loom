@@ -36,7 +36,7 @@ final class MediaPlayerTests: ScreenTestCase {
 
     func testReplacingAndRemovingRegisteredLottieInvalidatesTheOpenImage() throws {
         try withMedia { id, raw in
-            let images = try Images(icons: nil, media: nil), source = try XCTUnwrap(LoomMediaSource(raw)), window = TestRenderWindow(), other = id + "-other"
+            let images = Images(), source = try XCTUnwrap(LoomMediaSource(raw)), window = TestRenderWindow(), other = id + "-other"
             XCTAssertNil(images.registeredPicture(source))
             window.perform { for _ in 0..<100 { LoomMediaData.register(Data(), id: other) }; LoomMediaData.remove(id: other) }
             XCTAssertEqual(window.redraws, 0)

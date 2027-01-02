@@ -12,7 +12,7 @@ public func start() -> Bool {
         let data = try Data(contentsOf: URL(fileURLWithPath: "page.loomb"))
         let theme = try Palette(file: nil, name: FileManager.default.fileExists(atPath: "dark") ? "dark" : "day")
         screen = try Screen(.init(document: Document(data: data), title: "", size: .zero, theme: theme,
-            images: Images(icons: nil, media: nil), environment: Environment(nil), libraries: .standard, clock: Clock(runs: true)))
+            images: Images(), environment: Environment(nil), libraries: .standard, clock: Clock(runs: true)))
         if let page = screen?.leadPage() { loom_host_open_window(0, "Lab", 360, 800, false, false, page) }
         return loom_host_run("Lab", 360, 800, "")
     } catch {

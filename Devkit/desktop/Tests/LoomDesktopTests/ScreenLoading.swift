@@ -40,7 +40,6 @@ extension Screen {
         let prelude = try Prelude.cached(options.prelude)
         let scenario = try fixture?.scenario ?? Scenario(options.mock, name: options.scenario)
         let theme = try Self.palette(options, mockTheme: scenario.theme)
-        let images = try Images(icons: options.icons, media: options.media)
         let environment = Environment()
         environment.fallback = DefaultEnvironment(strings: scenario.strings.mapValues(\.text))
         let document = try fixture?.document ?? Self.load(options, prelude: prelude)
@@ -49,7 +48,7 @@ extension Screen {
         mock.missing = { Log.note("mock call: \($0)") }
         let registry = clock.install(in: fixture?.registry ?? prelude.libraries, for: document)
         var parts = Parts(document: document, title: options.title ?? (document.title.isEmpty ? screenURL.deletingPathExtension().lastPathComponent : document.title),
-                          size: options.size ?? CGSize(width: scenario.width ?? 420, height: scenario.height ?? 700), theme: theme, images: images, environment: environment,
+                          size: options.size ?? CGSize(width: scenario.width ?? 420, height: scenario.height ?? 700), theme: theme, images: Images(), environment: environment,
                           libraries: fixture?.libraries(registry) ?? mock.libraries(registry, document: document, responses: scenario.libraries), clock: clock)
         parts.state = scenario.state.merging(extra) { $1 }
         parts.updates = scenario.update

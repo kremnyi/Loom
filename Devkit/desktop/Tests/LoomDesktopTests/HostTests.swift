@@ -97,7 +97,7 @@ final class HostTests: ScreenTestCase {
 
     func testAnImageTakesItsNaturalSizeOnceDecoded() throws {
         let folder = try temporaryFolder()
-        let page = folder.appendingPathComponent("page.loom"), media = folder.appendingPathComponent("media.json")
+        let page = folder.appendingPathComponent("page.loom")
         try """
         state box = ["width": 0]
         VStack {
@@ -105,8 +105,8 @@ final class HostTests: ScreenTestCase {
           if box.width > 40 { Text("wide").onAppear { emit("wide", box.width) } }
         }
         """.write(to: page, atomically: true, encoding: .utf8)
-        try "{\"photo:sample\": \"sample.png\"}".write(to: media, atomically: true, encoding: .utf8)
-        let screen = try Screen(Options([page.path, "--media", media.path]))
+        let screen = try Screen(Options([page.path]))
+        screen.images.wear(icons: nil, pictures: { _ in ([0, 0, 0, 255], 1, 1) })
         var state: UInt32 = 0, widths: [String] = []
         screen.images.probe = { _ in (state, CGSize(width: 80, height: 60)) }
         screen.emitted = { widths += $1.map(\.text); return true }
@@ -207,7 +207,7 @@ final class HostTests: ScreenTestCase {
 
     func testATextMakesRoomForEachPictureOnceDecoded() throws {
         let folder = try temporaryFolder()
-        let page = folder.appendingPathComponent("page.loom"), media = folder.appendingPathComponent("media.json")
+        let page = folder.appendingPathComponent("page.loom")
         try """
         state box = nil
         HStack {
@@ -216,9 +216,10 @@ final class HostTests: ScreenTestCase {
           Spacer()
         }
         """.write(to: page, atomically: true, encoding: .utf8)
-        try "{\"photo:first\": \"first.png\", \"photo:second\": \"second.png\"}".write(to: media, atomically: true, encoding: .utf8)
-        let options = try Options([page.path, "--media", media.path, "--wait", "0", "--wait", "0", "--shot", folder.appendingPathComponent("shot.png").path])
-        let screen = try Screen(options), pictures = ["photo:first", "photo:second"].compactMap(screen.images.picture)
+        let options = try Options([page.path, "--wait", "0", "--wait", "0", "--shot", folder.appendingPathComponent("shot.png").path])
+        let screen = try Screen(options)
+        screen.images.wear(icons: nil, pictures: { _ in ([0, 0, 0, 255], 1, 1) })
+        let pictures = ["photo:first", "photo:second"].compactMap { if case let .bitmap(id, _)? = screen.images.art($0) { id } else { nil } }
         var decoded = 0, widths: [String] = []
         screen.images.probe = { (pictures.prefix(decoded).contains($0) ? 1 : 0, CGSize(width: 80, height: 60)) }
         screen.emitted = { widths += $1.map(\.text); return true }

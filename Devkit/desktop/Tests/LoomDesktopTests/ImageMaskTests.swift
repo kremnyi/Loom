@@ -13,35 +13,31 @@ final class ImageMaskTests: XCTestCase {
     }.frame(width: 120, height: 90)
     """
 
-    private func withIcon(_ body: (URL) throws -> Void) throws {
-        let directory = try temporaryFolder()
+    private func icons() throws -> LoomIconCatalog {
         let svg = """
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60">
           <path d="M0 0H120L55 60H0Z" fill="red"/>
           <path d="M75 35H120V60H75Z" fill="blue" fill-opacity=".4"/>
         </svg>
         """
-        try svg.write(to: directory.appendingPathComponent("Wedge.svg"), atomically: true, encoding: .utf8)
-        try body(directory)
+        return try LoomIconCatalog(bytes: LoomVectorTable.encode([("icon.Wedge", LoomSVG.compile(svg).vector)]))
     }
 
-    private func shot(_ suffix: String, icons: URL, content: String? = nil, configure: (Screen) -> Void = { _ in }) throws -> Data {
-        let document = icons.appendingPathComponent("mask.loom")
-        let file = icons.appendingPathComponent(UUID().uuidString + ".png")
-        let source = content ?? "ZStack { \(self.content)\(suffix) }.frame(width: 140, height: 110)"
+    private func shot(_ suffix: String) throws -> Data {
+        let folder = try temporaryFolder(), document = folder.appendingPathComponent("mask.loom")
+        let file = folder.appendingPathComponent(UUID().uuidString + ".png")
+        let source = "ZStack { \(self.content)\(suffix) }.frame(width: 140, height: 110)"
         try source.write(to: document, atomically: true, encoding: .utf8)
-        let options = try Options([document.path, "--size", "140x110", "--scale", "1", "--icons", icons.path, "--shot", file.path])
+        let options = try Options([document.path, "--size", "140x110", "--scale", "1", "--shot", file.path])
         let screen = try Screen(options)
-        configure(screen)
+        screen.images.wear(icons: try icons(), pictures: nil)
         XCTAssertTrue(try Desktop.run(screen, options))
         return try Data(contentsOf: file)
     }
 
     func testMissingImageAndUnsupportedVectorSliceLeaveContentVisible() throws {
-        try withIcon { icons in
-            let plain = try shot("", icons: icons)
-            XCTAssertEqual(try shot(#".mask(image: "icon.Missing")"#, icons: icons), plain)
-            XCTAssertEqual(try shot(#".mask(image: "icon.Wedge", slice: "nine 8")"#, icons: icons), plain)
-        }
+        let plain = try shot("")
+        XCTAssertEqual(try shot(#".mask(image: "icon.Missing")"#), plain)
+        XCTAssertEqual(try shot(#".mask(image: "icon.Wedge", slice: "nine 8")"#), plain)
     }
 }

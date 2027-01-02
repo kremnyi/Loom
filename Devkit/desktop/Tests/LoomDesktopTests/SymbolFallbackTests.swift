@@ -1,21 +1,24 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
+import LoomCompiler
+import LoomCore
 import XCTest
 
 final class SymbolFallbackTests: XCTestCase {
     private func star(_ view: String, icon: String = "star", rightToLeft: Bool = false) throws -> Data {
         let folder = try temporaryFolder()
-        try Data("<svg width=\"24\" height=\"12\" viewBox=\"0 0 24 12\"><path d=\"M0 0H24V12H0Z\" fill=\"#00aa44\"/></svg>".utf8).write(to: folder.appendingPathComponent("\(icon).svg"))
+        let drawing = try LoomSVG.compile("<svg width=\"24\" height=\"12\" viewBox=\"0 0 24 12\"><path d=\"M0 0H24V12H0Z\" fill=\"#00aa44\"/></svg>").vector
         let page = folder.appendingPathComponent("page.loom"), file = folder.appendingPathComponent("shot.png")
         try Data("ZStack { \(view) }".utf8).write(to: page)
-        var arguments = [page.path, "--icons", folder.path, "--size", "60,60", "--shot", file.path]
+        var arguments = [page.path, "--size", "60,60", "--shot", file.path]
         if rightToLeft {
             let mock = folder.appendingPathComponent("mock.json")
             try Data("{\"direction\": \"rtl\"}".utf8).write(to: mock)
             arguments += ["--mock", mock.path]
         }
-        let options = try Options(arguments)
-        XCTAssertTrue(try runLed(Screen(options), options))
+        let options = try Options(arguments), screen = try Screen(options)
+        screen.images.wear(icons: try LoomIconCatalog(bytes: LoomVectorTable.encode([(icon, drawing)])), pictures: nil)
+        XCTAssertTrue(try runLed(screen, options))
         return try Data(contentsOf: file)
     }
 

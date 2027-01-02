@@ -192,7 +192,7 @@ private extension Value {
 extension Images {
     func standIn(for name: String, _ size: CGSize) -> Int {
         guard !name.isEmpty else { return 0 }
-        if let id = host?(name, size)?.id ?? picture(name) { return loom_image_visible(id) ? 2 : 1 }
+        if let id = host?(name, size)?.id { return loom_image_visible(id) ? 2 : 1 }
         return art(name) == nil ? 1 : 0
     }
 }

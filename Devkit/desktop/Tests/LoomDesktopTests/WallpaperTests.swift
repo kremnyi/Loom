@@ -7,14 +7,13 @@ import XCTest
 final class WallpaperTests: XCTestCase {
     private func patterned(_ options: String, _ modifiers: String = "", colors: String = "[\"#6080a0\", \"#6080a0\"]", prepare: (Screen) throws -> Void = { _ in }) throws -> Data {
         let folder = try temporaryFolder()
-        let sample = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../media/fixtures/sample.jpg").standardizedFileURL
-        try FileManager.default.copyItem(at: sample, to: folder.appendingPathComponent("stars.jpg"))
-        try Data(#"{"stars": "stars.jpg"}"#.utf8).write(to: folder.appendingPathComponent("media.json"))
         let source = "ZStack { Rect().gradient(colors: \(colors), type: \"wallpaper\"\(options)).frame(width: 120, height: 100)\(modifiers) }.fillWidth().fillHeight()"
         try Data(source.utf8).write(to: folder.appendingPathComponent("wall.loom"))
         let picture = folder.appendingPathComponent("out.png")
-        let options = try Options([folder.appendingPathComponent("wall.loom").path, "--media", folder.appendingPathComponent("media.json").path, "--size", "160x120", "--shot", picture.path])
+        let options = try Options([folder.appendingPathComponent("wall.loom").path, "--size", "160x120", "--shot", picture.path])
         let screen = try Screen(options)
+        let stars = (0..<4096).flatMap { at -> [UInt8] in [UInt8(at % 64 * 4), UInt8(at / 64 * 4), 90, 255] }
+        screen.images.wear(icons: nil, pictures: { $0 == "stars" ? (stars, 64, 1) : nil })
         try prepare(screen)
         XCTAssertTrue(try runLed(screen, options))
         return try Data(contentsOf: picture)

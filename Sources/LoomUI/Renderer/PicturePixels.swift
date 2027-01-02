@@ -84,8 +84,8 @@ final class PicturePixels: LoomEditorPictureBackend, LoomInkBackend, LoomContext
     }
 
     private func draw(_ scene: LoomInkScene, region: CGRect, scale: Double) -> PictureSheet.Result {
-        guard let session = scene.session, let handle = session.handle?.id, let palette = try? Palette(scene.theme),
-              let images = try? Images(icons: nil, media: nil) else { return .failed }
+        guard let session = scene.session, let handle = session.handle?.id, let palette = try? Palette(scene.theme) else { return .failed }
+        let images = Images()
         images.wear(scene.theme)
         images.inkPalette = palette
         let borrowsFonts = loom_ink_begin(), thread = Thread.current.threadDictionary, previous = thread[Images.inkKey]

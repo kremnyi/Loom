@@ -1,6 +1,5 @@
 import CLoomHost
 import Foundation
-@_spi(LoomDesktop) import LoomCompiler
 import LoomCore
 @_spi(LoomDesktop) import LoomUI
 
@@ -19,7 +18,7 @@ extension LoomPageImage {
 
 public final class Images {
     public enum Art {
-        case vector(LoomVector, Icon)
+        case vector(LoomVector)
         case bitmap(UInt32, scale: Double)
     }
 
@@ -38,50 +37,8 @@ public final class Images {
         }
     }
 
-    struct Plate {
-        let shape: String
-        let color: ColorRef
-        let inset: Double
-        let side: Double
-
-        init?(_ text: String) {
-            let parts = text.split(separator: ":").map(String.init)
-            guard parts.count == 4, let color = ColorRef(string: parts[1]), let inset = Double(parts[2]), let side = Double(parts[3]), side > 0 else { return nil }
-            (shape, self.color, self.inset, self.side) = (parts[0], color, inset, side)
-        }
-    }
-
-    public struct Icon: Decodable {
-        private enum Keys: CodingKey { case file, tint, plate, flip, mirror, zoom }
-
-        let file: String
-        let tint: ColorRef?
-        let base: Plate?
-        let flip: Bool?
-        let mirror: Bool?
-        let zoom: Double?
-
-        init(file: String, tint: String? = nil) {
-            (self.file, self.tint) = (file, tint.flatMap { ColorRef(string: $0) })
-            (base, flip, mirror, zoom) = (nil, nil, nil, nil)
-        }
-
-        public init(from decoder: Decoder) throws {
-            let fields = try decoder.container(keyedBy: Keys.self)
-            file = try fields.decode(String.self, forKey: .file)
-            tint = try fields.decodeIfPresent(String.self, forKey: .tint).flatMap { ColorRef(string: $0) }
-            base = try fields.decodeIfPresent(String.self, forKey: .plate).flatMap(Plate.init)
-            flip = try fields.decodeIfPresent(Bool.self, forKey: .flip)
-            mirror = try fields.decodeIfPresent(Bool.self, forKey: .mirror)
-            zoom = try fields.decodeIfPresent(Double.self, forKey: .zoom)
-        }
-    }
-
-    private let folder, mediaFolder: URL?
-    private let icons: [String: Icon], media: [String: String]
     private var notes: [String: Note] = [:], leaving: Set<String> = []
     private var frame = 0, isPainting = false
-    private(set) var handles: [String: UInt32] = [:]
     var symbols: [SystemSymbol.Look: CGSize?] = [:]
     private var registryObserver: NSObjectProtocol?
     private var owner: UInt64 { UInt64(UInt(bitPattern: ObjectIdentifier(self))) }
@@ -94,7 +51,6 @@ public final class Images {
     private var themed: ((String) -> ThemePicture?)?
     private var named: ((String) -> NamedPicture?)?
     public var probe: (UInt32) -> (state: UInt32, size: CGSize) = { (loom_image_state($0), CGSize(width: Double(loom_image_width($0)), height: Double(loom_image_height($0)))) }
-    var close: (UInt32) -> Void = loom_image_close
     private var session = loom_image_session()
 
     static let inkKey = "LoomRenderer.inkResources"
@@ -117,7 +73,7 @@ public final class Images {
         return image
     }
 
-    public init(icons: URL?, media: URL?) throws {
+    public init() {
         _ = Environment.answersClusters
         loom_host_page_media_source({ host, generation, request in
             guard let text = Images.pageOwner?.rustHostText(String(cString: host)), text.generation == generation else { return }
@@ -152,14 +108,6 @@ public final class Images {
             Images.requestImage(String(cString: $0), String(cString: $1), $2, $3, $4, $5, $6, media: true)
         }, { Images.pageOwner?.requestModel(String(cString: $0), $1) })
         loom_host_page_image_source { Images.requestImage(String(cString: $0), String(cString: $1), $2, $3, $4, $5, $6, media: false) }
-        let isSet = icons?.pathExtension.lowercased() == "lvt"
-        iconSet = isSet ? try icons.map(LoomIconCatalog.init(file:)) : nil
-        folder = isSet ? nil : icons
-        let index = folder?.appendingPathComponent("icons.json")
-        self.icons = try index.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
-            .map { try JSONDecoder().decode([String: Icon].self, from: Data(contentsOf: $0)) } ?? [:]
-        mediaFolder = media?.deletingLastPathComponent()
-        self.media = try media.map { try JSONDecoder().decode([String: String].self, from: Data(contentsOf: $0)) } ?? [:]
     }
 
     deinit {
@@ -169,9 +117,6 @@ public final class Images {
             _ = loom_image_load_lottie(&request, "", 0, nil, 0)
         }
         for (name, note) in notes where note.asked { asking(name, false) }
-        if session == loom_image_session() {
-            handles.values.forEach(close)
-        }
     }
 
     func registeredPicture(_ source: LoomMediaSource) -> (image: LoomLottieImage, revision: Int)? {
@@ -193,13 +138,6 @@ public final class Images {
         return image.id == 0 ? nil : (image, Int(request.revision))
     }
 
-    private func open(_ url: URL) -> UInt32 {
-        if let known = handles[url.path] { return known }
-        let id = loom_image_open(url.path)
-        handles[url.path] = id
-        return id
-    }
-
     public func art(_ name: String) -> Art? { hostHandles(name) ? nil : themeArt(name) }
 
     func themeArt(_ name: String) -> Art? {
@@ -215,8 +153,7 @@ public final class Images {
         let note = Note()
         note.frame = frame
         notes[name] = note
-        let file = lookup(name)
-        if file == nil, !name.isEmpty, let themed {
+        if !name.isEmpty, let themed {
             note.asked = true
             asking(name, true)
             let picture = themed(name)
@@ -226,20 +163,16 @@ public final class Images {
         let isWatched = isWatched(name)
         note.isAwaited = isWatched && note.art == nil
         if note.art == nil, !isWatched {
-            if let file {
-                note.art = .bitmap(open(file), scale: 1)
-            } else if let vector = iconSet?.vector(named: name) {
-                note.art = .vector(vector, Icon(file: name))
+            if let vector = iconSet?.vector(named: name) {
+                note.art = .vector(vector)
                 note.takesInk = true
-            } else if let icon = load(name) {
-                note.art = icon
             } else if let named, !name.utf8.contains(UInt8(ascii: ":")), LoomRuntimeLimits.isPlainImageName(name) {
                 if !note.asked { asking(name, true) }
                 note.asked = true
                 if !hasSystemSymbol(name), let source = named(name) {
                     guard notes[name] === note else { return nil }
                     switch source {
-                    case let .vector(vector): note.art = .vector(vector, Icon(file: name))
+                    case let .vector(vector): note.art = .vector(vector)
                     case let .bitmap(picture): note.install(picture)
                     }
                     note.takesInk = note.art != nil
@@ -252,9 +185,7 @@ public final class Images {
     }
 
     public func holds(_ name: String) -> Bool {
-        if hostHandles(name) { return true }
-        if notes[name] == nil, !isWatched(name), lookup(name) != nil || icon(name) != nil { return true }
-        return themeArt(name) != nil
+        hostHandles(name) || themeArt(name) != nil
     }
 
     public func awaits(_ name: String) -> Bool { notes[name]?.isAwaited == true }
@@ -263,7 +194,7 @@ public final class Images {
         let current = loom_image_session()
         if session != current {
             session = current
-            (handles, symbols) = ([:], [:])
+            symbols = [:]
             wear(icons: iconSet, pictures: themed, named: named)
         }
         for name in leaving where !mayShow(name) || isWatched(name) { drop(name) }
@@ -317,40 +248,6 @@ public final class Images {
 
     static func isSymbol(_ name: String) -> Bool { !name.isEmpty && name.utf8.allSatisfy { 97...122 ~= $0 || 48...57 ~= $0 || $0 == 46 } }
 
-    private func icon(_ name: String) -> (file: URL, entry: Icon)? {
-        guard let folder else { return nil }
-        let entry = icons[name] ?? Self.named(name)
-        let root = LoomScreenBuild.sourceFile(folder, followingLinks: false), file = LoomScreenBuild.sourceFile(folder.appendingPathComponent(entry.file), followingLinks: false)
-        guard file.path.hasPrefix(root.path + "/"), FileManager.default.fileExists(atPath: file.path) else { return nil }
-        return (file, entry)
-    }
-
-    private func load(_ name: String) -> Art? {
-        guard let (file, entry) = icon(name) else { return nil }
-        guard file.pathExtension.lowercased() == "svg" else { return .bitmap(open(file), scale: 2) }
-        do {
-            return .vector(try LoomSVG.compile(String(contentsOf: file, encoding: .utf8)).vector, entry)
-        } catch {
-            Log.warn("\(file.lastPathComponent): \(error)")
-            return nil
-        }
-    }
-
-    private static func named(_ name: String) -> Icon {
-        let parts = name.split(separator: ":").map(String.init)
-        if parts.count > 1, parts[0] == "theme" {
-            return Icon(file: parts[1] + ".svg", tint: parts.count > 2 ? parts[2] + (parts.count > 3 ? "@" + parts[3] : "") : nil)
-        }
-        if parts.count > 3, parts[0] == "symbol" { return Icon(file: "symbol." + parts[1] + ".svg", tint: parts[3] == "gray" ? "secondary" : parts[3]) }
-        return Icon(file: (name.hasPrefix("icon.") ? String(name.dropFirst(5)) : name) + ".svg")
-    }
-
-    private func lookup(_ name: String) -> URL? {
-        guard let mediaFolder, !name.isEmpty else { return nil }
-        let file = media[name] ?? media.filter { $0.key.hasSuffix("*") && name.hasPrefix($0.key.dropLast()) }.max { $0.key.count < $1.key.count }?.value
-        return file.map { mediaFolder.appendingPathComponent($0) }
-    }
-
     var hostUsesDeclaredNames = false
     public var host: ((String, CGSize) -> HostPicture?)? { didSet { hostUsesDeclaredNames = false; loom_host_page_registered_image_changed() } }
     private(set) var hostMode = "fill"
@@ -394,23 +291,16 @@ public final class Images {
             if source.isData, source.kind == "lottie" {
                 return loom_page_registered(registeredPicture(source).map { HostPicture(id: $0.image.id) } ?? loom_page_image_miss(source.payload == nil ? LoomPicturePending : LoomPictureFailed))
             }
-            if let id = picture(name) ?? picture(source.identity) { return HostPicture(id: id, hosted: false) }
         }
-        if media, let id = picture(name) { return HostPicture(id: id, hosted: false) }
-        switch media ? nil : (mask ? maskArt(name) : art(name)) {
+        switch media ? nil : (mask ? themeArt(name) : art(name)) {
         case let .bitmap(id, scale)?:
             guard probe(id).state != 0 else { return loom_page_image_miss(LoomPicturePending) }
             let image = HostPicture(id: id, scale: scale, hosted: false, template: takesInk(name))
             return isWatched(name) ? image : loom_page_registered(image)
-        case let .vector(vector, icon)?:
-            guard let palette = painter?.palette ?? inkPalette else { return loom_page_image_miss(LoomPictureFailed) }
-            let bytes = vector.encoded(), plate = icon.base
-            let request = LoomVectorRequest(width: size.width, height: size.height, scale: scale, zoom: icon.zoom ?? 1,
-                                            side: plate?.side ?? 0, inset: plate?.inset ?? 0,
-                                            tint: icon.tint.map { UInt64(palette.ink($0, "text").packed) } ?? .max,
-                                            current: current.packed, color: plate.flatMap { palette.ink($0.color)?.packed } ?? 0,
-                                            corner: plate?.shape == "circle" ? 2 : plate?.shape == "round" ? 1 : 0,
-                                            flip: icon.flip == true, mirror: icon.mirror == true)
+        case let .vector(vector)?:
+            let bytes = vector.encoded()
+            let request = LoomVectorRequest(width: size.width, height: size.height, scale: scale, zoom: 1, side: 0, inset: 0, tint: .max, current: current.packed,
+                                            color: 0, corner: 0, flip: false, mirror: false)
             return loom_page_vector(bytes, bytes.count, request, takesInk(name))
         case nil:
             var image = LoomPageImage()
@@ -431,18 +321,10 @@ public final class Images {
         }
     }
 
-    func picture(_ name: String) -> UInt32? { lookup(name).map(open) }
-
-    func maskArt(_ name: String) -> Art? { picture(name).map { .bitmap($0, scale: 1) } ?? themeArt(name) }
-
-    func size(_ name: String) -> CGSize? { size(name, mask: false) }
-    private func size(_ name: String, mask: Bool) -> CGSize? {
-        if !mask, hostHandles(name) { return hostSize?(name) }
-        switch mask ? maskArt(name) : art(name) {
-        case let .vector(vector, icon)?:
-            if let base = icon.base { return CGSize(width: base.side, height: base.side) }
-            let zoom = CGFloat(icon.zoom ?? 1)
-            return CGSize(width: vector.size.width * zoom, height: vector.size.height * zoom)
+    func size(_ name: String) -> CGSize? {
+        if hostHandles(name) { return hostSize?(name) }
+        switch art(name) {
+        case let .vector(vector)?: return vector.size
         case let .bitmap(id, scale)?:
             let bitmap = probe(id)
             guard bitmap.state == 1 else { return nil }

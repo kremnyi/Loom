@@ -671,9 +671,9 @@ final class FlightTests: XCTestCase {
     }
 
     func testOnlyAPictureThatLoadsIsCoveredByTheSnapshot() throws {
-        let folder = try temporaryFolder()
-        try Data("<svg width=\"20\" height=\"20\"><rect width=\"20\" height=\"20\" fill=\"#00aa44\"/></svg>".utf8).write(to: folder.appendingPathComponent("tick.svg"))
-        let images = try Images(icons: folder, media: nil), size = CGSize(width: 20, height: 20)
+        let tick = try LoomSVG.compile("<svg width=\"20\" height=\"20\"><rect width=\"20\" height=\"20\" fill=\"#00aa44\"/></svg>").vector
+        let images = Images(), size = CGSize(width: 20, height: 20)
+        images.wear(icons: try LoomIconCatalog(bytes: LoomVectorTable.encode([("tick", tick)])), pictures: nil)
         images.host = { name, _ in name == "avatar" ? HostPicture(id: 1) : nil }
         XCTAssertEqual(["tick", "avatar", "peer:1", ""].map { images.standIn(for: $0, size) != 0 }, [false, true, true, false])
     }
@@ -715,22 +715,14 @@ final class FlightTests: XCTestCase {
     }
 
     func testAPhotoInTheAirOutlivesTheDocumentItCameFrom() throws {
-        let folder = try temporaryFolder()
-        let devkit = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
-        let sample = devkit.appendingPathComponent("media/fixtures/sample.png"), page = folder.appendingPathComponent("card.loom")
-        try FileManager.default.copyItem(at: sample, to: folder.appendingPathComponent("photo.png"))
-        try #"{"photo": "photo.png"}"#.write(to: folder.appendingPathComponent("media.json"), atomically: true, encoding: .utf8)
-        try """
-        ZStack(alignment: .topLeading) { Image("photo").frame(width: 200, height: 40).flightSource("send") }
-        """.write(to: page, atomically: true, encoding: .utf8)
+        let card = #"ZStack(alignment: .topLeading) { Image("photo").frame(width: 200, height: 40).flightSource("send") }"#
         func film(lands: Bool, keepsPhoto: Bool, flies: Bool = true) throws -> Data {
             closeWindow()
             let layout = Self.layout.replacingOccurrences(of: "if composer {", with: "if composer { Media(\"card\").frame(width: 300, height: 100) }\n    if false {")
             let scene = try open(Self.scrolled.replacingOccurrences(of: "k == 5", with: "k == 2"), layout: layout), list = scene["list"], embedded = scene.window.embedded
-            var content: Screen? = try Screen(Options([page.path, "--media", folder.appendingPathComponent("media.json").path]))
-            var opened: [UInt32] = [], closed: [UInt32] = [], filled: [UInt32] = [], kept: Images?
-            content?.clock.uptime = { 0 }
-            content?.images.close = { closed.append($0); loom_image_close($0) }
+            var content: Screen? = try Self.document(card)
+            var photo: UInt32 = 0, filled: [UInt32] = [], kept: Images?
+            content?.images.wear(icons: nil, pictures: { _ in ((0..<800).flatMap { [UInt8($0 % 40 * 6), 90, 200, 255] }, 40, 1) })
             weak var card = content
             scene.window.embedded = { $0 == "card" ? content : embedded?($0) }
             scene.frame(0)
@@ -738,8 +730,8 @@ final class FlightTests: XCTestCase {
             var time = 1.0, steps = 0
             let picture = try shot(advance: { _ in
                 if let page = content {
-                    opened = Array(page.images.handles.values)
-                    guard opened.contains(where: loom_image_visible) else { return Date() < deadline }
+                    guard case let .bitmap(id, _)? = page.images.art("photo"), loom_image_visible(id) else { return Date() < deadline }
+                    photo = id
                     if flies { XCTAssertTrue(page.launchFlight("send", parks: true)) }
                     if keepsPhoto { kept = page.images }
                     scene.window.runtime.set("composer", .bool(false))
@@ -749,7 +741,7 @@ final class FlightTests: XCTestCase {
                 time = 1 + Double(steps) * 0.15
                 if steps == 4 {
                     XCTAssertNil(card)
-                    XCTAssertEqual(closed, keepsPhoto ? [] : opened)
+                    XCTAssertEqual(loom_image_visible(photo), keepsPhoto)
                     filled = (0..<4).map { _ in loom_image_create() }
                     for id in filled { XCTAssertTrue(loom_image_show(id, 1, 1, [0, 255, 0, 255], 4)) }
                 }

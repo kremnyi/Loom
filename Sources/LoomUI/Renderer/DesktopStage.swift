@@ -399,7 +399,7 @@ extension Screen: LoomViewSurface {
     }
 
     public func textMeasurer(_ theme: LoomTheme) -> TextMeasurer? {
-        guard let images = try? Images(icons: nil, media: nil) else { return nil }
+        let images = Images()
         images.wear(theme)
         return Typesetter(palette: type.palette, images: images)
     }

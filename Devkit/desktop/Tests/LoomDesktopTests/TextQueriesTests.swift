@@ -8,7 +8,7 @@ final class TextQueriesTests: ScreenTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         prepareDesktopText()
-        _ = try Images(icons: nil, media: nil)
+        _ = Images()
     }
 
     private func titleDocument() throws -> Document {

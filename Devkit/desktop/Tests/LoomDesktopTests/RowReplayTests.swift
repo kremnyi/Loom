@@ -48,10 +48,10 @@ final class RowReplayTests: OpenStageTestCase {
         <svg width="24" height="24" viewBox="0 0 24 24"><linearGradient id="g"><stop stop-color="#00aa44"/><stop offset="1" stop-color="#0044aa"/></linearGradient>\
         <path d="M12 2C18 6 22 10 20 20C10 22 4 16 2 6L7 9Z" fill="url(#g)"/><path d="M3 21L21 3" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/></svg>
         """
-        try Data(leaf.utf8).write(to: folder.appendingPathComponent("leaf.svg"))
         let page = folder.appendingPathComponent("page.loom"), size = CGSize(width: 160, height: 240)
         try Data(shelf.replacingOccurrences(of: "PICTURE", with: picture).utf8).write(to: page)
-        let screen = try Screen(Options([page.path, "--icons", folder.path, "--size", "160,240"]))
+        let screen = try Screen(Options([page.path, "--size", "160,240"]))
+        screen.images.wear(icons: try LoomIconCatalog(bytes: LoomVectorTable.encode([("leaf", LoomSVG.compile(leaf).vector)])), pictures: nil)
         var earlier = 0
         let picture = try led(screen, size, 2, steps: steps, reuses: reuses) { step in
             if step == 0 { earlier = screen.replayedRows }
@@ -159,10 +159,9 @@ final class RowReplayTests: OpenStageTestCase {
             ZStack(alignment: .topLeading) { \(part) Text("Row \\(n)").font(size: 12) }.fillWidth().frame(height: 36).hoverColor("highlight")
         } }.fillWidth().fillHeight()
         """)
-        let folder = try temporaryFolder(), media = folder.appendingPathComponent("media.json"), devkit = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
-        for name in ["sample.png", "sample.gif"] { try FileManager.default.copyItem(at: devkit.appendingPathComponent("media/fixtures/" + name), to: folder.appendingPathComponent(name)) }
-        try #"{"still": "sample.png", "moving": "sample.gif"}"#.write(to: media, atomically: true, encoding: .utf8)
-        let screen = try Screen(document: document, title: "", size: size, state: [:], images: Images(icons: nil, media: media))
+        let screen = try Screen(document: document, title: "", size: size, state: [:])
+        let still = (0..<4096).flatMap { at -> [UInt8] in [0, 0, 0, UInt8(at % 64 * 4)] }
+        screen.images.wear(icons: nil, pictures: { $0 == "still" ? (still, 64, 1) : nil })
         let picture = try led(screen, size, scale, steps: steps, reuses: reuses) { step in
             if step % 3 != 2 {
                 loom_host_send_scroll(60, 60, 0, step % 7 == 6 ? 5.5 : -4)

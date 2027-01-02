@@ -23,12 +23,6 @@ open class LoomIconCatalog {
         self.init(table: try Self.read(bytes, limitError: FormatError.init))
     }
 
-    public convenience init(file: URL) throws {
-        let handle = try FileHandle(forReadingFrom: file)
-        defer { handle.closeFile() }
-        try self.init(bytes: Array(handle.readData(ofLength: LoomVectorTable.maxIconSetBytes + 1)))
-    }
-
     package static func read(_ bytes: [UInt8], limitError: (String) -> Error) throws -> LoomVectorTable {
         guard bytes.count <= LoomVectorTable.maxIconSetBytes else { throw limitError("icon set is larger than \(LoomVectorTable.maxIconSetBytes) bytes") }
         let table = try LoomVectorTable(bytes: bytes, limits: .skinIcon)

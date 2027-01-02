@@ -22,7 +22,11 @@ final class RustHostedLooksTests: XCTestCase {
     private func pictures(rust: Bool, _ steps: [Options.Step] = [], scale: Int = 1, in folder: URL) throws -> Data {
         if !rust { return try reference.next(name).picture }
         let page = folder.appendingPathComponent("page.loom")
-        let screen = try Screen(Options([page.path, "--size", "400,300", "--icons", folder.path]))
+        let screen = try Screen(Options([page.path, "--size", "400,300"]))
+        screen.images.wear(icons: nil, pictures: { name in
+            guard let size = ["rest": (48, 48), "over": (48, 24), "down": (24, 48)][name] else { return nil }
+            return ((0..<2304).flatMap { $0 % 48 < size.0 && $0 / 48 < size.1 ? [0x44, 0xaa, 0, 255] as [UInt8] : [0, 0, 0, 0] }, 48, 2)
+        })
         let data = try pictureData(screen, ["--scale", String(scale)], steps: steps)
         XCTAssertTrue(screen.isLed)
         return data
@@ -30,10 +34,6 @@ final class RustHostedLooksTests: XCTestCase {
 
     func testARustPageShowsWhatThePointerIsOverAndHoldsAsSwift() throws {
         let folder = try temporaryFolder()
-        for (name, path) in [("rest", "M0 0H24V24H0Z"), ("over", "M0 0H24V12H0Z"), ("down", "M0 0H12V24H0Z")] {
-            let svg = "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path d=\"\(path)\" fill=\"#00aa44\"/></svg>"
-            try Data(svg.utf8).write(to: folder.appendingPathComponent("\(name).svg"))
-        }
         try Data(source.utf8).write(to: folder.appendingPathComponent("page.loom"))
         for scale in [1, 2] {
             let bare = try pictures(rust: false, [.wait(1)], scale: scale, in: folder)
@@ -54,13 +54,12 @@ final class RustHostedLooksTests: XCTestCase {
     }
 
     func testIconsOfFilesAndOfASetHaveTheirOwnSizeAndColorsAsInSwift() throws {
-        let folder = try temporaryFolder(), set = folder.appendingPathComponent("icons.lvt")
+        for _ in 0..<6 { _ = try reference.next(name) }
         let drawings = [
             ("wide", ##"<svg width="30" height="20" viewBox="0 0 30 20"><rect width="15" height="20" fill="#00aa44"/><rect x="15" width="15" height="20" fill="currentColor"/></svg>"##),
             ("small", ##"<svg width="12" height="16" viewBox="0 0 12 16"><path d="M0 0H12V8H0Z" fill="currentColor"/></svg>"##),
         ]
-        for (name, svg) in drawings { try Data(svg.utf8).write(to: folder.appendingPathComponent("\(name).svg")) }
-        try Data(LoomVectorTable.encode(drawings.map { ($0.0, try LoomSVG.compile($0.1).vector) })).write(to: set)
+        let icons = try LoomIconCatalog(bytes: LoomVectorTable.encode(drawings.map { ($0.0, try LoomSVG.compile($0.1).vector) }))
         let source = """
         VStack(spacing: 0) {
             HStack { Image("wide"); Text("a"); Image("small").color("#ff0000") }
@@ -68,67 +67,32 @@ final class RustHostedLooksTests: XCTestCase {
         }.frame(width: 300, height: 120, alignment: .bottom)
         """
         let size = CGSize(width: 300, height: 120), p = CGPoint(x: 150, y: 80)
-        for icons in [folder, set] {
-            let images = try Images(icons: icons, media: nil), screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:], images: images)
-            for (name, width, height) in [("wide", 30.0, 20.0), ("small", 12, 16)] {
-                let picture = images.pageImage(name, mode: "", size: .zero, scale: 1, current: Ink(rgba: 0xffffffff), painter: screen.painter)
-                XCTAssertEqual([picture.width, picture.height], [width, height], "\(name), \(icons.lastPathComponent)")
-                XCTAssertNotEqual(picture.id, 0)
-            }
-            func picture(rust: Bool, scale: Double, wheels: Int) throws -> Data {
-                if !rust { return try reference.next(name).picture }
-                let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:], images: Images(icons: icons, media: nil))
-                return try film(screen, size, scale, steps: 90) { step in
-                    XCTAssertTrue(screen.drawsRustPage)
-                    guard step > 0, step <= wheels else { return }
-                    let wheel: [Value] = [.int(3), .double(150), .double(80), .double(step < 6 ? -24 : 0), .double(0), .int(step < 6 ? 0 : 8), .int(0), .bool(true), .int(0), .bool(true)]
-                    screen.hostedPointer([wheel], at: p, modifiers: 0)
-                }
-            }
-            for scale in [1.0, 2] {
-                var shown: Set<Data> = []
-                for wheels in [0, 3, 6] {
-                    let swift = try picture(rust: false, scale: scale, wheels: wheels), rust = try picture(rust: true, scale: scale, wheels: wheels)
-                    if swift != rust { XCTFail("\(wheels) wheels, \(icons.lastPathComponent), scale \(scale)") }
-                    shown.insert(swift)
-                }
-                XCTAssertEqual(shown.count, 3)
-            }
+        let images = Images(), screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:], images: images)
+        images.wear(icons: icons, pictures: nil)
+        for (name, width, height) in [("wide", 30.0, 20.0), ("small", 12, 16)] {
+            let picture = images.pageImage(name, mode: "", size: .zero, scale: 1, current: Ink(rgba: 0xffffffff), painter: screen.painter)
+            XCTAssertEqual([picture.width, picture.height], [width, height], name)
+            XCTAssertNotEqual(picture.id, 0)
         }
-    }
-
-    func testIconsWithAPlateOrTurnedLookAsInSwift() throws {
-        let folder = try temporaryFolder()
-        let svg = ##"<svg width="18" height="12" viewBox="0 0 18 12"><path d="M0 0H18V4H6V12H0Z" fill="currentColor"/><rect x="12" y="8" width="6" height="4" fill="#00aa44"/></svg>"##
-        try Data(svg.utf8).write(to: folder.appendingPathComponent("mark.svg"))
-        let looks = [
-            "square": ##""plate": "square:#3478f6:3:24""##, "round": ##""plate": "round:accent:2:24", "tint": "#ffffff""##, "circle": ##""plate": "circle:#ff9500:1:24", "tint": "#00000080""##,
-            "both": ##""plate": "square:#ffffff:3:24", "tint": "#ff0000", "mirror": true, "flip": true"##, "flipped": ##""flip": true"##, "mirrored": ##""mirror": true, "tint": "#ff0000""##,
-        ]
-        try Data("{\(looks.map { ##""\##($0)": {"file": "mark.svg", \##($1)}"## }.joined(separator: ", "))}".utf8).write(to: folder.appendingPathComponent("icons.json"))
-        func picture(_ body: String, rust: Bool, scale: Double) throws -> Data {
+        func picture(rust: Bool, scale: Double, wheels: Int) throws -> Data {
             if !rust { return try reference.next(name).picture }
-            let screen = try Screen(document: LoomCompiler.compile("ZStack { \(body) }.frame(width: 80, height: 60)"), title: "", size: CGSize(width: 80, height: 60), state: [:], images: Images(icons: folder, media: nil))
-            return try film(screen, CGSize(width: 80, height: 60), scale, steps: 1) { _ in XCTAssertTrue(screen.drawsRustPage) }
-        }
-        func pixels(_ picture: Data, _ scale: Double) throws -> [UInt8] {
-            try capturedPixels(picture, byteCount: Int(80 * scale) * Int(60 * scale) * 4) { read in _ = try paintedData(CGSize(width: 10, height: 10)) { _ in read() } }
+            let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:])
+            screen.images.wear(icons: icons, pictures: nil)
+            return try film(screen, size, scale, steps: 90) { step in
+                XCTAssertTrue(screen.drawsRustPage)
+                guard step > 0, step <= wheels else { return }
+                let wheel: [Value] = [.int(3), .double(150), .double(80), .double(step < 6 ? -24 : 0), .double(0), .int(step < 6 ? 0 : 8), .int(0), .bool(true), .int(0), .bool(true)]
+                screen.hostedPointer([wheel], at: p, modifiers: 0)
+            }
         }
         for scale in [1.0, 2] {
-            let empty = try picture("Rect().frame(width: 0, height: 0)", rust: false, scale: scale)
-            for name in looks.keys.sorted() {
-                for side in ["flipped", "mirrored"].contains(name) ? [0, 36] : [0, 36, 48] {
-                    let body = "Image(\"\(name)\")" + (side == 0 ? "" : ".frame(width: \(side), height: \(side))")
-                    let swift = try picture(body, rust: false, scale: scale), rust = try picture(body, rust: true, scale: scale)
-                    XCTAssertNotEqual(rust, empty, "\(body) is empty")
-                    if ["round", "circle"].contains(name) {
-                        let (a, b) = try (pixels(swift, scale), pixels(rust, scale))
-                        XCTAssertLessThanOrEqual(zip(a, b).map { abs(Int($0) - Int($1)) }.max() ?? 255, 32, "\(body), scale \(scale)")
-                    } else {
-                        XCTAssertEqual(rust, swift, "\(body), scale \(scale)")
-                    }
-                }
+            var shown: Set<Data> = []
+            for wheels in [0, 3, 6] {
+                let swift = try picture(rust: false, scale: scale, wheels: wheels), rust = try picture(rust: true, scale: scale, wheels: wheels)
+                if swift != rust { XCTFail("\(wheels) wheels, scale \(scale)") }
+                shown.insert(swift)
             }
+            XCTAssertEqual(shown.count, 3)
         }
     }
 }
