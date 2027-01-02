@@ -20,53 +20,6 @@ final class CollageDragTests: LoomUITestCase {
         XCTAssertEqual(view.runtime.value(of: "free"), .bool(LoomPlatformView.input.modifiers.contains(.shift)))
     }
 
-    func testDragReportsTheGrabPointInTheViewsOwnCoordinates() throws {
-        let view = try hostedPage("""
-        state gx = -1
-        state gy = -1
-        state last = false
-        ZStack(alignment: .topLeading) { VStack(spacing: 0) { Rect().frame(width: 80, height: 60).onDrag { gx = x; gy = y; last = ended }.id("tile") }.padding(leading: 100, top: 50) }
-        """)
-        let down = CGPoint(x: 130, y: 70)
-        view.pointer(0, at: down, window: view.convert(down, to: nil), flags: LoomPlatformView.input.modifiers.rawValue, [.int(1)])
-        let drag = CGPoint(x: 150, y: 90)
-        XCTAssertTrue(view.pointer(6, at: drag, window: view.convert(drag, to: nil), flags: LoomPlatformView.input.modifiers.rawValue, [.double(view.dragThreshold)]))
-        XCTAssertEqual(view.runtime.value(of: "gx")?.asDouble, 30)
-        XCTAssertEqual(view.runtime.value(of: "gy")?.asDouble, 20)
-        let up = CGPoint(x: 160, y: 95)
-        XCTAssertTrue(view.pointer(1, at: up, window: view.convert(up, to: nil), flags: LoomPlatformView.input.modifiers.rawValue, [.null, .bool(false), .int(1)]))
-        XCTAssertEqual(view.runtime.value(of: "gx")?.asDouble, 30, "the grab point stays the mouse-down point")
-        XCTAssertEqual(view.runtime.value(of: "last"), .bool(true))
-    }
-
-    func testDoubleTapRunsOnTheSecondClickWithThePointInTheViewsOwnCoordinates() throws {
-        let view = try hostedPage("""
-        state moved = false
-        state doubles = 0
-        state px = -1
-        state py = -1
-        ZStack(alignment: .topLeading) { VStack(spacing: 0) { Rect().frame(width: 80, height: 60).onDrag { moved = true }.onDoubleTap { doubles += 1; px = x; py = y }.id("tile") }.padding(leading: 100, top: 50) }
-        """)
-        func click(_ p: CGPoint, clicks: Int, dragTo: CGPoint? = nil) {
-            view.mouseDown(with: event(view, .leftMouseDown, p, clicks: clicks))
-            if let dragTo { view.mouseDragged(with: event(view, .leftMouseDragged, dragTo, clicks: clicks)) }
-            view.mouseUp(with: event(view, .leftMouseUp, dragTo ?? p, clicks: clicks))
-        }
-        click(CGPoint(x: 130, y: 70), clicks: 1)
-        XCTAssertEqual(view.runtime.value(of: "doubles")?.asInt, 0)
-        click(CGPoint(x: 10, y: 10), clicks: 2)
-        XCTAssertEqual(view.runtime.value(of: "doubles")?.asInt, 0, "outside the view")
-        click(CGPoint(x: 130, y: 70), clicks: 2)
-        XCTAssertEqual(view.runtime.value(of: "doubles")?.asInt, 1)
-        XCTAssertEqual(view.runtime.value(of: "px")?.asDouble, 30)
-        XCTAssertEqual(view.runtime.value(of: "py")?.asDouble, 20)
-        click(CGPoint(x: 130, y: 70), clicks: 3)
-        XCTAssertEqual(view.runtime.value(of: "doubles")?.asInt, 1)
-        click(CGPoint(x: 130, y: 70), clicks: 2, dragTo: CGPoint(x: 150, y: 90))
-        XCTAssertEqual(view.runtime.value(of: "moved"), .bool(true))
-        XCTAssertEqual(view.runtime.value(of: "doubles")?.asInt, 1, "a click that ended a drag is not a double tap")
-    }
-
     static let collage = """
     state order = [0, 1, 2]
     state frames = [["x": 0, "y": 0, "w": 200, "h": 200], ["x": 202, "y": 0, "w": 198, "h": 99], ["x": 202, "y": 101, "w": 198, "h": 99]]

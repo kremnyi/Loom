@@ -246,13 +246,6 @@ final class LoomDemoCatalogTests: XCTestCase {
         XCTAssertTrue(LoomDemoCatalog.read(folder).engine.isEmpty)
     }
 
-    func testRejectsUnsupportedManifestFormats() throws {
-        try write(#"{"format":2,"pages":[{"id":"hello","section":"S","title":"T","summary":"","path":"engine/hello/hello.loom"}]}"#, "engine-manifest.json")
-        try write("Text(\"Hello\")\n", "engine/hello/hello.loom")
-
-        XCTAssertTrue(LoomDemoCatalog.read(folder).engine.isEmpty)
-    }
-
     func testEmptyFolderGivesAnEmptySnapshot() {
         XCTAssertTrue(LoomDemoCatalog.read(folder).engine.isEmpty)
         XCTAssertTrue(LoomDemoCatalog.read(folder).telegram.isEmpty)

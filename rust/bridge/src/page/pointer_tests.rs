@@ -228,6 +228,54 @@ fn hover_follows_the_drawn_position() {
 }
 
 #[test]
+fn taps_hover_and_the_cursor_follow_the_inscribed_circle() {
+    let source = r#"
+        state below = 0
+        state disc = 0
+        state child = 0
+        state over = false
+        state shape = "circle"
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 200, height: 200).onTap { below += 1 }
+            ZStack(alignment: .topLeading) {
+                Rect().frame(width: 10, height: 10).onTap { child += 1 }
+            }.frame(width: 120, height: 100).hitShape(shape).cursor("openHand").onHover { over = hovering }.onTap { disc += 1 }.id("disc")
+        }
+    "#;
+    let mut view = Pointer::load(test_document(source), Trust::App, 200., 200.);
+    for (points, counts) in [
+        (&[(60., 50.), (60., 2.), (12., 50.), (94., 84.)][..], ["0", "4", "0"]),
+        (&[(8., 50.), (97., 88.), (115., 95.)], ["3", "4", "0"]),
+        (&[(5., 5.)], ["3", "4", "1"]),
+    ] {
+        points.iter().for_each(|&(x, y)| view.click(at(x, y)));
+        assert_eq!(view.state()[..3], counts);
+    }
+    for (point, over, cursor) in [(at(60., 50.), "true", Some("openHand")), (at(115., 95.), "false", None)] {
+        view.hover(point);
+        assert_eq!(view.state()[3], over);
+        assert_eq!(view.page.cursor_at(point, false).unwrap(), cursor);
+    }
+    view.set(4, Input::Text("rect"));
+    view.click(at(115., 95.));
+    assert_eq!(view.state()[..3], ["3", "5", "1"]);
+}
+
+#[test]
+fn a_scaled_and_moved_view_is_round_in_its_own_space() {
+    let mut view = Pointer::load(test_document(r#"
+        state taps = 0
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 40, height: 40).scale(2).offset(x: 60, y: 60).hitShape("circle").onTap { taps += 1 }
+        }.frame(width: 200, height: 200)
+    "#), Trust::App, 200., 200.);
+    for (x, y, taps) in [(80., 44., "1"), (106., 106., "2"), (114., 114., "2")] {
+        view.click(at(x, y));
+        assert_eq!(view.state(), [taps], "{x}");
+    }
+}
+
+#[test]
 fn a_change_of_theme_keeps_pointer_backgrounds_in_the_new_palette() {
     let mut view = Pointer::open(fixture!("theme-switch-keeps-pointer-backgrounds-in-the-new-palette"));
     let wear = |view: &mut Pointer, dark| {

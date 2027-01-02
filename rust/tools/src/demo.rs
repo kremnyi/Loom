@@ -327,6 +327,16 @@ mod tests {
     }
 
     #[test]
+    fn a_manifest_of_another_format_gives_no_pages() {
+        for (format, known) in [(1, true), (2, false)] {
+            let sample = format!(r#"{{"format":{format},"pages":[{{"id":"hello","section":"S","title":"T","summary":"","path":"engine/hello/hello.loom"}}]}}"#);
+            let manifest = [loom_compiler::json::read(sample.as_bytes(), 100, 12, true).unwrap()];
+            assert_eq!(inventory(&manifest, true).is_ok(), known);
+            assert_eq!(inventory(&manifest, false).is_ok(), known);
+        }
+    }
+
+    #[test]
     fn bad_image_skipped_on_read_but_refuses_install() {
         let sample = br#"{"format":1,"pages":[{"id":"x","section":"s","title":"t","summary":"","path":"demo/a.loom","images":{"first":"../z.png","second":"z.png"}}]}"#;
         let manifest = loom_compiler::json::read(sample, 100, 12, true).unwrap();

@@ -130,6 +130,19 @@ fn a_gesture_keeps_its_part() {
 }
 
 #[test]
+fn a_gesture_reports_the_colour_of_the_part_it_started_on() {
+    let mut screen = open(BLUE);
+    for (points, color) in [
+        ([(100., 97.), (150., 10.)], "#1b6097"),
+        ([(150., 78.), (42., 30.)], "#2da1ff"),
+        ([(70., 30.), (140., 100.)], "#ffffff"),
+    ] {
+        screen.gesture(&points);
+        assert_eq!(screen.colors().last().unwrap(), color);
+    }
+}
+
+#[test]
 fn padding_keeps_the_color_under_the_pointer_on_press_and_drag() {
     let colors = |modifier: &str, x: f64| {
         let source = format!(r##"
@@ -163,6 +176,20 @@ fn a_drag_outside_is_clamped() {
 }
 
 #[test]
+fn a_drag_past_the_plane_reports_the_colour_of_its_edge() {
+    let mut screen = open(BLUE);
+    screen.gesture(&[(100., 30.), (-40., -10.)]);
+    assert_eq!(screen.colors().last().unwrap(), "#cc0300");
+    screen.gesture(&[(100., 30.), (900., 300.)]);
+    assert_eq!(screen.colors().last().unwrap(), "#cccccc");
+    screen.shows(RIGHTMOST, 0., 0.8);
+    assert_eq!(screen.fills()[1].0.frame.y, 40.);
+    screen.down(0., 30.);
+    assert_eq!(screen.colors().last().unwrap(), "#cc4b4b");
+    screen.up(0., 30.);
+}
+
+#[test]
 fn black_white_and_gray_keep_the_hue() {
     let mut screen = open(BLUE);
     let first = screen.color();
@@ -193,6 +220,21 @@ fn the_screens_colour_wins_and_its_echo_does_not() {
         screen.paint(bad);
         assert_eq!(screen.hex(), "#123456");
     }
+}
+
+#[test]
+fn a_page_that_keeps_its_colour_sees_the_picked_one_until_it_sets_another() {
+    let mut screen = picker(BLUE, false, 350., 122.);
+    screen.gesture(&[(175., 41.)]);
+    let disc = screen.fills()[1].0.frame;
+    assert_eq!((disc.x, disc.y), (155.5, 21.5));
+    let color = screen.value("color");
+    assert_eq!(screen.page.session().values().text(color).unwrap(), BLUE);
+    screen.paint(Input::Text("#ff6a00"));
+    let changed = screen.fills();
+    assert_eq!(screen.color().brightness, 1.);
+    screen.paint(Input::Text("not a colour"));
+    assert_eq!(screen.fills(), changed);
 }
 
 #[test]

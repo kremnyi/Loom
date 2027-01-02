@@ -362,6 +362,15 @@ fn a_right_to_left_view_reports_logical_directions() {
     assert_eq!(got.first().map(String::as_str), Some("drag -20 5 190 10 true"));
 }
 
+#[test]
+fn a_view_narrower_than_its_page_reports_a_drag_from_its_leading_edge() {
+    for (rtl, wanted) in [(false, "drag 20 10"), (true, "drag -20 90")] {
+        let mut screen = DragScreen::open(r#"VStack(spacing: 0) { Rect().frame(width: 100, height: 60).onDrag { emit("drag", dx, x) } }"#, rtl);
+        let got = screen.drag(&[at(60., 100.), at(80., 100.)], 0);
+        assert_eq!(got.first().map(String::as_str), Some(wanted));
+    }
+}
+
 fn set_versioned_items(screen: &mut DragScreen, keys: std::ops::Range<i64>, version: i64) {
     let fields: Vec<[(&'static str, Input<'static>); 2]> = keys
         .map(|id| [("id", Input::Int(id)), ("version", Input::Int(version))])

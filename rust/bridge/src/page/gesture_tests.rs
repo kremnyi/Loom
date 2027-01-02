@@ -901,6 +901,33 @@ fn pointer_drag_path_after_threshold() {
 }
 
 #[test]
+fn a_drag_keeps_the_point_it_was_grabbed_at_until_its_release() {
+    let page = pad(".onDrag { log = [x, y, ended] }", false);
+    page.gesture(1., 0, 3., &[Int(0), Int(130), Int(70), Int(1)]);
+    page.gesture(1.1, 0, 3., &[Int(6), Int(150), Int(90), Int(3)]);
+    page.expect_gesture("log", List(&[Double(30.), Double(20.), Bool(false)]));
+    page.gesture(1.2, 0, 3., &[Int(1), Int(160), Int(95), Null, Bool(false), Int(1)]);
+    page.expect_gesture("log", List(&[Double(30.), Double(20.), Bool(true)]));
+}
+
+#[test]
+fn a_double_tap_runs_on_the_second_click_alone_and_never_after_a_drag() {
+    let page = pad(".onDrag { angle = 1.0 }.onDoubleTap { log = log + [[x, y]] }", false);
+    let once = [List(&[Double(30.), Double(20.)])];
+    for (time, x, y, clicks, runs) in [(1., 130, 70, 1, 0), (2., 10, 10, 2, 0), (3., 130, 70, 2, 1), (4., 130, 70, 3, 1)] {
+        page.gesture(time, 0, 3., &[Int(0), Int(x), Int(y), Int(clicks)]);
+        page.gesture(time, 0, 3., &[Int(1), Int(x), Int(y), Null, Bool(false), Int(clicks)]);
+        page.expect_gesture("log", List(&once[..runs]));
+    }
+    page.expect_gesture("angle", Double(0.));
+    page.gesture(5., 0, 3., &[Int(0), Int(130), Int(70), Int(2)]);
+    page.gesture(5.1, 0, 3., &[Int(6), Int(150), Int(90), Int(3)]);
+    page.gesture(5.2, 0, 3., &[Int(1), Int(150), Int(90), Null, Bool(false), Int(2)]);
+    page.expect_gesture("angle", Double(1.));
+    page.expect_gesture("log", List(&once));
+}
+
+#[test]
 fn pointer_click_without_drag() {
     let page = pad(".onDrag { log = log + [dx] }", false);
     for x in [130, 350] {

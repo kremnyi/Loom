@@ -199,25 +199,6 @@ final class LayoutDirectionTests: LoomUITestCase {
         XCTAssertFalse(try XCTUnwrap(live.element(id: "a")).mirroredInParent)
     }
 
-    func testDragAndSwipeReportLogicalDirection() throws {
-        let source = """
-        state moved = 0.0
-        state grab = 0.0
-        VStack(spacing: 0) {
-            Rect().fill("red").frame(width: 100, height: 60).onDrag { moved = dx; grab = x }.id("pad")
-        }
-        """
-        for rtl in [false, true] {
-            let v = try view(source, rtl: rtl)
-            let r = v.rect(of: try XCTUnwrap(v.element(id: "pad")))
-            v.mouseDown(with: event(v, .leftMouseDown, CGPoint(x: r.minX + 10, y: r.midY)))
-            let point = CGPoint(x: r.minX + 30, y: r.midY)
-            XCTAssertTrue(v.pointer(6, at: point, window: point, flags: 0, [.double(v.dragThreshold)]))
-            XCTAssertEqual(v.runtime.value(of: "moved")?.asDouble, rtl ? -20 : 20)
-            XCTAssertEqual(v.runtime.value(of: "grab")?.asDouble, rtl ? 90 : 10)
-        }
-    }
-
     func testPlainLeftToRightLayoutLeavesDirectionBitsClear() throws {
         let ltr = try view(row, rtl: false)
         var marked = 0

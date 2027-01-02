@@ -798,11 +798,22 @@ fn a_press_is_offered_by_controls_links_and_press_actions() {
         ("Rect().onAccessibilityPress { }.disabled(true)", false, false),
         ("Rect().onTap { }.onAccessibilityPress { }.disabled(true)", false, true),
         ("Rect().onTap { }.busy(true)", false, false),
+        (r##"ColorPicker(color: "#2481cc").onTap { }"##, true, true),
     ] {
         assert_eq!(rights(view, Trust::App).0 != 0, trusted, "{view}");
         assert_eq!(rights(view, Trust::User).0 != 0, others, "{view}");
     }
     assert_eq!(rights("Rect().onAccessibilityPress { }", Trust::Untrusted).0, 0);
+}
+
+#[test]
+fn a_color_picker_with_a_tap_action_is_pressed_under_its_label() {
+    let source = r##"state taps = 0
+        ColorPicker(color: "#2481cc").frame(width: 350, height: 122).onTap { taps += 1 }.accessibility("Tint").id("view")"##;
+    let mut screen = open(source, Trust::App);
+    assert_eq!(node(&mut screen, &Spoken(false, None, None, None, false)).unwrap().label, "Tint");
+    assert!(performed(&mut screen, loom_runtime::page::AccessAction::Press));
+    assert_eq!(screen.state().last().unwrap(), "1");
 }
 
 #[test]
