@@ -773,6 +773,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         for plane in planes { plane.bounds.size = bounds.size }
         onFrameSizeChange?(previous, bounds.size)
         session.publishViewSize(bounds.size)
+        session.dirty = true
     }
     package var onLiveResize: ((LoomLiveResizeEvent) -> Void)?
     package var isLiveResizing: Bool { inLiveResize || window?.inLiveResize == true }
@@ -1086,9 +1087,8 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             return
         }
         if let window, prepareScale((scaleController ?? .shared).metrics(for: window)) { notifyThemeListeners() }
-        let resized = content.bounds.size != bounds.size
-        if resized { resizePlanes() }
-        let changed = session.hasPendingChanges || session.dirty || (measure && (resized || renderPasses == 0 || session.exceeded != nil))
+        if content.bounds.size != bounds.size { resizePlanes() }
+        let changed = session.hasPendingChanges || session.dirty || (measure && (renderPasses == 0 || session.exceeded != nil))
         session.deferFlushForRust()
         if tokens.isStale(in: session) { dress(base) }
         var theme = base
