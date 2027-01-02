@@ -4,6 +4,7 @@ use loom_compiler::{Options, libraries::Libraries};
 use loom_render::scene_pictures::{FillPicture, PanelTexture, ScenePictures, ShownTexture};
 use loom_runtime::{
     access::AccessHost,
+    host::{Kind, NamedBinding},
     layout::{
         box_model::Size,
         engine::TextAnswer,
@@ -57,7 +58,15 @@ impl Stage {
         };
         let document = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap().leak();
         let surface = Surface { viewport: Size { width, height }, ..Surface::default() };
-        let page = Page::open_owned(document, Trust::App, &[], &[], surface, &mut Host).unwrap();
+        let camera = source.contains("g3d.setCamera").then_some(NamedBinding {
+            name: "g3d.setCamera",
+            kind: Kind::Action,
+            access: Trust::Untrusted,
+            min_arguments: 0,
+            max_arguments: 4,
+            replies: &[],
+        });
+        let page = Page::open_owned(document, Trust::App, &[], camera.as_slice(), surface, &mut Host).unwrap();
         Self { page, scenes: ScenePictures::default(), surface }
     }
 
@@ -1339,6 +1348,62 @@ fn a_scene_waits_for_its_page_while_something_is_missing_or_ticks() {
         sparkled(&mut stage, spark);
         let snapshot = stage.page.snapshot().unwrap();
         assert_eq!(stage.scenes.independent(&snapshot, 0).is_some(), is_alone, "{source}");
+    }
+}
+
+#[test]
+fn a_scene_at_rest_that_is_moved_asks_for_the_next_frame() {
+    let source = format!(
+        "import g3d\non turn() {{ g3d.setCamera([0, 0, 10], [0, 0, 0]) }}\n{}",
+        seen(&format!("{VIEW}, idleFps: 12"), "Mesh(.box)")
+    );
+    let Stage { mut page, mut scenes, mut surface } = Stage::new(&source);
+    scenes.draw_seconds = Some(0.001);
+    scenes.prepare(&page.snapshot().unwrap(), 1.).unwrap();
+    for turn in [1., 2.] {
+        surface.now = turn;
+        page.step(&[], &[], surface, &mut Host).unwrap();
+        scenes.prepare(&page.snapshot().unwrap(), 1.).unwrap();
+        assert!(!page.schedule_without(true).0, "{turn}");
+        page.step(&[Event::Handler("turn", &[])], &[], surface, &mut Host).unwrap();
+        assert!(page.schedule_without(true).0, "{turn}");
+        scenes.prepare(&page.snapshot().unwrap(), 1.).unwrap();
+    }
+}
+
+#[test]
+fn a_page_is_built_at_the_pace_of_its_scene() {
+    let ticks = "state n = 0\non tick(dt) { n += 1 }\n";
+    let moves = "import g3d\non tick(dt) { g3d.setCamera([0, 0, 10], [0, 0, 0]) }\n";
+    for (handler, arguments, draw_seconds, builds) in [
+        ("", "", 0.001, 60),
+        (ticks, "", 0.001, 60),
+        (ticks, ", idleFps: 30", 0.001, 30),
+        (ticks, ", idleFps: 12", 0.001, 12),
+        ("", "", 0.02, 20),
+        (ticks, "", 0.02, 20),
+        (moves, ", idleFps: 30", 0.001, 30),
+    ] {
+        let source = format!("{handler}{}", seen(&format!("{VIEW}{arguments}"), "Mesh(.box).spin([0, 90, 0])"));
+        let Stage { mut page, mut scenes, mut surface } = Stage::new(&source);
+        scenes.draw_seconds = Some(draw_seconds);
+        scenes.prepare(&page.snapshot().unwrap(), 1.).unwrap();
+        let mut count = 0;
+        for frame in 1..=180 {
+            let now = f64::from(frame) / 60.;
+            let (moving, due) = page.schedule_without(true);
+            if moving || due <= now {
+                surface.now = now;
+                page.step(&[], &[], surface, &mut Host).unwrap();
+                let (moving, due) = page.schedule_without(true);
+                assert!(builds == 60 || !moving && due > now, "{source} {frame}: a step asks for a frame that is being drawn");
+                let before = scenes.images()[0].pixels.clone();
+                scenes.prepare(&page.snapshot().unwrap(), 1.).unwrap();
+                assert!(before != scenes.images()[0].pixels, "{source} {frame}: a page built for nothing");
+                count += usize::from(frame > 60);
+            }
+        }
+        assert!((builds * 2 - 2..=builds * 2 + 2).contains(&count), "{source}: {count} builds in two seconds");
     }
 }
 

@@ -1989,9 +1989,11 @@ impl<'a> Session<'a> {
     }
 
     pub fn scene_moving(&self) -> bool {
-        self.hosts.scene().ok().flatten().is_some_and(|scene| {
-            scene.wants_frame(self.has_handler("tick"), self.has_handler("fixedTick"))
-        })
+        self.scene_due().is_some()
+    }
+
+    pub(crate) fn scene_due(&self) -> Option<f64> {
+        self.hosts.scene().ok()??.wants_frame(self.has_handler("tick"), self.has_handler("fixedTick"))
     }
 
     pub fn scene_listener(&self) -> Option<([[f32; 3]; 3], bool)> {

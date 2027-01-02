@@ -2094,6 +2094,7 @@ impl<'doc> Page<'doc> {
         let scene = self.display.drawing();
         let wake = scene.and_then(|s| if turns { s.wake } else { s.next_wake() });
         let frame = self.surface.renders_frames && wake.is_some_and(|delay| delay <= crate::display::FRAME);
+        let scene_due = self.session.scene_due();
         let immediate = self.layout.charts.waits()
             || self.effects.moves(self.surface.renders_frames)
             || self.layout.content_moving()
@@ -2111,7 +2112,7 @@ impl<'doc> Page<'doc> {
                 .interaction
                 .as_ref()
                 .is_some_and(|i| i.controls.steps_move(self.surface.now) || i.edit_menus.moves())
-            || self.session.scene_moving()
+            || scene_due.is_some_and(|due| due <= self.surface.now + crate::display::FRAME)
             || wake.is_some_and(|delay| delay <= 0.);
         let due = [
             if self.host_timers { None } else { self.session.next_deadline() },
@@ -2125,6 +2126,7 @@ impl<'doc> Page<'doc> {
                 }
             }),
             self.own_deadline(),
+            scene_due,
         ]
         .into_iter()
         .flatten()

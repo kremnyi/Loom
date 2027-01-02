@@ -15,6 +15,7 @@ pub(super) struct Live {
     pub clock: SceneClock,
     pub size: [f32; 2],
     pub moved: bool,
+    pub stepped: bool,
     pub lively: bool,
     pub is_played: bool,
     pub raster_motion: bool,
@@ -62,6 +63,7 @@ impl SceneHost for World {
 
     fn take_events(&self) -> Vec<loom_runtime::host::SceneEvent> {
         let Ok(mut world) = self.0.lock() else { return Vec::new() };
+        world.stepped &= world.moved;
         let mut events = world.document.take_events();
         events.extend(world.document.driver.budget.take_freeze().map(loom_runtime::host::SceneEvent::Frozen));
         events
@@ -103,12 +105,13 @@ impl SceneHost for World {
         }
     }
 
-    fn wants_frame(&self, ticks: bool, fixed: bool) -> bool {
-        self.0.lock().is_ok_and(|world| {
-            let driver = &world.document.driver;
-            !world.unseen && (world.more || world.moved || !driver.paused &&
-                (world.lively && !world.is_played || fixed || ticks && driver.ticking))
-        })
+    fn wants_frame(&self, ticks: bool, fixed: bool) -> Option<f64> {
+        let world = self.0.lock().ok().filter(|world| !world.unseen)?;
+        let driver = &world.document.driver;
+        if world.more || world.moved && !world.stepped {
+            return Some(f64::NEG_INFINITY);
+        }
+        (world.moved || !driver.paused && (world.lively && !world.is_played || fixed || ticks && driver.ticking)).then(|| world.clock.due())
     }
 
     fn action(&self, name: &str, args: &[Value], values: loom_runtime::values::Values<'_>) {
@@ -131,6 +134,7 @@ impl SceneHost for World {
         if dt <= 0. || world.document.driver.paused {
             return Ok(None);
         }
+        world.stepped = !world.moved;
         if let Some(tick) = fixed_tick {
             let steps = world.document.driver.scene.fixed_steps(dt.min(0.1));
             for step in steps {

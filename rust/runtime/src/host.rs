@@ -268,7 +268,7 @@ pub struct ScenePanel {
 
 pub trait SceneHost: LibraryHost + std::any::Any {
     fn take_events(&self) -> Vec<SceneEvent> { Vec::new() }
-    fn wants_frame(&self, _ticks: bool, _fixed: bool) -> bool { true }
+    fn wants_frame(&self, _ticks: bool, _fixed: bool) -> Option<f64> { Some(f64::NEG_INFINITY) }
     fn has_node(&self, _id: &str) -> bool { false }
     fn panels(&self) -> Vec<ScenePanel> { Vec::new() }
     fn listener(&self) -> Option<([[f32; 3]; 3], bool)> { None }

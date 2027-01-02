@@ -3596,6 +3596,11 @@ pub(super) fn requested(reason: u32, local: bool) -> bool {
         frame_log::count(frame_log::Work::Suppressed);
         return true;
     }
+    if drawing && matches!(reason, 107 | 210) {
+        frame_log::count(frame_log::Work::Suppressed);
+        keep_for_page(0.);
+        return true;
+    }
     if contact::gather(reason) { return true; }
     if drawing && (matches!(reason, 51 | 67 | 71 | 73 | 74 | 108..=110)
         || matches!(reason, 140 | 158) && SHOWN.with_borrow(|s| s.as_ref().is_some_and(|s| matches!(s.paint, PaintState::Faded(_)))))
@@ -3735,10 +3740,14 @@ pub fn wake_from_host(seconds: f64, reason: u32) {
     if reason == 102 && seconds <= SOON && contact::gather_without_cancel() { return; }
     if reason == 103 && seconds <= SOON && contact::defer_until_refill() { return; }
     if reason == 103 && seconds.is_finite() && PENDING.with_borrow(|p| p.drawing) {
-        PENDING.with_borrow_mut(|p| p.hosted_wake = Some(p.hosted_wake.map_or(seconds, |w| w.min(seconds)).max(0.)));
+        keep_for_page(seconds);
         return;
     }
     loom_host_wake(seconds);
+}
+
+fn keep_for_page(seconds: f64) {
+    PENDING.with_borrow_mut(|p| p.hosted_wake = Some(p.hosted_wake.map_or(seconds, |w| w.min(seconds)).max(0.)));
 }
 
 pub fn loom_host_wake(seconds: f64) {

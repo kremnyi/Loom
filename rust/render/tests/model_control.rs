@@ -363,8 +363,8 @@ fn inspection_and_playback_stay_with_the_named_instance() {
     assert_eq!(stage.joint("hips", "first").numbers(), original);
     let first = stage.session().mounted_scene(ids[0]).unwrap();
     let second = stage.session().mounted_scene(ids[1]).unwrap();
-    assert!(!first.wants_frame(false, false));
-    assert!(second.wants_frame(false, false));
+    assert!(first.wants_frame(false, false).is_none());
+    assert!(second.wants_frame(false, false).is_some());
 }
 
 #[test]

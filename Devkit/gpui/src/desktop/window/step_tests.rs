@@ -7021,6 +7021,7 @@ fn an_elastic_edge_bounce_runs_in_rust_and_drops_redundant_hosted_wake() {
 
 thread_local! {
     static TWO_PAGES: Cell<[u64; 2]> = const { Cell::new([0; 2]) };
+    static ASKING: Cell<fn()> = const { Cell::new(|| wake_from_host(0.5, 103)) };
     static ASKING_PLACED: Cell<bool> = const { Cell::new(true) };
     static ASKING_FIRST: Cell<bool> = const { Cell::new(true) };
 }
@@ -7047,7 +7048,7 @@ extern "C" fn draw_two_pages(_: f32, _: f32, scale: f32, time: f64) {
     STAGED.set(STAGED.get() + 1);
     let [asking, other] = TWO_PAGES.get();
     let draw_asking = || {
-        wake_from_host(0.5, 103);
+        ASKING.get()();
         begin_half(time);
         if ASKING_PLACED.get() { place_half(asking, scale, 0.); }
     };
@@ -7067,6 +7068,11 @@ extern "C" fn draw_two_pages(_: f32, _: f32, scale: f32, time: f64) {
 const STILL: &str = r##"Rect().fill("#ff0000").frame(width: 60, height: 90)"##;
 
 fn frames_without_input(asking: &str, placed: bool, first_in_the_frame: bool) -> (u32, u32) {
+    frames_asked(|| wake_from_host(0.5, 103), asking, placed, first_in_the_frame)
+}
+
+fn frames_asked(ask: fn(), asking: &str, placed: bool, first_in_the_frame: bool) -> (u32, u32) {
+    ASKING.set(ask);
     ASKING_PLACED.set(placed);
     ASKING_FIRST.set(first_in_the_frame);
     TWO_PAGES.set([open_plain_page(asking), open_plain_page(r##"Rect().fill("#00ff00").frame(width: 60, height: 90)"##)]);
@@ -7104,5 +7110,18 @@ fn a_window_of_two_placed_still_pages_asks_no_frame() {
     for first_in_the_frame in [true, false] {
         let (first, later) = frames_without_input(STILL, true, first_in_the_frame);
         assert_eq!(later, first, "{first_in_the_frame}");
+    }
+}
+
+#[test]
+fn a_page_that_changes_before_it_is_drawn_asks_no_second_frame() {
+    let _guard = exclusive();
+    for ask in [|| redraw_from_host(107), || redraw_from_host(210)] as [fn(); 2] {
+        for first_in_the_frame in [true, false] {
+            let (first, later) = frames_asked(ask, STILL, true, first_in_the_frame);
+            assert_eq!(later, first, "{first_in_the_frame}");
+            let (first, later) = frames_asked(ask, STILL, false, first_in_the_frame);
+            assert!(later > first, "{first_in_the_frame} {first} {later}");
+        }
     }
 }

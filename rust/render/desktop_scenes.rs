@@ -145,6 +145,7 @@ impl DesktopScenes {
         let mut scenes = Self::default();
         scenes.elements.depth = self.elements.depth;
         scenes.frames.models = std::mem::take(&mut self.frames.models);
+        scenes.frames.leaves_scenes = self.frames.leaves_scenes;
         scenes.owner = self.owner;
         scenes.files = std::mem::take(&mut self.files);
         scenes
@@ -486,6 +487,7 @@ impl HeldTexture {
             self.page = NativePage { empty_secret_host: capture, ..NativePage::default() };
         }
         self.page.scenes.elements.depth = depth + 1;
+        self.page.scenes.frames.leaves_scenes = true;
         self.page.pictures.stands_in = stands_in;
         let inner = Snapshot { display: &self.display, ..*snapshot };
         self.page.prepare_resources(&inner, super::window_active(&inner, capture), capture, Some(hosts))?;
@@ -633,6 +635,7 @@ fn texture(
     };
     let mut page = NativePage::default();
     page.pictures.stands_in = stands_in;
+    page.scenes.frames.leaves_scenes = true;
     page.prepare_resources(&inner, super::window_active(&inner, capture), capture, Some(TextureHosts::default()))
         .map_err(|(name, error)| {
             *missing = Some(name);

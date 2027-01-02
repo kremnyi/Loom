@@ -39,7 +39,7 @@ fn written(values: Values<'_>, value: Value) -> String {
 }
 
 pub struct ScenePage {
-    page: Page<'static>,
+    pub page: Page<'static>,
     scenes: ScenePictures,
     surface: Surface,
 }

@@ -370,7 +370,7 @@ fn a_still_surface_of_letters_has_its_table_and_no_clock() {
     assert!(draw.resources().iter().any(|resource| matches!(resource, Resource::Sheet(_))));
     assert!(!pictures.prepare(&snap, 1.).unwrap());
     let id = snap.session.instances()[0].identity.0;
-    assert!(!snap.session.mounted_scene(id).unwrap().wants_frame(false, false));
+    assert!(snap.session.mounted_scene(id).unwrap().wants_frame(false, false).is_none());
 }
 
 #[test]

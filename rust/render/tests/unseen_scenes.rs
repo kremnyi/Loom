@@ -2,6 +2,7 @@
 
 mod scene_page;
 
+use loom_render::scene_pictures::ScenePictures;
 use loom_runtime::session::Event;
 
 fn answers(page: &str, before: &[&str]) -> Vec<String> {
@@ -57,6 +58,21 @@ fn a_scene_that_is_not_drawn_answers_questions_like_a_drawn_one() {
         format!("{scene}.hidden(true)"),
     ] {
         assert_eq!(answers(&page, &[]), FOUND, "{page}");
+    }
+}
+
+#[test]
+fn a_picture_of_a_part_leaves_the_scenes_to_its_page() {
+    for (leaves_scenes, answer) in [(true, "[1, 2, 3]"), (false, "nil")] {
+        let mut page = scene_page::ScenePage::open(&format!(
+            "import g3d\nstate place = \"unset\"\non ask() {{ place = g3d.position(\"box\") }}\n{}.opacity(0)",
+            scene("width: 60, height: 40")
+        ));
+        let mut part = ScenePictures::default();
+        part.leaves_scenes = leaves_scenes;
+        part.prepare_frame(&page.page.snapshot().unwrap(), 1., true).unwrap();
+        drop(part);
+        assert_eq!(page.state_after(1, &[Event::Handler("ask", &[])])[0], answer);
     }
 }
 

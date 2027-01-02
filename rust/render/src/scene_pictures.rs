@@ -178,13 +178,15 @@ struct SceneClock {
 }
 
 impl SceneClock {
+    fn due(&self) -> f64 {
+        self.last + self.interval * 0.9
+    }
+
     fn tick(&mut self, now: f64) -> f64 {
-        let elapsed = now - self.last;
-        if elapsed < self.interval * 0.9 {
+        if now < self.due() {
             return 0.;
         }
-        self.last = now;
-        elapsed
+        now - std::mem::replace(&mut self.last, now)
     }
 
     fn painted(&mut self, now: f64, seconds: f64, capture: bool, most: f64) {
@@ -216,6 +218,7 @@ fn new_scene(session: &Session<'_>) -> Live {
         clock: SceneClock { last: 0., interval: 0. },
         size: [0.; 2],
         moved: false,
+        stepped: false,
         lively: false,
         raster_motion: false,
         is_played: false,
@@ -300,6 +303,7 @@ pub struct ScenePictures {
     pub direct_glyph_atlas: bool,
     pub draw_seconds: Option<f64>,
     pub leaves_files: bool,
+    pub leaves_scenes: bool,
     pub models: Vec<(String, Arc<ModelResource>)>,
     pub pipelines: Option<Pipelines>,
     pub runs_on_card: Option<fn(&str) -> bool>,
@@ -641,7 +645,7 @@ impl ScenePictures {
             self.session = Some(snapshot.session_id);
             let document = snapshot.session.document();
             self.has_scene3d = document.tree.nodes.iter().any(|node| node.kind == Kind::Scene3D as u8);
-            self.asks_scenes = self.has_scene3d
+            self.asks_scenes = self.has_scene3d && !self.leaves_scenes
                 && document.functions.iter().any(|&id| document.constants.string(id).is_some_and(|name| name.starts_with("g3d.")));
             self.fills_active = false;
         }
@@ -815,6 +819,7 @@ impl ScenePictures {
                     std::mem::replace(&mut world.document.driver.holds_panels, primary)
                         != primary
                         && !world.document.panels().is_empty();
+                world.stepped = false;
                 let is_same = !std::mem::take(&mut world.moved)
                     && !changed
                     && !state.inputs.0.is_empty()
