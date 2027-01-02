@@ -547,6 +547,9 @@ fn accessor(i: usize, a: &Object<'_>, views: &[View]) -> Result<Accessor> {
         let sv = s.object("values").ok_or_else(invalid)?;
         let label = format!("{what} sparse indices");
         let indices = si.required("bufferView", views.len(), &label)?;
+        if views[indices].stride != 0 {
+            return Err(Malformed(format!("{label} bufferView must not define byteStride")));
+        }
         let start = offset(si, &label)?;
         let size = match si.index("componentType") {
             Some(5121) => 1,
@@ -556,6 +559,9 @@ fn accessor(i: usize, a: &Object<'_>, views: &[View]) -> Result<Accessor> {
         };
         let label = format!("{what} sparse values");
         let values = sv.required("bufferView", views.len(), &label)?;
+        if views[values].stride != 0 {
+            return Err(Malformed(format!("{label} bufferView must not define byteStride")));
+        }
         Some(Sparse {
             count: n,
             indices,

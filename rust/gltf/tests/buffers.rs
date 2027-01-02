@@ -214,3 +214,12 @@ fn foundation_string_fallback() {
         );
     }
 }
+
+#[test]
+fn sparse_buffer_views_reject_byte_stride() {
+    let strided_indices = br#"{"asset":{"version":"2.0"},"buffers":[{"uri":"data:;base64,AAAAAA==","byteLength":4}],"bufferViews":[{"buffer":0,"byteLength":2,"byteStride":4},{"buffer":0,"byteOffset":2,"byteLength":2}],"accessors":[{"componentType":5121,"count":4,"type":"SCALAR","sparse":{"count":1,"indices":{"bufferView":0,"componentType":5121},"values":{"bufferView":1}}}]}"#;
+    let strided_values = br#"{"asset":{"version":"2.0"},"buffers":[{"uri":"data:;base64,AAAAAA==","byteLength":4}],"bufferViews":[{"buffer":0,"byteLength":2},{"buffer":0,"byteOffset":2,"byteLength":2,"byteStride":4}],"accessors":[{"componentType":5121,"count":4,"type":"SCALAR","sparse":{"count":1,"indices":{"bufferView":0,"componentType":5121},"values":{"bufferView":1}}}]}"#;
+    for bytes in [strided_indices.as_slice(), strided_values.as_slice()] {
+        assert!(matches!(read_buffers(bytes, opts(), None), Err(Error::Malformed(_))));
+    }
+}
