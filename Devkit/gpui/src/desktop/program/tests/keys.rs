@@ -59,15 +59,19 @@ fn run(source: &str, steps: &[&dyn Fn(&Page, &Heard)]) -> Vec<String> {
 }
 
 fn run_sized(source: &str, height: f32, steps: &[&dyn Fn(&Page, &Heard)]) -> Vec<String> {
+    run_directed(source, [200., height], false, steps)
+}
+
+fn run_directed(source: &str, size: [f32; 2], is_right_to_left: bool, steps: &[&dyn Fn(&Page, &Heard)]) -> Vec<String> {
     let _guard = exclusive();
     let bytes = compiled(source);
     let heard = Heard::default();
     let functions = bound();
     let pictures: PictureSource = Rc::new(|_| None);
     let environment = Environment::new(&[], &[]).unwrap();
-    let document = Document { bytes: &bytes, trust: Trust::App, is_dark: false, is_right_to_left: false, is_fixture: false, background: None, glass: None, state: &[], functions: &functions, environment, pictures, models: Vec::new(), sounds: None, fonts: None, menu: None, checks_words: false };
+    let document = Document { bytes: &bytes, trust: Trust::App, is_dark: false, is_right_to_left, is_fixture: false, background: None, glass: None, state: &[], functions: &functions, environment, pictures, models: Vec::new(), sounds: None, fonts: None, menu: None, checks_words: false };
     let told = heard.clone();
-    picture(document, [200., height], 1., Keys(heard.clone(), ""), move |index, page| {
+    picture(document, size, 1., Keys(heard.clone(), ""), move |index, page| {
         steps.get(index as usize).inspect(|step| step(page, &told)).is_some()
     })
     .unwrap();

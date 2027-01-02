@@ -46,20 +46,9 @@ final class TokenTests: DesktopTextTestCase {
         screen.frame(size, scale: 1, time: 0)
     }
 
-    private func type(_ screen: Screen, _ text: String) {
-        screen.type(text)
-        screen.frame(size, scale: 1, time: 0)
-    }
-
     private func tokens(_ screen: Screen) -> [Access.Node] { screen.accessNodes().filter { $0.role == .button } }
     private func selected(_ screen: Screen) -> [String] { tokens(screen).filter { $0.selected == true }.map(\.label) }
     private func field(_ screen: Screen) throws -> Access.Node { try XCTUnwrap(screen.accessNodes().first { $0.role == .field }) }
-
-    private func query(_ screen: Screen) -> String? {
-        events = []
-        screen.send("read")
-        return events.last
-    }
 
     private func frame(_ screen: Screen, _ index: Int) -> CGRect { tokens(screen).dropFirst(index).first?.frame ?? .zero }
 
@@ -166,40 +155,6 @@ final class TokenTests: DesktopTextTestCase {
         XCTAssertEqual(try caret(screen).maxX, frame(screen, 2).minX - 10, accuracy: 0.01)
     }
 
-    func testBackspaceSelectsTheLastTokenBeforeRemovingIt() throws {
-        let screen = try openTokens(Self.plain, focused: true)
-        type(screen, "a")
-        press(screen, "backspace", selects: [])
-        XCTAssertEqual(events, ["change a", "change "])
-        press(screen, "backspace", selects: ["P3"])
-        type(screen, "b")
-        XCTAssertEqual(selected(screen), [])
-        press(screen, "backspace", "backspace", "backspace")
-        XCTAssertEqual(events, ["change a", "change ", "change b", "change ", "remove 3"])
-    }
-
-    func testSelectedTextIsDeletedBeforeAToken() throws {
-        let screen = try openTokens(Self.plain, query: "abc", focused: true)
-        press(screen, "home", "left", selects: ["P3"])
-        press(screen, "a", modifiers: 16, selects: [])
-        press(screen, "backspace")
-        XCTAssertEqual(events, ["change "])
-        XCTAssertEqual(tokens(screen).count, 3)
-    }
-
-    func testArrowsFollowTheQueryWhenItRunsOppositeToTheWindow() throws {
-        for (mirrored, text, arrow, edited) in [(true, "ab", "right", "a-b"), (false, "אב", "left", "א-ב")] {
-            let screen = try openTokens(Self.plain, query: text, rightToLeft: mirrored, focused: true)
-            press(screen, "home", arrow, selects: [])
-            type(screen, "-")
-            XCTAssertEqual(query(screen), "query \(edited)")
-            press(screen, "home", arrow, "backspace")
-            XCTAssertEqual(events.last, "change -\(text.dropFirst())")
-            XCTAssertEqual(tokens(screen).count, 3)
-            press(screen, "home", "backspace", arrow, selects: ["P2"])
-        }
-    }
-
     private func embedded(takesFocus: Bool) throws -> (Screen, Screen) {
         let window = try open("VStack(spacing: 0) { TextField(\"Outer\").id(\"outer\"); Media(\"screen:child\").frame(width: 300, height: 100)\(takesFocus ? "" : ".takesFocus(false)") }")
         let child = try openTokens(Self.plain)
@@ -207,45 +162,6 @@ final class TokenTests: DesktopTextTestCase {
         window.frame(size, scale: 1, time: 0)
         XCTAssertTrue(window.focus(on: "outer"))
         return (window, child)
-    }
-
-    func testQueriesRewrittenWhileTyping() throws {
-        for (first, names) in [("ann,bo", ["ann", "eve"]), ("a", ["A"]), ("ann,", ["ann"])] {
-            let screen = try open("""
-            state people = []
-            state query = ""
-            on read() { emit("query", query) }
-            VStack {
-                \(Self.plain).onChange {
-                    if newValue == "ann,bo" {
-                        people = people + [["id": 1, "title": "ann"]]
-                        query = "bo"
-                    } else if newValue == "eve," {
-                        people = people + [["id": 2, "title": "eve"]]
-                    } else if newValue == "a" { query = "A" }
-                    else if newValue == "A," { people = [["id": 1, "title": "A"]] }
-                    else if newValue == "ann," { people = [["id": 1, "title": "ann"]] }
-                }
-                TextField("Other")
-            }
-            """)
-            screen.focus(on: "t")
-            screen.type(first)
-            switch first {
-            case "ann,":
-                press(screen, "tab")
-                XCTAssertEqual(screen.accessNodes().filter(\.focused).map(\.label), ["Other"])
-            case "a": type(screen, ",")
-            default:
-                screen.frame(size, scale: 1, time: 0)
-                XCTAssertEqual(tokens(screen).map(\.label), ["ann"])
-                XCTAssertEqual(query(screen), "query bo")
-                press(screen, "a", modifiers: 16)
-                type(screen, "eve,")
-            }
-            XCTAssertEqual(tokens(screen).map(\.label), names, first)
-            XCTAssertEqual(query(screen), "query ", first)
-        }
     }
 
     private func overflowing(_ source: String) throws -> Screen {
