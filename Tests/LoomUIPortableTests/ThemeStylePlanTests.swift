@@ -9,11 +9,9 @@ final class ThemeStylePlanTests: XCTestCase {
         nativeFonts: [String: LoomFont] = ["body": .systemFont(ofSize: 13), "caption": .systemFont(ofSize: 11)],
         identity: Int = 42,
         isDark: Bool = false,
-        colorFilter: LoomColorFilter? = nil,
         fontFamily: LoomFontFamily = .system
     ) -> LoomTheme {
         var theme = LoomTheme(colors: colors, fontSizes: fontSizes, isDark: isDark)
-        theme.colorFilter = colorFilter
         theme.fontFamily = fontFamily
         theme.restyle(colors: colors, fontSizes: fontSizes, nativeFonts: nativeFonts, identity: identity)
         return theme
@@ -21,8 +19,7 @@ final class ThemeStylePlanTests: XCTestCase {
 
     func testOverridesReplaceColorsAndPreserveWeightWhileClearingOnlyOverriddenNativeFonts() {
         let plan = LoomThemeStyle(colors: ["accent": LoomTheme.rgb(0x168acd), "highlight": LoomTheme.rgb(0xfefefe)], fontSizes: ["body": 15, "extra": 18])
-        let filter = LoomColorFilter(saturation: 0.5)
-        let original = base(isDark: true, colorFilter: filter, fontFamily: .rounded)
+        let original = base(isDark: true, fontFamily: .rounded)
         var result = original
         plan.apply(to: &result)
         XCTAssertEqual(result.colors, ["accent": LoomTheme.rgb(0x168acd), "highlight": LoomTheme.rgb(0xfefefe), "text": .black])
@@ -33,9 +30,8 @@ final class ThemeStylePlanTests: XCTestCase {
         XCTAssertEqual(result.fontSizes["caption"]?.0, 11)
         XCTAssertEqual(result.nativeFonts, ["caption": .systemFont(ofSize: 11)])
         XCTAssertTrue(result.isDark)
-        XCTAssertEqual(result.colorFilter, filter)
         XCTAssertEqual(result.fontFamily, .rounded)
-        XCTAssertEqual(result.identity, LoomTheme.identity(result.colors, result.fontSizes, result.nativeFonts, true, filter, .rounded))
+        XCTAssertEqual(result.identity, LoomTheme.identity(result.colors, result.fontSizes, result.nativeFonts, true, .rounded))
         XCTAssertEqual(original.colors["accent"], LoomTheme.rgb(0x2481cc))
         XCTAssertEqual(original.fontSizes["body"]?.0, 13)
         XCTAssertEqual(original.nativeFonts["body"], .systemFont(ofSize: 13))
@@ -61,7 +57,6 @@ final class ThemeStylePlanTests: XCTestCase {
             base(nativeFonts: ["body": .systemFont(ofSize: 13), "caption": .systemFont(ofSize: 12)]),
             base(identity: 43),
             base(isDark: true),
-            base(colorFilter: LoomColorFilter(saturation: 0.5)),
             base(fontFamily: .serif),
         ]
         for variant in variants {
@@ -69,7 +64,7 @@ final class ThemeStylePlanTests: XCTestCase {
             for input in [original, variant, original] {
                 var result = input
                 plan.apply(to: &result)
-                XCTAssertEqual(result.identity, LoomTheme.identity(result.colors, input.fontSizes, input.nativeFonts, input.isDark, input.colorFilter, input.fontFamily))
+                XCTAssertEqual(result.identity, LoomTheme.identity(result.colors, input.fontSizes, input.nativeFonts, input.isDark, input.fontFamily))
             }
         }
     }

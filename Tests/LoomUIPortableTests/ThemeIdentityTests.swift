@@ -36,7 +36,7 @@ final class ThemeIdentityTests: XCTestCase {
             base.with { $0.colors = ["text": accent, "accent": .black] },
             base.with { $0.fontSizes["body"] = (14, "regular") }, base.with { $0.fontSizes["body"] = (13, "bold") },
             base.with { $0.nativeFonts["body"] = .systemFont(ofSize: 13) }, base.with { $0.isDark = true },
-            base.with { $0.colorFilter = LoomColorFilter(saturation: 0.5) }, base.with { $0.fontFamily = .system },
+            base.with { $0.fontFamily = .system },
         ]
         XCTAssertEqual(Set(changed.map(\.identity) + [base.identity]).count, changed.count + 1)
     }

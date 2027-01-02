@@ -42,14 +42,6 @@ final class PortableThemeTests: XCTestCase {
         }
     }
 
-    func testColorFilterAppliesToLiterals() {
-        var theme = LoomTheme.light
-        theme.colorFilter = LoomColorFilter(saturation: 0)
-        assertColor(theme.colorOrNil(.rgba(0xff0000ff)), [0.299, 0.299, 0.299, 1])
-        theme.colorFilter = LoomColorFilter()
-        XCTAssertNil(theme.colorFilter)
-    }
-
     func testDocumentTokensReplaceColorsAndChangeIdentity() {
         let theme = LoomTheme.light.applyingDocumentTokens(["tokens": .record(["accent": .string("#102030")])])
         assertColor(theme.colorOrNil(.token("accent")), hex(0x102030))

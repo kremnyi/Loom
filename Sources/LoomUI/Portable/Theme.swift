@@ -2,14 +2,6 @@ import Foundation
 import LoomApp; import LoomCore
 import LoomGeometry
 
-extension LoomColorFilter {
-    public func apply(_ color: LoomColor) -> LoomColor {
-        guard !isIdentity, let c = LoomTheme.srgbComponents(color) else { return color }
-        let filtered = apply(c).map { CGFloat($0) }
-        return LoomColor.loomSRGB(red: filtered[0], green: filtered[1], blue: filtered[2], alpha: filtered[3])
-    }
-}
-
 public typealias FontSize = CGFloat
 
 public extension FontSize {
@@ -126,12 +118,6 @@ public struct LoomTheme {
     public var isDark: Bool {
         didSet { refreshIdentity() }
     }
-    public var colorFilter: LoomColorFilter? {
-        didSet {
-            if colorFilter?.isIdentity == true { colorFilter = nil }
-            refreshIdentity()
-        }
-    }
     public private(set) var identity: Int
     private var holdsIdentity = false
     public var symbolsOnly = false
@@ -152,12 +138,12 @@ public struct LoomTheme {
         self.fontSizes = fontSizes ?? LoomThemeFonts.styles
         self.isDark = isDark
         self.images = images
-        self.identity = LoomTheme.identity(colors, self.fontSizes, [:], isDark, nil, nil)
+        self.identity = LoomTheme.identity(colors, self.fontSizes, [:], isDark, nil)
     }
 
     private mutating func refreshIdentity() {
         guard !holdsIdentity else { return }
-        identity = LoomTheme.identity(colors, fontSizes, nativeFonts, isDark, colorFilter, fontFamily)
+        identity = LoomTheme.identity(colors, fontSizes, nativeFonts, isDark, fontFamily)
     }
 
     mutating func restyle(colors: [String: LoomColor], fontSizes: [String: (CGFloat, String)], nativeFonts: [String: LoomFont], identity: Int) {
@@ -169,8 +155,8 @@ public struct LoomTheme {
         self.identity = identity
     }
 
-    static func identity(_ colors: [String: LoomColor], _ fonts: [String: (CGFloat, String)], _ nativeFonts: [String: LoomFont], _ dark: Bool, _ filter: LoomColorFilter?, _ family: LoomFontFamily?) -> Int {
-        LoomThemeIdentity.hash(colors: colors, fontSizes: fonts, nativeFonts: nativeFonts, isDark: dark, filter: filter, family: family) { ($0.numberOfComponents, $0.components ?? []) }
+    static func identity(_ colors: [String: LoomColor], _ fonts: [String: (CGFloat, String)], _ nativeFonts: [String: LoomFont], _ dark: Bool, _ family: LoomFontFamily?) -> Int {
+        LoomThemeIdentity.hash(colors: colors, fontSizes: fonts, nativeFonts: nativeFonts, isDark: dark, filter: nil as Int?, family: family) { ($0.numberOfComponents, $0.components ?? []) }
     }
 
     @_spi(LoomDesktop) public func resolvedImageScale(fallback: CGFloat) -> CGFloat {
@@ -223,7 +209,7 @@ public struct LoomTheme {
 
     func resolve(_ ref: ColorRef) -> LoomColor? {
         if case let .token(token) = ref, let color = colors[token] { return color }
-        return LoomThemeColors(colors: colors, isDark: isDark, filter: colorFilter).resolve(ref)
+        return LoomThemeColors(colors: colors, isDark: isDark).resolve(ref)
     }
 
     static func shaded(_ c: LoomColor, _ amount: CGFloat) -> LoomColor? {
@@ -272,14 +258,10 @@ public struct LoomTheme {
 private struct LoomThemeColors: LoomColorLookup {
     let colors: [String: LoomColor]
     let isDark: Bool
-    let filter: LoomColorFilter?
 
     func named(_ token: String) -> LoomColor? { colors[token] }
 
-    func literal(_ rgba: UInt32) -> LoomColor {
-        let color = LoomTheme.rgba(rgba)
-        return filter?.apply(color) ?? color
-    }
+    func literal(_ rgba: UInt32) -> LoomColor { LoomTheme.rgba(rgba) }
 
     func faded(_ color: LoomColor, by opacity: Double) -> LoomColor { LoomTheme.faded(color, to: color.alpha * CGFloat(opacity)) }
     func opaque(_ color: LoomColor, alpha: Double) -> LoomColor { LoomTheme.faded(color, to: CGFloat(alpha)) }
@@ -310,11 +292,10 @@ public final class LoomThemeStyle {
         var native: [String: LoomFont]
         var identity: Int
         let dark: Bool
-        let filter: LoomColorFilter?
         let family: LoomFontFamily?
 
         func matches(_ theme: LoomTheme) -> Bool {
-            identity == theme.identity && dark == theme.isDark && filter == theme.colorFilter && family == theme.fontFamily
+            identity == theme.identity && dark == theme.isDark && family == theme.fontFamily
                 && colors == theme.colors && native == theme.nativeFonts && LoomThemeIdentity.sameSizes(fonts, theme.fontSizes)
         }
     }
@@ -335,14 +316,14 @@ public final class LoomThemeStyle {
     private func resolve(_ theme: LoomTheme) -> Palette {
         if let known = lock.withLock({ applied }), known.base.matches(theme) { return known.result }
         let base = Palette(colors: theme.colors, fonts: theme.fontSizes, native: theme.nativeFonts, identity: theme.identity,
-                           dark: theme.isDark, filter: theme.colorFilter, family: theme.fontFamily)
+                           dark: theme.isDark, family: theme.fontFamily)
         var result = base
         for (key, color) in colors { result.colors[key] = color }
         for (key, size) in fontSizes {
             result.fonts[key] = (size, base.fonts[key]?.1 ?? "regular")
             result.native[key] = nil
         }
-        result.identity = LoomTheme.identity(result.colors, result.fonts, result.native, base.dark, base.filter, base.family)
+        result.identity = LoomTheme.identity(result.colors, result.fonts, result.native, base.dark, base.family)
         lock.withLock {
             applied = (base, result)
         }
