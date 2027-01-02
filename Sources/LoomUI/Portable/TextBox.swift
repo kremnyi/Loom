@@ -28,6 +28,7 @@ package final class TextBox {
         didSet { Self.inkLock.withLock { cachedBackgroundFigures = nil } }
     }
     var string: NSString = ""
+    var prepared: TextSystem.PreparedLabel?
     var lineHeight: CGFloat = 0
     var spoilers: [NSRange] = []
     var emojis: [(range: NSRange, id: String)] = []

@@ -89,6 +89,34 @@ final class TextBackendTests: XCTestCase {
         XCTAssertEqual(label.hashValue, same.hashValue)
     }
 
+    func testAStyledLabelServesOnlyTheSameLettersInTheSameTheme() throws {
+        func system(_ theme: LoomTheme) -> TextSystem {
+            let system = TextSystem(theme: theme)
+            system.sharedBoxes = nil
+            return system
+        }
+        let kept = system(.light)
+        var width: CGFloat = 800
+        for (word, theme, secret) in [("caf\u{E9} ", LoomTheme.light, false), ("cafe\u{301} ", .light, false), ("cafe\u{301} ", .dark, false), ("caf\u{E9} ", .dark, true)] {
+            kept.theme = theme
+            let spans = Value.list([.record(["text": .string(String(repeating: word, count: 60)), "weight": .string("bold"), "color": .string("accent")])])
+            var key = TextKey(text: "", font: FontSpec(size: 14), lineLimit: 0, align: .start, strike: false, underline: false, spans: spans)
+            key.secret = secret
+            for _ in 0 ..< 3 {
+                width -= 50
+                let box = try XCTUnwrap(kept.box(for: key, width: width)), fresh = try XCTUnwrap(system(theme).box(for: key, width: width))
+                XCTAssertEqual(box.lines.map(\.characterRange), fresh.lines.map(\.characterRange))
+                XCTAssertEqual(box.origins, fresh.origins)
+                XCTAssertEqual(box.size, fresh.size)
+                XCTAssertEqual(box.prepared?.palette, secret ? nil : theme.identity)
+            }
+        }
+        for (words, keeps) in [(6_000, true), (7_000, false)] {
+            let key = TextKey(text: "", font: FontSpec(size: 14), lineLimit: 2, align: .start, strike: false, underline: false, spans: .list([.record(["text": .string(String(repeating: "word ", count: words)), "weight": .string("bold")])]))
+            XCTAssertEqual(try XCTUnwrap(kept.box(for: key, width: 300)).prepared != nil, keeps)
+        }
+    }
+
     func testAnEqualLabelBuiltAgainFindsItsTypesetter() throws {
         let text = String(repeating: "a gift with a spoiler ", count: 8)
         let spans = Value.list([.record(["text": .string(text), "weight": .string("bold")])])
