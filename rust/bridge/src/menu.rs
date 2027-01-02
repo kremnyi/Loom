@@ -34,6 +34,10 @@ impl Context {
         Self { in_menu: true, routed: true, moved, held, ..Self::default() }
     }
 
+    pub fn top() -> Self {
+        Self { in_menu: true, routed: true, top: true, ..Self::default() }
+    }
+
     /// A key of the window under a menu, which the menu takes.
     pub fn parent(blocks_parent: bool) -> Self {
         Self { parent_event: true, blocks_parent, ..Self::default() }
@@ -46,7 +50,6 @@ pub struct Route {
     pub action: u32,
     pub swallow: bool,
     pub interacted: bool,
-    pub consume_token: bool,
 }
 
 /// The answer after a caught panic: nothing to do, and the deadline that runs stays.
@@ -57,7 +60,6 @@ impl Default for Route {
             action: 0,
             swallow: false,
             interacted: false,
-            consume_token: false,
         }
     }
 }
@@ -65,27 +67,26 @@ impl Default for Route {
 pub const KEY: u32 = 2;
 pub const CHECK_HOVER: u32 = 7;
 
-pub fn event(code: u32) -> MenuEvent {
+/// An event of a mouse or trackpad by the number of its `LoomEventKind`.
+pub fn event(kind: u32) -> MenuEvent {
     use MenuEvent::*;
-    match code {
+    match kind {
         0 => LeftDown,
-        1 => RightDown,
-        2 => OtherDown,
-        3 => LeftUp,
-        4 => RightUp,
-        5 => Moved,
-        6 => Entered,
-        7 => Exited,
-        8 => Wheel,
-        65536..=131071 => Key(code as u16),
+        2 => LeftUp,
+        3 => RightDown,
+        5 => RightUp,
+        6 => OtherDown,
+        9 => Moved,
+        10 => Entered,
+        11 => Exited,
+        12 => Wheel,
         _ => Other,
     }
 }
 
-pub fn route(code: u32, c: Context, mut interacted: bool) -> Route {
-    let mut consume_token = false;
+pub fn route(event: MenuEvent, c: Context, mut interacted: bool, keeps_open: impl FnOnce() -> bool) -> Route {
     let decision = menu_events::route(
-        event(code),
+        event,
         MenuContext {
             hover: c.hover,
             consume_outside: c.consume_outside,
@@ -102,10 +103,7 @@ pub fn route(code: u32, c: Context, mut interacted: bool) -> Route {
             held: c.held,
         },
         &mut interacted,
-        || {
-            consume_token = true;
-            false
-        },
+        keeps_open,
     );
     let (action, swallow) = match decision {
         MenuRoute::Pass => (0, false),
@@ -125,7 +123,6 @@ pub fn route(code: u32, c: Context, mut interacted: bool) -> Route {
         action,
         swallow,
         interacted,
-        consume_token,
     }
 }
 
@@ -183,12 +180,25 @@ pub fn place(
 
 #[cfg(test)]
 #[test]
+fn the_kinds_of_the_window_system_reach_the_rules_of_a_menu() {
+    use MenuEvent::*;
+    let kinds = [
+        LeftDown, Other, LeftUp, RightDown, Other, RightUp, OtherDown, Other, Other, Moved, Entered, Exited, Wheel,
+        Other, Other, Other, Other, Other, Other, Other, Other, Other,
+    ];
+    for (kind, expected) in kinds.into_iter().enumerate() {
+        assert_eq!(event(kind as u32), expected, "{kind}");
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn outside_press_is_consumed_before_following_the_drag() {
-    for code in 0..=2 {
+    for kind in [0, 3, 6] {
         let context = Context { consume_outside: true, ..Context::default() };
-        let pressed = route(code, context, false);
+        let pressed = route(event(kind), context, false, || false);
         assert_eq!((pressed.action, pressed.swallow), (3, true));
-        let inside = route(code, Context::inside(0., 0.), false);
+        let inside = route(event(kind), Context::inside(0., 0.), false, || false);
         assert_eq!((inside.action, inside.swallow), (0, false));
     }
 }

@@ -190,13 +190,12 @@ public final class LoomMenuPresenter {
 
     public var windows: [LoomMenuWindow] { host.map { [$0] } ?? [] }
 
-    private static var keepOpen = LoomMenuKeepOpenToken<LoomMenuPresenter>()
-
     public static func keepOpenOnNextMouseUp(for view: LoomHost? = nil) {
-        keepOpen.arm(from: shown) { presenter in
+        let kept = shown.last { presenter in
             guard let view else { return true }
             return presenter.topPanel.map { view.isInside($0.view) } ?? false
         }
+        _ = kept?.send(LoomMenuEventKeepOpen)
     }
 
     private var hasSourceWindow: Bool { parentWindow != nil && parentView?.owningWindow === parentWindow }
@@ -380,21 +379,24 @@ public final class LoomMenuPresenter {
         let isParentEvent = !inMenu && parentWindow != nil && eventWindow === parentWindow
         let expandedWindow = topPanelWindow != nil ? topPanel?.view.owningWindow : nil
         let hasExpandedTopPanel = expandedWindow != nil && expandedWindow !== topPanelWindow
-        let kind = LoomMenuEventPolicy.EventKind(routedEvent ?? event), pointer = LoomMenuScreen.pointer
+        let kind = (routedEvent ?? event).eventKind, pointer = LoomMenuScreen.pointer
         let frame = appearMode == .hover ? parentView?.screenFrame : nil
         let context = LoomMenuContext(hover: appearMode == .hover, consumeOutside: style.consumeOutsideClick,
             blocksParent: blocksParentInput, windowKeyboard: usesWindowKeyboardRouting, inMenu: inMenu,
             sidePanel: isSidePanel, parentEvent: isParentEvent, routed: routedEvent != nil,
             expanded: hasExpandedTopPanel, inExpanded: hasExpandedTopPanel && eventWindow === expandedWindow,
-            top: kind == .leftMouseUp && routedEvent.map { host?.isTopPanel($0, view: topPanel?.view) == true } == true,
+            top: kind == .primaryUp && routedEvent.map { host?.isTopPanel($0, view: topPanel?.view) == true } == true,
             moved: hypot(pointer.x - trigger.at.x, pointer.y - trigger.at.y), held: event.timestamp - trigger.time,
             hoverKnown: frame != nil, hoverInside: frame.map { holds(pointer, button: $0) } ?? false)
-        if (routedEvent ?? event).eventKind == .keyDown {
-            let (taken, step) = keyDown(event, seen: LoomMenuSeen(code: kind.code, context: context, interacted: interacted))
+        let seen = LoomMenuSeen(kind: UInt32(kind.rawValue), context: context, interacted: interacted)
+        if kind == .keyDown {
+            let (taken, step) = keyDown(event, seen: seen)
             return !step.routed ? routedEvent : taken || step.swallow ? nil : event
         }
-        let route = LoomMenuEventPolicy.route(kind, stack: stack?.id ?? 0, context: context, interacted: &interacted, wake: wake, consumeKeepOpen: { Self.keepOpen.consume(for: self) })
-        switch route.action {
+        let route = send(LoomMenuEventRoute) { $0.seen = seen }.step
+        wake(after: route.wake)
+        interacted = route.interacted
+        switch Int(route.action) {
         case LoomMenuRoutePick:
             releaseOpeningPress(openingRow(at: pointer, event: LoomMenuEventHit))
         case LoomMenuRouteClose, LoomMenuRouteOutsideDrag:

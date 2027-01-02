@@ -29,17 +29,4 @@ final class MenuKeyPressTests: XCTestCase {
         XCTAssertEqual(UInt(copy.modifiers), LoomModifierFlags.command.rawValue)
         XCTAssertFalse(copy.repeated)
     }
-
-    func testEventKindsReachTheMenuPolicy() {
-        let kinds: [(LoomEventKind, LoomMenuEventPolicy.EventKind)] = [
-            (.keyDown, .keyDown(53)), (.primaryDown, .leftMouseDown), (.secondaryDown, .rightMouseDown), (.otherDown, .otherMouseDown),
-            (.primaryUp, .leftMouseUp), (.secondaryUp, .rightMouseUp), (.moved, .mouseMoved), (.entered, .mouseEntered),
-            (.exited, .mouseExited), (.scroll, .scrollWheel), (.otherUp, .other), (.keyUp, .other), (.magnify, .other)
-        ]
-        for (kind, expected) in kinds {
-            let event = key(53)
-            event.eventKind = kind
-            XCTAssertEqual(LoomMenuEventPolicy.EventKind(event), expected)
-        }
-    }
 }

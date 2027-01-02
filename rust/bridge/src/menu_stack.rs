@@ -5,6 +5,7 @@ use loom_runtime::controls::{
     Point,
     input_keys,
     menu::{Equivalent, MenuKey, UnicodeMenuText},
+    menu_events::{KeepOpen, MenuEvent},
     menu_stack::{Change, Due, KeyAction, Loaded, MenuStack, Pointer, Row, Spot},
     submenu::{Activation, Focus, Rows},
 };
@@ -44,6 +45,9 @@ pub const HIT: isize = 12;
 pub const PRESS: isize = 13;
 pub const DRAG: isize = 14;
 pub const OUTSIDE: isize = 15;
+pub const KEEP_OPEN: isize = 16;
+
+static KEPT: Mutex<KeepOpen> = Mutex::new(KeepOpen::NONE);
 
 /// What a key or a deadline asks for, in the order of `loom_menu.h`.
 pub const PASS: u8 = 0;
@@ -126,6 +130,10 @@ pub fn event(
             }
             Step { hovered: hit.hovered, selected: hit.highlighted, ..Step::NONE }
         }),
+        KEEP_OPEN => {
+            KEPT.lock().unwrap_or_else(PoisonError::into_inner).arm(&[id], |_| true);
+            Step::NONE
+        }
         STATE => on(id, |stack| Step {
             selected: output(stack.selected(level)),
             hovered: output(stack.hovered(level)),
@@ -158,7 +166,6 @@ pub struct Step {
     opens: bool,
     swallow: bool,
     interacted: bool,
-    consume_token: bool,
     routed: bool,
 }
 
@@ -183,7 +190,6 @@ impl Step {
         opens: false,
         swallow: false,
         interacted: false,
-        consume_token: false,
         routed: false,
     };
 
@@ -374,19 +380,20 @@ fn exited(id: u64, level: usize, exit: Exit) -> Step {
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Seen {
-    pub code: u32,
+    pub kind: u32,
     pub context: menu::Context,
     pub interacted: bool,
 }
 
 fn route(id: u64, seen: Seen) -> Step {
     let (known, inside) = (seen.context.hover_known, seen.context.hover_inside);
-    let route = menu::route(seen.code, seen.context, seen.interacted);
+    let route = menu::route(menu::event(seen.kind), seen.context, seen.interacted, || {
+        KEPT.lock().unwrap_or_else(PoisonError::into_inner).consume(id)
+    });
     Step {
         action: route.action as u8,
         swallow: route.swallow,
         interacted: route.interacted,
-        consume_token: route.consume_token,
         wake: if route.action == menu::CHECK_HOVER && known {
             check_hover(id, inside)
         } else {
@@ -398,12 +405,12 @@ fn route(id: u64, seen: Seen) -> Step {
 
 /// A key the monitor saw is routed and handled in one go: `routed` says that it reached
 /// the menu, `swallow` that nothing else gets it even when the menu does not take it. A
-/// key handed over without the monitor has no code and nothing to route.
+/// key handed over without the monitor has no kind and nothing to route.
 fn seen_key(id: u64, seen: Seen, stroke: Stroke, text: &str) -> Step {
-    if seen.code == 0 {
+    if seen.kind == 0 {
         return key(id, stroke, text);
     }
-    let route = menu::route(seen.code, seen.context, seen.interacted);
+    let route = menu::route(MenuEvent::Key(stroke.code), seen.context, seen.interacted, || false);
     if route.action != menu::KEY {
         return Step::NONE;
     }
@@ -777,17 +784,34 @@ mod tests {
     #[test]
     fn a_right_drag_released_on_the_menu_picks_and_a_control_click_is_a_click() {
         let context = menu::Context::inside(5., 1.);
-        let released = send(0, Event { seen: Seen { code: 4, context, interacted: false }, ..of(ROUTE) }, &[], "");
+        let released = send(0, Event { seen: Seen { kind: 5, context, interacted: false }, ..of(ROUTE) }, &[], "");
         assert_eq!((released.action, released.interacted), (8, true));
-        let pressed = send(0, Event { seen: Seen { code: 0, context: menu::Context::inside(0., 0.), interacted: false }, ..of(ROUTE) }, &[], "");
+        let pressed = send(0, Event { seen: Seen { kind: 0, context: menu::Context::inside(0., 0.), interacted: false }, ..of(ROUTE) }, &[], "");
         assert_eq!(pressed.action, 0);
+    }
+
+    #[test]
+    fn a_release_leaves_only_the_last_kept_menu_open_and_only_once() {
+        let (kept, other) = (two(), two());
+        let release = |stack: u64, context: menu::Context| {
+            send(stack, Event { seen: Seen { kind: 2, context, interacted: true }, ..of(ROUTE) }, &[], "").action
+        };
+        let keep = |stack: u64| send(stack, of(KEEP_OPEN), &[], "");
+        keep(other);
+        keep(kept);
+        assert_eq!(release(other, menu::Context::top()), 5);
+        assert_eq!([release(kept, menu::Context::top()), release(kept, menu::Context::top())], [0, 5]);
+        keep(kept);
+        assert_eq!(release(kept, menu::Context::parent(false)), 4);
+        assert_eq!(release(kept, menu::Context::top()), 5);
+        assert!(crate::free(kept) && crate::free(other));
     }
 
     #[test]
     fn a_routed_key_is_handled_in_the_same_answer() {
         let stack = two();
         let (mut stroke, text) = key("down", "", false);
-        stroke.seen = Seen { code: 65536 + 125, context: menu::Context::parent(true), interacted: false };
+        stroke.seen = Seen { kind: 17, context: menu::Context::parent(true), interacted: false };
         let taken = send(stack, stroke, &[], &text);
         assert_eq!((taken.routed, taken.swallow, taken.action, taken.selected), (true, true, SELECTED, 0));
         // The route asks for no deadline of its own, so the one of the key stands.

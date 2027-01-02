@@ -161,6 +161,7 @@ pub struct KeepOpen {
 }
 
 impl KeepOpen {
+    pub const NONE: Self = Self { owner: None };
     pub fn last_match<T>(owners: &[T], matches: impl Fn(&T) -> bool) -> Option<usize> {
         owners.iter().rposition(matches)
     }
