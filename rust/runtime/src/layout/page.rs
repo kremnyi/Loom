@@ -1628,6 +1628,10 @@ impl PageLayout {
         self.templates.clear(&mut self.layout.tree);
         self.worn += 1;
         self.layout.tree.reshape();
+        if self.revision != session.revision() {
+            self.dirty.all = true;
+            return Ok(());
+        }
         for index in 0..self.elements.len() {
             self.refresh(session, index)?;
         }

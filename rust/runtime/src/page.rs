@@ -7025,7 +7025,6 @@ impl<'doc> Page<'doc> {
         if self.revision == 0 {
             self.layout.theme = theme(&self.session);
         } else if theme_changed || environment_changed {
-            self.layout.sync(&self.session)?;
             self.layout.wear(theme(&self.session), &self.session)?;
         }
         if self.revision == 0

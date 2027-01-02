@@ -163,6 +163,41 @@ fn rows_out_of_sight_are_ready_after_a_filter_changes() {
     }
 }
 
+fn arrive_with_a_new_theme(stage: &mut Stage, id: i64, replaces_all: bool, shade: f64) {
+    let records: Vec<_> = (0..=id).map(|id| station(id, "Later tonight")).collect();
+    let items: Vec<_> = records.iter().map(|record| Input::Record(record)).collect();
+    if replaces_all {
+        stage.set("items", List(&items));
+    } else {
+        apply(stage, &[ListOp::Insert { at: id, record: items[id as usize] }]);
+    }
+    stage.wear(&[("card", [shade, shade, shade, 1.])]);
+    stage.draw(stage.time + 0.01, &[]);
+}
+
+#[test]
+fn a_row_that_comes_with_a_new_theme_is_shown() {
+    let shown = [false, true].map(|replaces_all| {
+        let mut stage = stations(4);
+        arrive_with_a_new_theme(&mut stage, 4, replaces_all, 0.2);
+        stage.draws_what_is_in_sight("with a new theme").len()
+    });
+    assert_eq!(shown, [5, 5]);
+}
+
+#[test]
+fn the_rows_after_one_that_came_with_a_new_theme_are_shown() {
+    for replaces_all in [false, true] {
+        let mut stage = stations(4);
+        arrive_with_a_new_theme(&mut stage, 4, replaces_all, 0.2);
+        apply(&stage, &[ListOp::Insert { at: 5, record: Input::Record(&station(5, "Later tonight")) }]);
+        stage.draw(stage.time + 0.01, &[]);
+        assert_eq!(stage.draws_what_is_in_sight("after the next row").len(), 6, "{replaces_all}");
+        arrive_with_a_new_theme(&mut stage, 6, replaces_all, 0.4);
+        assert_eq!(stage.draws_what_is_in_sight("with the next theme").len(), 7, "{replaces_all}");
+    }
+}
+
 #[test]
 fn rows_stand_and_are_drawn_at_their_offsets_after_random_updates() {
     for seed in 0..12_u64 {
