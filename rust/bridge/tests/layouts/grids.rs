@@ -1,5 +1,5 @@
 use crate::{
-    language::{binding, compiled, declared, list, record},
+    language::{binding, compile, compiled, declared, list, record},
     view::*,
 };
 use loom_compiler::{PropKey, Value};
@@ -443,6 +443,33 @@ ScrollView {
 }
 
 #[test]
+fn a_patch_of_color_asks_for_no_layout_and_stays_with_its_row() {
+    let source = "state items = []
+ScrollView {
+    LazyGrid(columns: 4, spacing: 8, rowSpacing: 12) {
+        for item in items key item.id {
+            Rect().frame(height: item.h).background(item.head ? \"#DD7722\" : \"#2266AA\").id(\"c\\(item.id)\")
+        }
+    }
+}";
+    let items = cells((0..120).map(cell));
+    let mut view = View::new(source, &[("items", items)], Opening { trust: Trust::Untrusted, ..PAGE });
+    view.build((0..120).filter(|&row| row != 100));
+    let scroll = view.first(Kind::Scroll);
+    view.scroll(scroll, [0., view.geometry().offsets[40] + 7.], false);
+    let (offset, revision) = (view.offset(scroll)[1], view.session().revision());
+    let color = view.value_of("c40", PropKey::Background);
+    view.session().host_changes(None);
+    view.edit_paint("items", None, &[ListOp::Patch { key: Input::Int(40), fields: &[("head", Input::Bool(true))], at: None }]);
+    assert!(view.session().host_changes(Some(revision)).unwrap().1);
+    assert_ne!(view.value_of("c40", PropKey::Background), color);
+    view.build((0..120).filter(|&row| row != 40));
+    assert_eq!(view.value_of("c100", PropKey::Background), color);
+    view.build(0..120);
+    assert_eq!(view.offset(scroll)[1], offset);
+}
+
+#[test]
 fn a_grid_keeps_its_place_through_edits_and_widths() {
     let mut items: Vec<_> = (0..180).map(|id| Cell { is_head: id % 31 == 0, ..cell(id) }).collect();
     let opening = |width: f64| Opening { size: [width, 240.], ..CHAT };
@@ -616,6 +643,26 @@ fn asking(source: &str) -> (View, &'static Asked) {
     let bindings = [binding(used, Function::Pure, Trust::Untrusted, [1, 1])];
     let opening = Opening { size: [320., 0.], ..CHAT };
     (View::open(&document, &[], opening, &bindings, Environment::default().with_pure_host(asked)), asked)
+}
+
+#[test]
+fn a_row_built_after_the_language_changes_speaks_the_new_one() {
+    let source = "state items = []
+state columns = 4
+ScrollView {
+    LazyGrid(columns: columns, spacing: 2) {
+        for it in items key it.id { Text(l10n(\"photo\")).id(\"t\\(it.id)\") }
+    }
+}";
+    let spoken = |language: &'static str| Environment::default().with_translation_lookup(move |key| Some(format!("{key}-{language}")));
+    let items = cells((0..20).map(cell));
+    let mut view = View::open(&compile(source), &[("items", items)], PAGE, &[], spoken("en"));
+    view.build([0]);
+    view.build([]);
+    view.change("columns", 6);
+    view.page.refresh_environment(spoken("de"), view.surface, &mut view.letters).unwrap();
+    view.build([3]);
+    assert_eq!(view.value_of("t3", PropKey::Text), Some("photo-de".into()));
 }
 
 #[test]
@@ -930,6 +977,22 @@ ScrollView {
     assert_eq!(range(2), Some(1..=3));
     assert_eq!(range(5), Some(5..=6));
     assert_eq!(range(4), None);
+}
+
+#[test]
+fn a_grid_row_alone_in_its_section_and_a_header_cannot_move() {
+    let source = "state items = []
+ScrollView {
+    LazyGrid(columns: 4) {
+        for item in items key item.id { if item.head { Rect().section() } else { Rect() } }.onMove { }
+    }
+}";
+    let items: Vec<_> = (0..10).map(|id| Cell { is_head: id == 2 || id == 8, ..cell(id) }).collect();
+    let view = built(source, &items);
+    let snapshot = view.page.snapshot().unwrap();
+    let moves = loom_runtime::access::row_ranges(snapshot.session, snapshot.layout, view.lists()[0] as u32).unwrap().unwrap();
+    let range = |i| moves.iter().find(|m| (m.start..=m.end).contains(&i)).map(|m| m.range.clone());
+    assert_eq!([0, 2, 5, 8, 9].map(range), [Some(0..=1), None, Some(3..=7), None, Some(9..=9)]);
 }
 
 #[test]
