@@ -123,10 +123,11 @@ fn a_click_beside_the_label_of_a_clear_header_reaches_the_row() {
 }
 
 #[test]
-fn a_click_beside_the_text_of_a_wide_pinned_header_does_not_reach_the_row() {
+fn a_click_beside_the_text_of_a_wide_pinned_header_reaches_the_row() {
     let mut screen = open(&page(&[&headed("Text(\"Head\").fillWidth().frame(height: 30).sticky()", ROW_TAP)], ""));
     show(&mut screen, 100.);
-    assert_eq!(clicked(&mut screen, &[(5., 15.), (150., 15.)]), [""; 0]);
+    assert_eq!(clicked(&mut screen, &[(5., 15.)]), [""; 0]);
+    assert_eq!(clicked(&mut screen, &[(150., 15.)]), ["row 3"]);
     assert_eq!(clicked(&mut screen, &[(150., 35.)]), ["row 3"]);
 }
 
