@@ -131,17 +131,29 @@ impl Coarse<'_> {
         let paper = pass.sky_paper(row);
         let offsets = &self.rows[row * 8..][..8];
         let sky = !self.full && !edges.codes.is_empty() && sky_band(frame, offsets);
+        let glow_row = pass.glow_row(row as f32);
+        let glow_ref = glow_row.as_ref();
         if sky && pass.simple && frame.fine_level <= 1 && frame.config.ground_dim == 0. {
             let pixels = frame.pixels.as_chunks::<4>().0;
             for (x, (cell, xs)) in cells.iter_mut().zip(self.columns.as_chunks::<6>().0).enumerate() {
                 let mut s = Samples { sky: 48, ..Samples::default() };
-                for &offset in offsets {
-                    for &col in xs {
-                        let [r, g, b, _] = pixels[offset + col];
-                        s.sum = s.sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+                if let Some(x0) = contiguous_six(xs) {
+                    for &offset in offsets {
+                        let colors = &pixels[offset + x0..][..6];
+                        for &[r, g, b, _] in colors {
+                            s.sum = s.sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+                        }
+                    }
+                } else {
+                    for &offset in offsets {
+                        let colors = &pixels[offset..][..frame.width];
+                        for &col in xs {
+                            let [r, g, b, _] = colors[col];
+                            s.sum = s.sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+                        }
                     }
                 }
-                *cell = pass.shade(x, row, &s, paper, previous);
+                *cell = pass.shade(x, row, &s, paper, glow_ref, previous);
             }
             return true;
         }
@@ -163,7 +175,7 @@ impl Coarse<'_> {
             } else {
                 pass.basic(xs, ys)
             };
-            *cell = pass.shade(x, row, &s, paper, previous);
+            *cell = pass.shade(x, row, &s, paper, glow_ref, previous);
         }
         sky
     }
@@ -439,6 +451,57 @@ fn slot(value: f32, count: u8) -> u8 {
     (value as u8).min(count - 1)
 }
 
+const STYLES: [u64; 256] = {
+    let mut t = [1 << 56; 256];
+    let mut i = 0;
+    while i < 7 {
+        t[i] = 1 << (i * 8);
+        i += 1;
+    }
+    t
+};
+
+const VOTES: [u64; 256] = {
+    let mut t = [0; 256];
+    let mut i = 0;
+    while i < 4 {
+        t[i + 1] = 1 << (i * 8);
+        t[i + 5] = t[i + 1] + (1 << 32);
+        i += 1;
+    }
+    t
+};
+
+#[inline(always)]
+fn contiguous_six(xs: &[usize]) -> Option<usize> {
+    if let &[x0, x1, x2, x3, x4, x5] = xs
+        && x1 == x0 + 1
+        && x2 == x0 + 2
+        && x3 == x0 + 3
+        && x4 == x0 + 4
+        && x5 == x0 + 5
+    {
+        Some(x0)
+    } else {
+        None
+    }
+}
+
+#[derive(Clone, Copy)]
+struct GlowTap {
+    dx: f32,
+    w: f32,
+    info_row: usize,
+    top: usize,
+    bottom: usize,
+    dy: f32,
+    inv_dy: f32,
+}
+
+struct GlowRow {
+    taps: [GlowTap; 12],
+}
+
 fn has_glow(info: &[[u8; 4]]) -> bool {
     let (blocks, tail) = info.as_chunks::<32>();
     blocks
@@ -499,45 +562,95 @@ impl<'a> Pass<'a> {
         }
     }
 
+    fn glow_row(&self, y: f32) -> Option<GlowRow> {
+        let halo = self.halo.as_ref()?;
+        let f = self.frame;
+        let h_f = f.height as f32;
+        let h_max = (f.height - 1) as f32;
+        let last_row = (f.height - 1) * f.width;
+        let taps = std::array::from_fn(|k| {
+            let [dx, dy, w] = halo[k];
+            let v = (y + 0.5 + dy) / self.grid[1];
+            let scaled = v * h_f;
+            let info_row = (scaled as usize).min(f.height - 1) * f.width;
+            let sy = (scaled - 0.5).max(0.).min(h_max);
+            let top = sy as usize * f.width;
+            let bottom = (top + f.width).min(last_row);
+            let dy_f = sy - sy.trunc();
+            GlowTap { dx, w, info_row, top, bottom, dy: dy_f, inv_dy: 1. - dy_f }
+        });
+        Some(GlowRow { taps })
+    }
+
     fn basic(&self, xs: &[usize; 6], ys: &[Scan<'_>; 8]) -> Samples {
-        const STYLES: [u64; 256] = {
-            let mut t = [1 << 56; 256];
-            let mut i = 0;
-            while i < 7 {
-                t[i] = 1 << (i * 8);
-                i += 1;
-            }
-            t
-        };
-        const VOTES: [u64; 256] = {
-            let mut t = [0; 256];
-            let mut i = 0;
-            while i < 4 {
-                t[i + 1] = 1 << (i * 8);
-                t[i + 5] = t[i + 1] + (1 << 32);
-                i += 1;
-            }
-            t
-        };
         let pixels = self.frame.pixels.as_chunks::<4>().0;
         let n = self.frame.width;
         let mut sum = Rgb::ZERO;
         let mut styles = 0u64;
         let mut votes = 0u64;
         let mut sky = 0;
-        for &Scan { offset, edges } in ys {
-            let info = &self.frame.info[offset..][..n];
-            let colors = &pixels[offset..][..n];
-            let edges = if edges.is_empty() { None } else { Some(&edges[..n]) };
-            for &x in xs {
-                let [d, style, _, _] = info[x];
-                sky += usize::from(d == 255);
-                styles += STYLES[style as usize];
-                if let Some(edges) = edges {
-                    votes += VOTES[edges[x] as usize];
+        let has_edges = ys.iter().any(|scan| !scan.edges.is_empty());
+        if let Some(x0) = contiguous_six(xs) {
+            if !has_edges {
+                for &Scan { offset, .. } in ys {
+                    let info = &self.frame.info[offset + x0..][..6];
+                    let colors = &pixels[offset + x0..][..6];
+                    for k in 0..6 {
+                        let [d, style, _, _] = info[k];
+                        sky += usize::from(d == 255);
+                        styles += STYLES[style as usize];
+                        let [r, g, b, _] = colors[k];
+                        sum = sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+                    }
                 }
-                let [r, g, b, _] = colors[x];
-                sum = sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+            } else {
+                for &Scan { offset, edges } in ys {
+                    let info = &self.frame.info[offset + x0..][..6];
+                    let colors = &pixels[offset + x0..][..6];
+                    if edges.is_empty() {
+                        for k in 0..6 {
+                            let [d, style, _, _] = info[k];
+                            sky += usize::from(d == 255);
+                            styles += STYLES[style as usize];
+                            let [r, g, b, _] = colors[k];
+                            sum = sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+                        }
+                    } else {
+                        let e = &edges[x0..][..6];
+                        for k in 0..6 {
+                            let [d, style, _, _] = info[k];
+                            sky += usize::from(d == 255);
+                            styles += STYLES[style as usize];
+                            votes += VOTES[e[k] as usize];
+                            let [r, g, b, _] = colors[k];
+                            sum = sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+                        }
+                    }
+                }
+            }
+        } else {
+            for &Scan { offset, edges } in ys {
+                let info = &self.frame.info[offset..][..n];
+                let colors = &pixels[offset..][..n];
+                if edges.is_empty() {
+                    for &x in xs {
+                        let [d, style, _, _] = info[x];
+                        sky += usize::from(d == 255);
+                        styles += STYLES[style as usize];
+                        let [r, g, b, _] = colors[x];
+                        sum = sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+                    }
+                } else {
+                    let edges = &edges[..n];
+                    for &x in xs {
+                        let [d, style, _, _] = info[x];
+                        sky += usize::from(d == 255);
+                        styles += STYLES[style as usize];
+                        votes += VOTES[edges[x] as usize];
+                        let [r, g, b, _] = colors[x];
+                        sum = sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+                    }
+                }
             }
         }
         let [a, b, c, d, silhouette, ..] = votes.to_le_bytes();
@@ -611,8 +724,10 @@ impl<'a> Pass<'a> {
             for (y, ys) in ys.chunks_exact(8 / level).enumerate() {
                 let y = row * level + y;
                 let paper = self.sky_paper(y);
+                let glow_row = self.glow_row(y as f32);
+                let glow_ref = glow_row.as_ref();
                 for (x, xs) in columns.chunks_exact(6 / level).enumerate().skip(col * level).take(level) {
-                    detail.push(self.shade(x, y, &self.collect(xs, ys), paper, previous));
+                    detail.push(self.shade(x, y, &self.collect(xs, ys), paper, glow_ref, previous));
                 }
             }
         }
@@ -620,9 +735,151 @@ impl<'a> Pass<'a> {
 
     fn collect(&self, xs: &[usize], ys: &[Scan<'_>]) -> Samples {
         if self.simple {
-            if self.config.quiet > 0. { self.gather::<true, true>(xs, ys) } else { self.gather::<true, false>(xs, ys) }
+            if self.config.quiet > 0. {
+                self.gather_simple::<true>(xs, ys)
+            } else {
+                self.gather_simple::<false>(xs, ys)
+            }
         } else {
             self.gather::<false, true>(xs, ys)
+        }
+    }
+
+    fn gather_simple<const CONTRAST: bool>(&self, xs: &[usize], ys: &[Scan<'_>]) -> Samples {
+        let pixels = self.frame.pixels.as_chunks::<4>().0;
+        let n = self.frame.width;
+        let mut sum = Rgb::ZERO;
+        let mut depth_sum = 0f32;
+        let mut luma_sum = 0f32;
+        let mut squares = 0f32;
+        let mut sky = 0usize;
+        let mut styles = 0u64;
+        let mut votes = 0u64;
+        let has_edges = ys.iter().any(|scan| !scan.edges.is_empty());
+        if let Some(x0) = contiguous_six(xs) {
+            if !has_edges {
+                for &Scan { offset, .. } in ys {
+                    let info = &self.frame.info[offset + x0..][..6];
+                    let colors = &pixels[offset + x0..][..6];
+                    for k in 0..6 {
+                        let [depth, style, _, _] = info[k];
+                        let pixel = colors[k];
+                        let [r, g, b, _] = pixel;
+                        sum = sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+                        if CONTRAST {
+                            let v = luma(pixel);
+                            luma_sum += v;
+                            squares += v * v;
+                        }
+                        if depth == 255 {
+                            sky += 1;
+                        } else {
+                            depth_sum += UNIT[depth as usize];
+                        }
+                        styles += STYLES[style as usize];
+                    }
+                }
+            } else {
+                for &Scan { offset, edges } in ys {
+                    let info = &self.frame.info[offset + x0..][..6];
+                    let colors = &pixels[offset + x0..][..6];
+                    if edges.is_empty() {
+                        for k in 0..6 {
+                            let [depth, style, _, _] = info[k];
+                            let pixel = colors[k];
+                            let [r, g, b, _] = pixel;
+                            sum = sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+                            if CONTRAST {
+                                let v = luma(pixel);
+                                luma_sum += v;
+                                squares += v * v;
+                            }
+                            if depth == 255 {
+                                sky += 1;
+                            } else {
+                                depth_sum += UNIT[depth as usize];
+                            }
+                            styles += STYLES[style as usize];
+                        }
+                    } else {
+                        let e = &edges[x0..][..6];
+                        for k in 0..6 {
+                            let [depth, style, _, _] = info[k];
+                            votes += VOTES[e[k] as usize];
+                            let pixel = colors[k];
+                            let [r, g, b, _] = pixel;
+                            sum = sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+                            if CONTRAST {
+                                let v = luma(pixel);
+                                luma_sum += v;
+                                squares += v * v;
+                            }
+                            if depth == 255 {
+                                sky += 1;
+                            } else {
+                                depth_sum += UNIT[depth as usize];
+                            }
+                            styles += STYLES[style as usize];
+                        }
+                    }
+                }
+            }
+        } else {
+            for &Scan { offset, edges } in ys {
+                let info = &self.frame.info[offset..][..n];
+                let colors = &pixels[offset..][..n];
+                if edges.is_empty() {
+                    for &x in xs {
+                        let [depth, style, _, _] = info[x];
+                        let pixel = colors[x];
+                        let [r, g, b, _] = pixel;
+                        sum = sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+                        if CONTRAST {
+                            let v = luma(pixel);
+                            luma_sum += v;
+                            squares += v * v;
+                        }
+                        if depth == 255 {
+                            sky += 1;
+                        } else {
+                            depth_sum += UNIT[depth as usize];
+                        }
+                        styles += STYLES[style as usize];
+                    }
+                } else {
+                    let edges = &edges[..n];
+                    for &x in xs {
+                        let [depth, style, _, _] = info[x];
+                        votes += VOTES[edges[x] as usize];
+                        let pixel = colors[x];
+                        let [r, g, b, _] = pixel;
+                        sum = sum + Rgb(UNIT[r as usize], UNIT[g as usize], UNIT[b as usize]);
+                        if CONTRAST {
+                            let v = luma(pixel);
+                            luma_sum += v;
+                            squares += v * v;
+                        }
+                        if depth == 255 {
+                            sky += 1;
+                        } else {
+                            depth_sum += UNIT[depth as usize];
+                        }
+                        styles += STYLES[style as usize];
+                    }
+                }
+            }
+        }
+        let [a, b, c, d, silhouette, ..] = votes.to_le_bytes();
+        Samples {
+            sum,
+            depth: depth_sum,
+            luma: luma_sum,
+            squares,
+            sky,
+            styles: styles.to_le_bytes(),
+            votes: [a, b, c, d],
+            silhouette,
+            ..Samples::default()
         }
     }
 
@@ -677,18 +934,36 @@ impl<'a> Pass<'a> {
         }
     }
 
-    fn glow(&self, x: f32, y: f32) -> Rgb {
-        let Some(halo) = &self.halo else { return Rgb::ZERO };
+    fn glow(&self, x: f32, glow_row: Option<&GlowRow>) -> Rgb {
+        let Some(glow_row) = glow_row else { return Rgb::ZERO };
         let (mut intensity, mut color) = (0., Rgb::ZERO);
         let f = self.frame;
-        for &[dx, dy, w] in halo {
-            let u = (x + 0.5 + dx) / self.grid[0];
-            let v = (y + 0.5 + dy) / self.grid[1];
-            let i = ((v * f.height as f32) as usize).min(f.height - 1) * f.width
-                + ((u * f.width as f32) as usize).min(f.width - 1);
-            if f.info[i][1] == GLOW as u8 {
-                intensity += w;
-                color = color + f.sample(u, v);
+        let w = f.width;
+        let w_f = w as f32;
+        let w_max = (w - 1) as f32;
+        let pixels = f.pixels.as_chunks::<4>().0;
+        let x_base = x + 0.5;
+        let grid_w = self.grid[0];
+        for tap in &glow_row.taps {
+            let u = (x_base + tap.dx) / grid_w;
+            let scaled = u * w_f;
+            let col = (scaled as usize).min(w - 1);
+            if f.info[tap.info_row + col][1] == GLOW as u8 {
+                intensity += tap.w;
+                let sx = (scaled - 0.5).max(0.).min(w_max);
+                let left = sx as usize;
+                let right = (left + 1).min(w - 1);
+                let fdx = sx - left as f32;
+                let inv_dx = 1. - fdx;
+                let p0 = pixels[tap.top + left];
+                let p1 = pixels[tap.top + right];
+                let p2 = pixels[tap.bottom + left];
+                let p3 = pixels[tap.bottom + right];
+                let a = Rgb(UNIT[p0[0] as usize], UNIT[p0[1] as usize], UNIT[p0[2] as usize]) * inv_dx
+                    + Rgb(UNIT[p1[0] as usize], UNIT[p1[1] as usize], UNIT[p1[2] as usize]) * fdx;
+                let b = Rgb(UNIT[p2[0] as usize], UNIT[p2[1] as usize], UNIT[p2[2] as usize]) * inv_dx
+                    + Rgb(UNIT[p3[0] as usize], UNIT[p3[1] as usize], UNIT[p3[2] as usize]) * fdx;
+                color = color + (a * tap.inv_dy + b * tap.dy);
             }
         }
         if intensity == 0. {
@@ -758,7 +1033,7 @@ impl<'a> Pass<'a> {
         Cell { ink: self.display.rgb(ink.lab_to_linear()), paper: self.display.rgb(paper), glyph, mode }
     }
 
-    fn shade(&self, x: usize, y: usize, s: &Samples, sky_paper: Rgb, previous: &mut Light) -> Cell {
+    fn shade(&self, x: usize, y: usize, s: &Samples, sky_paper: Rgb, glow_row: Option<&GlowRow>, previous: &mut Light) -> Cell {
         let (x, y) = (x as f32, y as f32);
         let c = self.config;
         let g = self.glyphs;
@@ -773,7 +1048,7 @@ impl<'a> Pass<'a> {
                 .iter()
                 .take(MAX_FINE_RECTS)
                 .any(|&[l, t, r, b]| x >= l && x < r && y >= t && y < b);
-        let glow = self.glow(x, y);
+        let glow = self.glow(x, glow_row);
         let (avg, lit, mut lab) = previous.convert(s.sum / n, c.exposure, glow);
         let mut paper = lit * c.shade + glow * 0.1;
         let seed = || hash(x, y);
