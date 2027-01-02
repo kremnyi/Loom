@@ -20,6 +20,10 @@ pub(super) fn answer(request: &[Input<'_>]) -> Option<Option<Vec<u8>>> {
     }
 }
 
+pub(super) fn copy(text: &str, range: &Range<usize>, covered: &[Range<usize>]) -> Option<String> {
+    without(range.clone(), covered).into_iter().map(|part| shown_text::copy(text, part, true)).collect()
+}
+
 pub(super) fn held(range: &Range<usize>, selected: &str, link: Option<&str>, selection_only: bool) -> Option<Vec<u8>> {
     let mut w = Writer(Vec::new());
     for _ in 0..2 {
@@ -63,7 +67,7 @@ pub(super) fn menu_without(args: &[Input<'_>], covered: &[Range<usize>]) -> Opti
     if native && disabled { return None }
     let length = text.encode_utf16().count();
     let held = |value| span(value).filter(|range| !range.is_empty() && range.end <= length);
-    let copy = |range: &Range<usize>| without(range.clone(), covered).into_iter().map(|part| shown_text::copy(text, part, true)).collect::<Option<String>>();
+    let copy = |range: &Range<usize>| copy(text, range, covered);
     let (linked, header) = linked(link)?;
     let selected = held(selected);
     let selects = selectable && selected.is_none();

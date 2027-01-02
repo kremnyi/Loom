@@ -720,7 +720,8 @@ impl LivePage {
         let header = found.header.as_ref().map(|(title, _)| title.as_str());
         let parts = [list(&linked), header.map_or(Input::Null, Input::Text)];
         let reply = if let Some(held) = &held {
-            super::text_menu::held(held, &self.selected_string()?, header.or_else(|| link.clone().and_then(|link| text.get(link))), selection_only)?
+            let name = link.as_ref().and_then(|link| super::text_menu::copy(&text, &(utf16(&text, link.start)?..utf16(&text, link.end)?), &covered));
+            super::text_menu::held(held, &self.selected_string()?, header.or(name.as_deref()), selection_only)?
         } else {
             super::text_menu::menu_without(&[
                 Input::Text(&text), Input::Bool(is_anywhere), Input::Null, if target.is_some() { Input::List(&parts) } else { Input::Null }, list(&chosen),

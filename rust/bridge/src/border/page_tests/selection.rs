@@ -776,6 +776,48 @@ fn the_menu_of_a_joined_selection_takes_all_its_texts() {
     }
 }
 
+#[test]
+fn a_link_has_one_name_in_the_menu_with_and_without_a_selection() {
+    let (source, shown) = ("go a ||big|| b", "go a big b");
+    let page = Direct::open(
+        &format!(r#"VStack(alignment: .leading, spacing: 0) {{ Text({source:?}).selectable().frame(height: 20) Spacer() }}.fillWidth().fillHeight()"#),
+        &[Shown { source, text: shown, is_right_to_left: false, covered: &[] }],
+    );
+    let menu = |covered: &[Vec<u8>], held: bool| {
+        MEASUREMENTS.with_borrow_mut(|rows| {
+            let link = list(&[int(3), int(7), wire(&Value::String("route"))]);
+            rows.retain(|row| row.kind != 30 && row.kind != 19);
+            for (kind, answer) in [
+                (30, packed(&[vec![1], wire(&Value::String(shown)), list(&[link]), list(covered)])),
+                (19, packed(&[vec![1], wire(&Value::String("route")), vec![0]])),
+            ] {
+                rows.push(Measurement { kind, key: source.as_bytes().to_vec(), answer });
+            }
+        });
+        page.press([200, 75], 1, 0);
+        page.release([200, 75]);
+        if held {
+            page.press([1, 10], 2, 0);
+            page.release([1, 10]);
+            assert_eq!(page.copy().as_deref(), Some("go"));
+        }
+        let reply = page.query(&[Value::String("textMenuAt"), Value::Double(25.), Value::Double(10.)]).unwrap();
+        let mut rest = &reply[4..];
+        assert_eq!(rest.split_off_first(), Some(&1));
+        assert_eq!(text(&mut rest), "route");
+        for _ in 0..2 {
+            for _ in 0..integer(&mut rest) { integer(&mut rest); }
+        }
+        let holds = rest.split_off_first().unwrap() & 4 != 0;
+        (holds, text(&mut rest).to_owned(), text(&mut rest).to_owned())
+    };
+    let covered = [list(&[int(5), int(3)])];
+    for (covered, name) in [(&covered[..], "a  b"), (&[], "a big b")] {
+        assert_eq!(menu(covered, false), (false, name.to_owned(), name.to_owned()));
+        assert_eq!(menu(covered, true), (true, "go".to_owned(), name.to_owned()));
+    }
+}
+
 fn shift_drag(page: &Direct, from: [i64; 2], to: [i64; 2]) {
     page.press(from, 1, SHIFT);
     page.pointer("pointer", to, SHIFT, &[int(6), int(2)]);
