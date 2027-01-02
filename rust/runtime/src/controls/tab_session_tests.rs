@@ -603,3 +603,301 @@ fn picks_item_as_shown() {
             .is_none()
     )
 }
+const BAR_PULLS: [[[f64; 4]; 6]; 6] = [
+    [[1.0463004, 1.0650296, 0., -0.4495], [1.0478864, 1.0634437, 0.0211458, 0.377], [1.0546077, 1.0567223, 1.4802083, -0.3045], [1.0425527, 1.0687773, -37.8589714, -7.1195], [1.0424961, 1.068834, 37.843112, 7.1195], [1.055665, 1.055665, 0., 0.]],
+    [[1.0463004, 1.0650296, 0., -0.4495], [1.0478864, 1.0634437, 0.0211458, 0.377], [1.0546077, 1.0567223, 1.4802083, -0.3045], [1.046376, 1.0649541, -38.9294792, -7.1195], [1.0386728, 1.0726572, 36.7726042, 7.1195], [1.055665, 1.055665, 0., 0.]],
+    [[1.0374408, 1.05617, 0., -0.4495], [1.0390268, 1.0545841, 0.0251484, 0.377], [1.0457481, 1.0478627, 1.7603906, -0.3045], [1.0306912, 1.0629197, -44.0254834, -7.1195], [1.0306345, 1.0629763, 44.0066221, 7.1195], [1.0468054, 1.0468054, 0., 0.]],
+    [[1.0374408, 1.05617, 0., -0.4495], [1.0390268, 1.0545841, 0.0251484, 0.377], [1.0457481, 1.0478627, 1.7603906, -0.3045], [1.0352791, 1.0583318, -45.553251, -7.1195], [1.0260466, 1.0675642, 42.4788545, 7.1195], [1.0468054, 1.0468054, 0., 0.]],
+    [[1.0218078, 1.040537, 0., -0.4495], [1.0233938, 1.0389511, 0.0377604, 0.377], [1.0301151, 1.0322297, 2.6432292, -0.3045], [1.0055709, 1.056774, -61.3606771, -7.1195], [1.0055709, 1.056774, 61.3606771, 7.1195], [1.0311724, 1.0311724, 0., 0.]],
+    [[1.0218078, 1.040537, 0., -0.4495], [1.0233938, 1.0389511, 0.0377604, 0.377], [1.0301151, 1.0322297, 2.6432292, -0.3045], [1.0125376, 1.0498072, -64.8440755, -7.1195], [0.9986041, 1.0637408, 57.8772786, 7.1195], [1.0311724, 1.0311724, 0., 0.]],
+];
+fn elastic_slots(width: f64, count: usize) -> Vec<Frame> {
+    let edges: &[f64] = match (width as i64, count) {
+        (280, 3) => &[4., 94.5, 185., 276.],
+        (280, 4) => &[4., 72., 140., 208., 276.],
+        (333, 3) => &[4., 112., 220.5, 329.],
+        (333, 4) => &[4., 85., 166.5, 247.5, 329.],
+        (500, 3) => &[4., 168., 332., 496.],
+        (500, 4) => &[4., 127., 250., 373., 496.],
+        _ => panic!("unexpected width {width} count {count}"),
+    };
+    edges
+        .windows(2)
+        .map(|w| Frame {
+            x: w[0],
+            y: 4.,
+            width: w[1] - w[0],
+            height: 40.,
+        })
+        .collect()
+}
+fn elastic_bar(width: f64, count: usize, selected: i64, elastic: bool, reorder: bool, lens: Lens) -> (Bar, Group, Vec<Frame>) {
+    let frames = elastic_slots(width, count);
+    let g = Group {
+        geometry: Geometry {
+            width,
+            height: 48.,
+            scale: 2.,
+            ..Default::default()
+        },
+        settings: Settings {
+            selected,
+            reorder,
+            hidden: false,
+        },
+        lens,
+        ..Default::default()
+    };
+    let keys: Vec<u64> = (0..count as u64).collect();
+    let ids = ["0", "1", "2", "3"];
+    let items: Vec<Item> = frames
+        .iter()
+        .map(|&rest| Item {
+            rest,
+            ..Default::default()
+        })
+        .collect();
+    let mut b = Bar::new(elastic);
+    assert!(b.sync(g, &keys, &ids[..count], &items));
+    (b, g, frames)
+}
+fn stretch_numbers(s: Stretch) -> [f64; 4] {
+    [s.scale.x, s.scale.y, s.translation.x, s.translation.y]
+}
+fn assert_near(actual: [f64; 4], expected: [f64; 4]) {
+    for (a, e) in actual.into_iter().zip(expected) {
+        assert!((a - e).abs() <= 1e-6, "{actual:?} != {expected:?}");
+    }
+}
+fn last_marker(steps: &[Step]) -> Frame {
+    steps
+        .iter()
+        .rev()
+        .find_map(|s| match s {
+            Step::Mark(p, _) => Some(p.frame),
+            _ => None,
+        })
+        .unwrap()
+}
+fn last_stretch(steps: &[Step]) -> (Option<Stretch>, Option<Spring>) {
+    steps
+        .iter()
+        .rev()
+        .find_map(|s| match *s {
+            Step::Stretch(st, sp) => Some((st, sp)),
+            _ => None,
+        })
+        .unwrap()
+}
+#[test]
+fn two_axis_tracking_and_lens_compensation_across_bar_widths() {
+    for lens in [Lens::Flat, Lens::Glass] {
+        let glass = lens == Lens::Glass;
+        for (row, (width, reached)) in [(280., [230.5, 242.]), (333., [274.75, 265.75]), (500., [390., 328.5])]
+            .into_iter()
+            .enumerate()
+        {
+            for count in [3, 4] {
+                let (mut b, _, frames) = elastic_bar(width, count, 1, true, false, lens);
+                let start = Point { x: center(frames[1]), y: 24. };
+                event(&mut b, 1., Press(start));
+                let (lifted, spring) = last_stretch(&b.steps);
+                assert!(lifted.unwrap().scale.x > 1.);
+                assert_eq!(spring, Some(if glass { Spring::BarLift } else { Spring::Lift }));
+                let mut time = 10.;
+                for (step, (dx, dy, middle)) in [
+                    (0., -80., start.x),
+                    (2., 70., start.x),
+                    (140., -60., reached[count - 3]),
+                    (-1000., -1000., center(frames[0])),
+                    (1000., 1000., center(frames[count - 1])),
+                    (0., 0., start.x),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let point = Point { x: start.x + dx, y: start.y + dy };
+                    event(&mut b, time, Drag(point));
+                    let (shown, sp) = last_stretch(&b.steps);
+                    let actual = stretch_numbers(shown.unwrap());
+                    let expected = if glass {
+                        assert_eq!(sp, Some(Spring::BarLift));
+                        time += 3.;
+                        BAR_PULLS[row * 2 + count - 3][step]
+                    } else {
+                        assert_eq!(sp, None);
+                        stretch_numbers(Stretch::tracking(
+                            Point { x: width, y: 48. },
+                            Point { x: dx, y: dy },
+                            4.,
+                        ))
+                    };
+                    assert_near(actual, expected);
+                    assert!(b.state.gesture().is_some() && b.pickup.is_none());
+                    assert!(!b.steps.iter().any(|s| matches!(s, Step::Report(Report::Select(..)))));
+                    if !glass {
+                        assert!(expected[2].abs() < 24. && expected[3].abs() < 24.);
+                        let f = last_marker(&b.steps);
+                        let mid_x = f.x + f.width / 2.;
+                        let mid_y = f.y + f.height / 2.;
+                        assert!(((mid_x - middle) * expected[0] - expected[2] / 3.).abs() <= 1e-6);
+                        assert!(((mid_y - 24.) * expected[1] - expected[3] / 3.).abs() <= 1e-6);
+                    }
+                }
+                let target = Point { x: center(frames[count - 1]), y: 24. };
+                event(&mut b, time, Release(target));
+                assert_eq!(
+                    last_stretch(&b.steps),
+                    (None, Some(if glass { Spring::BarDrop } else { Spring::Drop }))
+                );
+                assert_eq!(b.state.selected(), count - 1);
+                assert!(b.steps.contains(&Step::Report(Report::Select(count - 1, true))));
+                assert!(!b.steps.iter().any(|s| matches!(s, Step::Report(Report::Reorder(..)))));
+                event(&mut b, time, Release(target));
+                assert!(b.steps.is_empty());
+            }
+        }
+    }
+}
+#[test]
+fn subthreshold_and_clamped_movement_updates_foreground_on_both_axes() {
+    let (mut b, _, frames) = elastic_bar(333., 4, 0, true, false, Lens::Flat);
+    let start = Point { x: center(frames[0]), y: 24. };
+    event(&mut b, 1., Press(start));
+    assert!(b.steps.contains(&Step::Report(Report::Preview(0, true))));
+    for (dx, dy) in [(0., -100.), (2., 100.), (-1000., 100.), (-1100., -200.)] {
+        event(&mut b, 5., Drag(Point { x: start.x + dx, y: start.y + dy }));
+        let pull = stretch_numbers(last_stretch(&b.steps).0.unwrap());
+        let f = last_marker(&b.steps);
+        assert!((((f.x + f.width / 2.) - 44.5) * pull[0] - pull[2] / 3.).abs() <= 1e-6);
+        assert!((((f.y + f.height / 2.) - 24.) * pull[1] - pull[3] / 3.).abs() <= 1e-6);
+        assert_ne!(pull[3], 0.);
+    }
+    event(&mut b, 5., Release(Point { x: -1100., y: -200. }));
+    assert_eq!(last_stretch(&b.steps), (None, Some(Spring::Drop)));
+    assert!(b.steps.contains(&Step::Report(Report::Repeat(0))));
+    assert!(b.steps.contains(&Step::Report(Report::Preview(-1, true))));
+    let (mut b, _, frames) = elastic_bar(333., 4, 1, true, false, Lens::Flat);
+    let start = Point { x: center(frames[0]), y: 24. };
+    event(&mut b, 1., Press(start));
+    assert!(b.steps.contains(&Step::Report(Report::Preview(0, true))));
+    let pulled = Point { x: start.x + 2., y: start.y - 100. };
+    event(&mut b, 10., Drag(pulled));
+    assert_near(
+        stretch_numbers(last_stretch(&b.steps).0.unwrap()),
+        stretch_numbers(Stretch::tracking(Point { x: 333., y: 48. }, Point { x: 2., y: -100. }, 4.)),
+    );
+    event(&mut b, 10., Release(pulled));
+    assert_eq!(last_stretch(&b.steps), (None, Some(Spring::Drop)));
+    assert!(b.steps.contains(&Step::Report(Report::Select(0, false))));
+    assert!(b.steps.contains(&Step::Report(Report::Preview(-1, true))));
+    event(&mut b, 10., Release(pulled));
+    assert!(b.steps.is_empty());
+}
+#[test]
+fn opt_in_does_not_stretch_non_elastic_or_reorder_selection() {
+    for (elastic, reorder) in [(false, false), (false, true), (true, true)] {
+        let (mut b, _, frames) = elastic_bar(333., 4, 1, elastic, reorder, Lens::Flat);
+        event(&mut b, 1., Press(Point { x: center(frames[0]), y: 24. }));
+        assert!(!b.steps.iter().any(|s| matches!(s, Step::Stretch(..))));
+        event(&mut b, 1.1, Drag(Point { x: center(frames[3]), y: 24. }));
+        assert!(!b.steps.iter().any(|s| matches!(s, Step::Stretch(..))));
+        assert!(b.state.gesture().is_some() && b.pickup.is_none());
+        event(&mut b, 1.1, Release(Point { x: center(frames[3]), y: 24. }));
+        assert!(!b.steps.iter().any(|s| matches!(s, Step::Stretch(..))));
+        assert_eq!(b.state.selected(), 3);
+        assert!(b.steps.contains(&Step::Report(Report::Select(3, true))));
+    }
+}
+#[test]
+fn animated_and_immediate_cancellation_and_new_press_cleanup() {
+    for animated in [false, true] {
+        let (mut b, _, frames) = elastic_bar(333., 4, 2, true, false, Lens::Flat);
+        event(&mut b, 1., Press(Point { x: center(frames[0]), y: 24. }));
+        event(&mut b, 10., Drag(Point { x: 200., y: -100. }));
+        assert!(b.stretch.is_some());
+        event(&mut b, 10., Cancel(animated));
+        assert_eq!(
+            last_stretch(&b.steps),
+            (None, animated.then_some(Spring::Drop))
+        );
+        assert_eq!(b.state.selected(), 2);
+        event(&mut b, 10., Cancel(false));
+        assert_eq!(b.stretch, None);
+        event(&mut b, 10., Release(Point { x: 200., y: -100. }));
+        assert!(b.steps.is_empty());
+        event(&mut b, 20., Press(Point { x: center(frames[0]), y: 24. }));
+        event(&mut b, 30., Drag(Point { x: 200., y: -100. }));
+        assert!(b.state.gesture().is_some());
+        event(&mut b, 40., Press(Point { x: center(frames[3]), y: 24. }));
+        assert!(b.state.gesture().is_some());
+        assert_near(
+            stretch_numbers(last_stretch(&b.steps).0.unwrap()),
+            stretch_numbers(Stretch::tracking(Point { x: 333., y: 48. }, Point::default(), 4.)),
+        );
+        assert!(b.steps.contains(&Step::Report(Report::Preview(3, true))));
+        event(&mut b, 40., Cancel(false));
+        assert!(b.state.gesture().is_none() && b.stretch.is_none());
+        assert_eq!(b.state.selected(), 2);
+    }
+}
+#[test]
+fn structural_changes_after_release_remove_remaining_spring() {
+    for change in ["resize", "replace", "hidden", "motion", "leave"] {
+        let (mut b, mut g, frames) = elastic_bar(333., 4, 1, true, false, Lens::Flat);
+        let items: Vec<Item> = frames
+            .iter()
+            .map(|&rest| Item {
+                rest,
+                ..Default::default()
+            })
+            .collect();
+        event(&mut b, 1., Press(Point { x: center(frames[0]), y: 24. }));
+        event(&mut b, 10., Drag(Point { x: 200., y: -100. }));
+        event(&mut b, 10., Release(Point { x: center(frames[3]), y: 24. }));
+        assert_eq!(last_stretch(&b.steps), (None, Some(Spring::Drop)));
+        assert_eq!(b.stretch, Some(Stretch::default()));
+        g.settings.selected = 3;
+        b.steps.clear();
+        match change {
+            "resize" => {
+                g.geometry.width = 400.;
+                assert!(b.sync(g, &[0, 1, 2, 3], &["0", "1", "2", "3"], &items));
+            }
+            "replace" => {
+                assert!(b.sync(g, &[4, 1, 2, 3], &["4", "1", "2", "3"], &items));
+            }
+            "hidden" => {
+                g.settings.hidden = true;
+                assert!(b.sync(g, &[0, 1, 2, 3], &["0", "1", "2", "3"], &items));
+            }
+            "motion" => {
+                b.group.as_mut().unwrap().reduced = true;
+                event(&mut b, 10., DisplayChanged);
+            }
+            "leave" => b.leave(),
+            _ => unreachable!(),
+        }
+        assert_eq!(last_stretch(&b.steps), (None, None), "{change}");
+        assert_eq!(b.stretch, None, "{change}");
+        assert!(b.state.gesture().is_none(), "{change}");
+    }
+}
+#[test]
+fn reduce_motion_prevents_stretch_and_release_spring_after_reuse() {
+    let (mut b, _, frames) = elastic_bar(333., 4, 1, true, false, Lens::Flat);
+    event(&mut b, 1., Press(Point { x: center(frames[0]), y: 24. }));
+    event(&mut b, 1., Cancel(false));
+    event(&mut b, 1., Release(Point { x: center(frames[0]), y: 24. }));
+    b.group.as_mut().unwrap().reduced = true;
+    event(&mut b, 2., Press(Point { x: center(frames[0]), y: 24. }));
+    assert!(!b.steps.iter().any(|s| matches!(s, Step::Stretch(Some(_), _))));
+    event(&mut b, 20., Drag(Point { x: 1000., y: -1000. }));
+    assert!(!b.steps.iter().any(|s| matches!(s, Step::Stretch(Some(_), _))));
+    let f = last_marker(&b.steps);
+    assert_eq!(f.height, 40.);
+    assert_eq!(f.y + f.height / 2., 24.);
+    event(&mut b, 23., Release(Point { x: center(frames[3]), y: 24. }));
+    assert!(!b.steps.iter().any(|s| matches!(s, Step::Stretch(_, Some(_)))));
+    assert_eq!(b.state.selected(), 3);
+}
