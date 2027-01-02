@@ -1103,6 +1103,7 @@ impl<M: Measurer> Pass<'_, M> {
         let answer = self.host.text(&self.l.tree, e, max_width);
         self.m(e).bits &= !bit::TEXT_STALE;
         let r = answer.size;
+        self.l.tree.set_letters(e, r.width);
         if answer.reusable {
             let key = width_key(max_width);
             if key.is_nan() {

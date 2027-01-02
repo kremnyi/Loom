@@ -2246,3 +2246,66 @@ fn every_sample_of_the_call_window_transition_matches_the_springs() {
         });
     }
 }
+
+fn month(state: &str, header: &str, rtl: bool) -> Stage {
+    let mut s = Stage::open(&format!(r#"{state}
+ScrollView {{ List(spacing: 0) {{
+    for i in range(0, 20) key i {{ if i == 0 {{ {header}.sticky("fixed") }} else {{ Rect().fillWidth().frame(height: 40).onTap {{ emit("row", i) }} }} }}
+}} }}.frame(width: 200, height: 200).id("list")"#));
+    s.size = [200., 200.];
+    s.right_to_left = rtl;
+    s.draw(0., &[]);
+    s.wheel([100., 100.], 0., -90.);
+    s.draw(0.1, &[]);
+    assert_eq!(s.offset("list"), 90.);
+    s
+}
+
+fn reaches(s: &Stage, places: &[f64]) -> Vec<bool> {
+    places.iter().map(|&x| s.click([x, 12.]).iter().any(|sent| sent.starts_with("row "))).collect()
+}
+
+#[test]
+fn a_click_beside_the_letters_of_a_wide_sticky_header_reaches_the_row() {
+    const BARE: &str = r#"Text("May").fillWidth(alignment: .leading).frame(height: 30)"#;
+    const PLACES: [f64; 3] = [2., 100., 175.];
+    for (align, rtl, expected) in [
+        ("", false, [false, true, true]),
+        ("", true, [true, true, false]),
+        (".textAlign(\"center\")", false, [true, false, true]),
+        (".textAlign(\"center\")", true, [true, false, true]),
+        (".textAlign(\"trailing\")", false, [true, true, false]),
+        (".textAlign(\"trailing\")", true, [false, true, true]),
+    ] {
+        let s = month("", &format!("{BARE}{align}"), rtl);
+        assert_eq!(reaches(&s, &PLACES), expected, "{align} rtl={rtl}");
+    }
+    let s = month("", r#"Text("May").padding(leading: 40).fillWidth().frame(height: 30)"#, false);
+    assert_eq!(reaches(&s, &[2., 42., 175.]), [true, false, true], "padding");
+    let s = month("", "Text(\"M\\nMay\").fillWidth().frame(height: 40)", false);
+    assert_eq!(reaches(&s, &PLACES), [false, true, true], "lines");
+    let s = month("", r#"Text("May").frame(width: 60, height: 30)"#, false);
+    assert_eq!(reaches(&s, &[2.]), [false], "narrow, on the letters");
+}
+
+#[test]
+fn a_painted_or_pressable_wide_sticky_header_keeps_the_click() {
+    const BARE: &str = r#"Text("May").fillWidth(alignment: .leading).frame(height: 30)"#;
+    for own in [".background(\"red\")", ".border(\"red\", width: 1)", ".onLongPress { emit(\"held\") }"] {
+        let s = month("", &format!("{BARE}{own}"), false);
+        assert_eq!(reaches(&s, &[2., 150.]), [false, false], "{own}");
+    }
+    let s = month("", &format!("{BARE}.onTap {{ emit(\"month\") }}"), false);
+    assert_eq!(s.click([150., 12.]), ["month"]);
+    let s = month("", &format!("{BARE}.background(\"clear\")"), false);
+    assert_eq!(reaches(&s, &[150.]), [true], "a clear fill draws nothing");
+}
+
+#[test]
+fn a_wide_sticky_header_moves_its_click_box_with_its_letters() {
+    let s = &mut month("state pad = 0", r#"Text("May").padding(leading: pad).fillWidth(alignment: .leading).frame(height: 30)"#, false);
+    assert_eq!(reaches(s, &[2., 150.]), [false, true]);
+    s.set("pad", loom_runtime::session::Input::Int(130));
+    s.draw(0.2, &[]);
+    assert_eq!(reaches(s, &[2., 150.]), [true, false]);
+}

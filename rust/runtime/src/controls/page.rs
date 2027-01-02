@@ -16,6 +16,7 @@ use crate::{
     display::Affine,
     layout::{
         page::{PageLayout, TextPress, TextSpot},
+        style::Align,
         tree::{Kind as Element, NIL, Tree, bit},
     },
     model::{ActionId, Frame, TableRange, Value},
@@ -276,10 +277,32 @@ impl ControlTemplates {
     }
 }
 
+fn letters(tree: &Tree, e: u32, align: Align) -> Option<[f64; 2]> {
+    let mut padding = tree.style(e).padding;
+    let mut align = align;
+    if tree.n(e).has(bit::RTL) {
+        std::mem::swap(&mut padding.leading, &mut padding.trailing);
+        align = match align {
+            Align::Start => Align::End,
+            Align::End => Align::Start,
+            align => align,
+        };
+    }
+    let room = tree.n(e).frame.width - padding.horizontal();
+    let width = tree.letters(e)?.min(room);
+    let from = padding.leading + match align {
+        Align::Center => (room - width) / 2.,
+        Align::End => room - width,
+        _ => 0.,
+    };
+    Some([from, from + width])
+}
+
 fn control_prop_key(key: u16) -> bool {
     matches!(
         key,
         17 | 19..=23
+            | 28
             | 35..=37
             | 41
             | 42
@@ -755,6 +778,7 @@ fn read_properties_iter<'a>(
     let mut z = 0.;
     let mut has_background = false;
     let mut has_fill = false;
+    let mut words = Some(Align::Start);
     let mut has_border_ink = true;
     let mut border_width = 0.;
     let mut shadow = 0.;
@@ -774,6 +798,13 @@ fn read_properties_iter<'a>(
         }
         has_fill |= matches!(p.key, 75 | 79 | 80 | 87 | 135) && v != Value::Null;
         match p.key {
+            28 => {
+                words = match v {
+                    Value::String(id) if values.string(id)? == "natural" => None,
+                    Value::String(id) => Some(Align::text(values.string(id)?)),
+                    _ => words,
+                }
+            }
             17 => has_background = color(v)?,
             19 => {
                 target.corner_radius = values
@@ -980,6 +1011,21 @@ fn read_properties_iter<'a>(
         (true, false, true) => Surface::Border([border_width; 4]),
         (true, false, false) => Surface::Clear,
     };
+    if kind == Element::Text
+        && !has_fill
+        && border_width <= 0.
+        && shadow <= 0.
+        && !has_effects
+        && !target.control.tap
+        && target.on_double_tap.is_none()
+        && target.control.long_press.is_none()
+        && target.on_press.is_none()
+        && target.on_drag.is_none()
+        && target.on_menu.is_none()
+        && let Some(align) = words
+    {
+        node.surface = Surface::Words(align);
+    }
     node.paints_itself = match kind {
         Element::Spacer => false,
         _ if is_stack => {
@@ -1770,6 +1816,9 @@ impl ControlPage {
                     (node, focus, has_id_prop)
                 }
             };
+            if let Surface::Words(align) = node.surface {
+                node.surface = letters(tree, e, align).map_or(Surface::Content, Surface::Letters);
+            }
             let target = self.targets.last_mut().unwrap();
             if target.rtl && !target.control.mirrored {
                 let [top_leading, top_trailing, bottom_trailing, bottom_leading] = node.clip_radii;

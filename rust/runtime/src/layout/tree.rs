@@ -430,6 +430,7 @@ pub struct Tree {
     accepted: Accepted,
     scratch: Vec<u32>,
     shape: u64,
+    letters: Vec<f32>,
     pub(crate) has_reached: bool,
     no_bounds: bool,
 }
@@ -528,6 +529,9 @@ impl Tree {
         };
         match self.released.take() {
             Some(id) => {
+                if let Some(letters) = self.letters.get_mut(id as usize) {
+                    *letters = f32::NAN;
+                }
                 self.nodes[id as usize] = node;
                 id
             }
@@ -605,6 +609,18 @@ impl Tree {
             }
         }
         self.scratch = stack;
+    }
+
+    pub(super) fn set_letters(&mut self, e: u32, width: f64) {
+        let at = e as usize;
+        if at >= self.letters.len() {
+            self.letters.resize(at + 1, f32::NAN);
+        }
+        self.letters[at] = width as f32;
+    }
+
+    pub fn letters(&self, e: u32) -> Option<f64> {
+        self.letters.get(e as usize).filter(|width| width.is_finite()).map(|&width| width as f64)
     }
 
     pub fn recycle(&mut self) {

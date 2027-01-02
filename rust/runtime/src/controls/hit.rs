@@ -149,12 +149,15 @@ pub enum Surface {
     Filled,
     Border([f64; 4]),
     Clear,
+    Words(crate::layout::style::Align),
+    Letters([f64; 2]),
 }
 
 impl HitNode {
     pub(crate) fn paints_at(&self, p: Point) -> bool {
         match self.surface {
-            Surface::Content => self.paints_itself,
+            Surface::Content | Surface::Words(_) => self.paints_itself,
+            Surface::Letters([from, to]) => p.x >= from && p.x < to,
             Surface::Filled => true,
             Surface::Border([top, trailing, bottom, leading]) => {
                 let Frame { width, height, .. } = self.frame;
