@@ -909,11 +909,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private static func enabledText(_ e: Element) -> Bool { e.kind == .text && !e.style.disabled }
 
-    private static func takesPressFirst(_ e: Element) -> Bool {
-        [.colorPicker, .timePicker, .codeField, .keyEntry, .tokenField, .searchField].contains(e.kind)
+    private static func outranksText(_ e: Element) -> Bool {
+        [.colorPicker, .timePicker, .codeField, .keyEntry, .tokenField, .searchField].contains(e.kind) || e.kind == .textField && !e.style.disabled
     }
-
-    private static func outranksText(_ e: Element) -> Bool { takesPressFirst(e) || e.kind == .textField && !e.style.disabled }
 
     private func takesText(_ e: Element) -> Bool {
         Self.enabledText(e) || !e.style.id.isEmpty && e.style.id == document.meta["textInteractionOccluder"]?.asString
@@ -1602,18 +1600,16 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
     }
 
-    private func tellAnnouncements() -> UInt8 {
-        let said = RenderWindows.current.announcements.nodes(at: clock.now, on: self).nodes
-        for node in said { node.send(marked: Access.hostRow) }
-        return UInt8(clamping: said.count)
-    }
-
     private func answerWindow(_ question: [UInt8]) -> [UInt8]? {
         if question.first == 1 || question.first == 2 { answerReader(question) }
         if question == [3] { return Array((inputCaptureHint ?? "Press Esc to exit").utf8) }
         if question == [9] { hostingView?.userScrolled() }
         if question == [10] { letGoOfPictures() }
-        if question == [11] { return [tellAnnouncements()] }
+        if question == [11] {
+            let said = RenderWindows.current.announcements.nodes(at: clock.now, on: self).nodes
+            for node in said { node.send(marked: Access.hostRow) }
+            return [UInt8(clamping: said.count)]
+        }
         if question.first == 6 || question.first == 7 { return located?(question) }
         if question.first == 8, question.count > 17 {
             func number(_ at: Int) -> Double { Double(bitPattern: Self.whole(question[at ..< at + 8])) }
@@ -1685,7 +1681,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let flags: UInt8 = (holdsViews ? 1 : 0) | (secretInputs.isEmpty ? 0 : 16) | (isShielded || showsGuarded ? 2 : 0) | (LoomTypingHold.isWaiting ? 4 : LoomTypingHold.hasOpened ? 8 : 0)
         if awaitsAnswer { askAgain() }
         var answer = bytes(UInt32(pages.count))
-        for page in pages { answer += text(page.slot) + bytes(page.page) + [page.kind] }
+        for page in pages {
+            let above = seated[page.slot]?.hostingView?.responderChain.dropFirst()
+            let holder = above?.lazy.compactMap { ($0 as? LoomView)?.surface as? Screen }.first { $0.drawsRustPage }
+            answer += text(page.slot) + bytes(page.page) + [page.kind] + bytes(holder?.toldPage ?? 0)
+        }
         return answer + [flags] + bytes(UInt32(planes.count)) + planes.joined()
     }
 

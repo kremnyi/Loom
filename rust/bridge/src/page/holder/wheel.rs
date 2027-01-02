@@ -1,5 +1,5 @@
 use super::{Held, Holder, Inner, Pointer, Step, pointer, with};
-use loom_runtime::{controls::Point, layout::tree::NIL};
+use loom_runtime::{controls::Point, identity::InstanceId, layout::tree::NIL};
 
 const REST: f64 = 0.25;
 
@@ -154,22 +154,32 @@ impl Holder {
             let items = page.snapshot().ok()?.session.instances();
             Some((targets[1].and_then(|at| items.get(at as usize)).map(|item| item.identity), targets[2]))
         }) else { return Vec::new() };
+        let hears = |media: InstanceId| with(self.page, |page| {
+            let targets = pointer::targets(page, at, handler, &[])?;
+            let slot = targets.children.iter().find(|slot| slot.id == media)?;
+            let items = page.snapshot().ok()?.session.instances();
+            let mut above = std::iter::successors(Some(slot.hit.instance), |&at| items.get(at as usize)?.parent);
+            Some(slot.wheel && swallower.is_none_or(|swallower| above.any(|at| at == swallower)))
+        }) == Some(true);
+        let held = |media: InstanceId| super::inner_slots(self.page).iter().find(|slot| slot.media == media).and_then(|slot| inner(&slot.name));
         let mut found: Vec<Inner> = Vec::new();
         loop {
             let unasked = |name: &str| inner(name).filter(|held| found.iter().all(|asked| asked.page != held.page));
-            let Some(held) = self.choose(at, &|name: &str, _| unasked(name)) else { break };
-            let hears = with(self.page, |page| {
-                let targets = pointer::targets(page, at, handler, &[])?;
-                let slot = targets.children.iter().find(|slot| slot.id == held.media)?;
-                let items = page.snapshot().ok()?.session.instances();
-                let mut above = std::iter::successors(Some(slot.hit.instance), |&at| items.get(at as usize)?.parent);
-                Some(slot.wheel && swallower.is_none_or(|swallower| above.any(|at| at == swallower)))
-            });
-            if hears != Some(true) { break }
-            let passes_through = super::inner_slots(self.page).iter().find(|slot| slot.media == held.media)
-                .and_then(|slot| inner(&slot.name)).is_some_and(|held| held.passes_through);
-            found.push(held);
+            let Some(held_here) = self.choose(at, &|name: &str, _| unasked(name)) else { break };
+            if !hears(held_here.media) { break }
+            let passes_through = held(held_here.media).is_some_and(|held| held.passes_through);
+            found.push(held_here);
             if !passes_through { break }
+        }
+        let mut child = found.last().copied();
+        let mut visited = Vec::new();
+        while let Some(parent) = child.and_then(|child| held(child.media)).map(|held| held.parent).filter(|parent| !visited.contains(parent)) {
+            visited.push(parent);
+            let shown = super::under(self.page, at).map(|(under, _)| under).unwrap_or_default();
+            child = shown.into_iter().find(|(name, ..)| inner(name).is_some_and(|held| held.page == parent)).map(|(_, media, ..)| Inner { page: parent, media });
+            if let Some(parent) = child.filter(|parent| !found.contains(parent) && hears(parent.media)) {
+                found.push(parent);
+            }
         }
         found
     }
@@ -197,7 +207,7 @@ mod tests {
     }
 
     fn held(inner: &[(&str, bool, PointerPage)], name: &str) -> Option<Held> {
-        inner.iter().find(|held| held.0 == name).map(|held| Held { page: held.2.0, passes_through: held.1, asks: false })
+        inner.iter().find(|held| held.0 == name).map(|held| Held { page: held.2.0, passes_through: held.1, asks: false, parent: 0 })
     }
 
     impl Window {
@@ -237,6 +247,21 @@ mod tests {
     fn a_wheel_is_offered_from_the_front_down_and_last_to_the_outer_page() {
         assert_eq!(Window::open(STACK, true).roll(Roll::Finger, 50., DOWN, 1.), ["upper", "lower", "outer"]);
         assert_eq!(Window::open(STACK, false).roll(Roll::Finger, 50., DOWN, 1.), ["upper", "outer"]);
+    }
+
+    #[test]
+    fn a_wheel_climbs_each_holding_page_once_even_when_they_hold_each_other() {
+        for (parents, offered) in [
+            (["", "lower"], ["upper", "lower", "outer"].as_slice()), (["upper", "lower"], &["upper", "lower", "outer"]), (["", "upper"], &["upper", "outer"]),
+        ] {
+            let mut window = Window::open(STACK, false);
+            let inner = &window.inner;
+            let id = |name: &str| inner.iter().find(|held| held.0 == name).map_or(0, |held| held.2.0);
+            let offers = window.holder.roll(Roll::Finger, Point { x: 50., y: 50. }, DOWN, 1., |name| {
+                held(inner, name).map(|held| Held { parent: id(parents[usize::from(name == "upper")]), ..held })
+            });
+            assert_eq!(offers.into_iter().map(|offer| window.name(offer.page)).collect::<Vec<_>>(), offered, "{parents:?}");
+        }
     }
 
     #[test]

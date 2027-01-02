@@ -418,7 +418,7 @@ func windowQuestion(_ size: CGSize, _ time: Double) -> [UInt8] {
 func windowAnswer(_ screen: Screen, _ size: CGSize, _ time: Double) -> UInt8? {
     guard let answer = screen.runtime.answersWindow?(windowQuestion(size, time)) else { return nil }
     func number(at start: Int) -> Int { (0 ..< 4).reduce(0) { $0 | Int(answer[start + $1]) << ($1 * 8) } }
-    return answer[(0 ..< number(at: 0)).reduce(4) { at, _ in at + 4 + number(at: at) + 9 }]
+    return answer[(0 ..< number(at: 0)).reduce(4) { at, _ in at + 4 + number(at: at) + 17 }]
 }
 
 func showAsDrawn(_ screens: [Screen]) throws {

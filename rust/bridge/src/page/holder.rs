@@ -41,6 +41,7 @@ pub struct Held {
     pub page: u64,
     pub passes_through: bool,
     pub asks: bool,
+    pub parent: u64,
 }
 
 const HIT: u8 = 8;
@@ -565,7 +566,7 @@ mod tests {
     }
 
     fn held(inner: &[(&str, bool, PointerPage)], name: &str) -> Option<Held> {
-        inner.iter().find(|held| held.0 == name).map(|held| Held { page: held.2.0, passes_through: held.1, asks: false })
+        inner.iter().find(|held| held.0 == name).map(|held| Held { page: held.2.0, passes_through: held.1, asks: false, parent: 0 })
     }
 
     fn told(page: &'static str, pointer: Pointer, x: f64, y: f64) -> Told {

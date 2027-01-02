@@ -158,6 +158,7 @@ struct Embedded {
     slot: String,
     passes_through: bool,
     asks: bool,
+    parent: u64,
     closes_with_slot: bool,
     is_read_by_host: bool,
     page: Page,
@@ -376,7 +377,7 @@ impl Page {
         }
         let mut inner = self.0.inner.borrow_mut();
         inner.retain(|held| held.slot != slot);
-        inner.push(Embedded { slot: slot.to_owned(), passes_through, asks: false, closes_with_slot: false, is_read_by_host: false, page: page.clone() });
+        inner.push(Embedded { slot: slot.to_owned(), passes_through, asks: false, parent: 0, closes_with_slot: false, is_read_by_host: false, page: page.clone() });
         window::loom_host_redraw();
         Ok(page)
     }
@@ -390,7 +391,7 @@ impl Page {
 
     fn held_in(&self, slot: &str) -> Option<Held> {
         let inner = self.0.inner.borrow();
-        inner.iter().find(|held| held.slot == slot).map(|held| Held { page: held.page.0.id, passes_through: held.passes_through, asks: held.asks })
+        inner.iter().find(|held| held.slot == slot).map(|held| Held { page: held.page.0.id, passes_through: held.passes_through, asks: held.asks, parent: held.parent })
     }
 
     fn is_read_by_host(&self, slot: &str) -> bool {

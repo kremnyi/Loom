@@ -1239,7 +1239,7 @@ mod tests {
             }
             let as_told = KINDS.with_borrow(|kinds| kinds.iter().find(|(at, _)| *at == host).map_or(HELD_AS.get(), |&(_, kind)| kind));
             let held = HELD.with_borrow(|held| held.iter().filter(|(at, ..)| *at == host).map(|&(_, slot, page)| {
-                [&(slot.len() as u32).to_le_bytes(), slot.as_bytes(), &page.to_le_bytes(), &[as_told]].concat()
+                [&(slot.len() as u32).to_le_bytes(), slot.as_bytes(), &page.to_le_bytes(), &[as_told], &0_u64.to_le_bytes()].concat()
             }).collect::<Vec<_>>());
             let views = VIEWS.with_borrow(|views| views.iter().find(|(at, _)| *at == host).map(|(_, views)| views.clone()));
             let shield = SHIELD.with_borrow(|shield| shield.iter().find(|(at, _)| *at == host).map_or(Some(0), |(_, bits)| *bits));

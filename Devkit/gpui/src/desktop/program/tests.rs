@@ -2085,6 +2085,43 @@ fn a_wheel_over_an_inner_page_scrolls_it_and_stays_with_it_at_its_end() {
 }
 
 #[test]
+fn a_wheel_an_inner_page_declines_goes_to_the_inner_page_that_holds_it() {
+    let source = r##"
+        ZStack(alignment: .topLeading) {
+            Media("list").frame(width: 100, height: 100)
+            Media("row").frame(width: 100, height: 40)
+        }.frame(width: 100, height: 100)
+    "##;
+    let compiled = |source: &str| loom_compiler::compile(source, &Options {
+        trust: loom_compiler::Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false,
+    }).unwrap().document.encoded().unwrap();
+    let list = compiled(r##"ScrollView { VStack(spacing: 0) { Rect().fill("#ff0000").frame(width: 100, height: 100); Rect().fill("#00ff00").frame(width: 100, height: 300) } }.fillWidth().fillHeight()"##);
+    let declines = compiled(r##"Rect().fill("#0000ff").fillWidth().fillHeight()"##);
+    let takes = compiled(r##"ScrollView { VStack(spacing: 0) { Rect().fill("#0000ff").frame(width: 100, height: 40); Rect().fill("#ffff00").frame(width: 100, height: 300) } }.fillWidth().fillHeight()"##);
+    let precise = gpui::ScrollDelta::Pixels(point(px(0.), px(-200.)));
+    let notch = gpui::ScrollDelta::Lines(point(0., -10.));
+    for (row, delta, seen) in [(&declines, precise, ["blue", "green"]), (&declines, notch, ["blue", "green"]), (&takes, precise, ["white", "red"])] {
+        let (_, picture) = film(source, [100., 100.], |index, page| {
+            match index {
+                0 => for (slot, bytes) in [("list", &list), ("row", row)] {
+                    let environment = Environment::new(&[], &[]).unwrap();
+                    let document = Within { bytes, trust: Trust::App, state: &[], functions: &[], environment, passes_through: false };
+                    page.embed(slot, document, Inner(Heard::default(), slot)).unwrap();
+                    let holder = page.held_in("list").unwrap().page;
+                    page.0.inner.borrow_mut().iter_mut().filter(|held| held.slot == "row").for_each(|held| held.parent = holder);
+                }
+                1 => page.input(PlatformInput::Scroll(gpui::ScrollEvent { position: at(50., 20.), delta, ..Default::default() })),
+                2 => page.wait(2.),
+                3 => (),
+                _ => return false,
+            }
+            true
+        });
+        assert_eq!([color(&picture, [50, 20]), color(&picture, [50, 80])], seen, "{delta:?}");
+    }
+}
+
+#[test]
 fn a_fling_of_an_inner_page_leaves_the_hover_gone_with_the_pointer() {
     let source = r#"Media("inner").frame(width: 100, height: 120)"#;
     let inner = r#"

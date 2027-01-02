@@ -565,7 +565,7 @@ impl Page {
         let child = |answer: &mut Reader<'_>| {
             let (slot, id) = (answer.text()?, answer.whole()? as u64);
             let kind @ (0..=3 | 16..=19) = answer.byte()? else { return None };
-            Some((slot, id, kind))
+            Some((slot, id, kind, answer.whole()? as u64))
         };
         let children = (0..count).map(|_| child(&mut answer)).collect::<Option<Vec<_>>>()?;
         let [flags @ (0..=11 | 16..=27)] = answer.take()? else { return None };
@@ -638,10 +638,10 @@ impl Page {
         }
     }
 
-    fn seat_children(&self, children: Vec<(String, u64, u8)>) {
+    fn seat_children(&self, children: Vec<(String, u64, u8, u64)>) {
         let mut left = self.0.inner.take();
         let mut held = Vec::new();
-        for (slot, id, kind) in children {
+        for (slot, id, kind, parent) in children {
             let old = left.iter().position(|old| old.page.0.id == id).map(|at| left.swap_remove(at).page);
             let size = self.0.view.get().size.map(|side| side as f32);
             if let Some(page) = old.or_else(|| Self::seat(id, size, true)) {
@@ -649,7 +649,7 @@ impl Page {
                 if is_read_by_host {
                     page.tree().iter().for_each(|page| drop(page.0.described.take()));
                 }
-                held.push(Embedded { slot, passes_through, asks, closes_with_slot: false, is_read_by_host, page });
+                held.push(Embedded { slot, passes_through, asks, parent, closes_with_slot: false, is_read_by_host, page });
             }
         }
         self.0.inner.replace(held);
