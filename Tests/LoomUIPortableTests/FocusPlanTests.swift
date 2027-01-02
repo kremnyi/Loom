@@ -22,29 +22,20 @@ final class FocusPlanTests: XCTestCase {
     }
 
     func testTheControlOfAFieldAnswersBeforeItsTextAndTheView() throws {
-        func answer(_ e: Element, control: String?, field: String?) -> (name: String, ring: Bool) {
+        func answer(_ e: Element, control: String?, field: String?) -> String {
             let responder = FocusPlan.responder(for: e, control: { _ in control }, field: { _ in field })
             switch responder {
-            case let .control(name), let .field(name): return (name, responder.keepsRing)
-            case .view: return ("view", responder.keepsRing)
+            case let .control(name), let .field(name): return name
+            case .view: return "view"
             }
         }
         let field = try element("TextField(text: $text)"), search = try element("SearchField(text: $text)"), shape = try element("Rect().onTap { text = \"a\" }")
-        XCTAssertTrue(answer(field, control: "control", field: "text") == ("control", false))
-        XCTAssertTrue(answer(field, control: nil, field: "text") == ("text", true))
-        XCTAssertTrue(answer(field, control: nil, field: nil) == ("view", true))
-        XCTAssertTrue(answer(search, control: "control", field: "text") == ("control", false))
-        XCTAssertTrue(answer(search, control: nil, field: "text") == ("view", true))
-        XCTAssertTrue(answer(shape, control: "control", field: "text") == ("view", true))
-    }
-
-    func testAFieldHoldsTheFocusThroughItsInputAndAShapeThroughTheView() throws {
-        let field = try element("TextField(text: $text)"), other = try element("TextField(text: $text)"), shape = try element("Rect().onTap { text = \"a\" }")
-        XCTAssertTrue(FocusPlan.holdsResponder(field, input: field, viewResponds: false))
-        XCTAssertFalse(FocusPlan.holdsResponder(field, input: other, viewResponds: true))
-        XCTAssertFalse(FocusPlan.holdsResponder(field, input: nil, viewResponds: true))
-        XCTAssertTrue(FocusPlan.holdsResponder(shape, input: nil, viewResponds: true))
-        XCTAssertFalse(FocusPlan.holdsResponder(shape, input: shape, viewResponds: false))
+        XCTAssertEqual(answer(field, control: "control", field: "text"), "control")
+        XCTAssertEqual(answer(field, control: nil, field: "text"), "text")
+        XCTAssertEqual(answer(field, control: nil, field: nil), "view")
+        XCTAssertEqual(answer(search, control: "control", field: "text"), "control")
+        XCTAssertEqual(answer(search, control: nil, field: "text"), "view")
+        XCTAssertEqual(answer(shape, control: "control", field: "text"), "view")
     }
 
     func testWithoutAWindowTheFocusedFieldIsTheInput() throws {

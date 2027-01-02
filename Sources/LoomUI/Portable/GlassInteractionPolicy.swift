@@ -22,10 +22,6 @@ enum LoomGlassTouchPolicy {
         return .apply(tracking && isInteractive() ? stretch(layerSize()) : nil, motion)
     }
 
-    static func shouldSkipFollowPress(hasSpring: Bool, transformsEqual: @autoclosure () -> Bool) -> Bool {
-        !hasSpring && transformsEqual()
-    }
-
     static func shouldAnimatePress(hasSpring: Bool, transformsEqual: @autoclosure () -> Bool) -> Bool {
         hasSpring && !transformsEqual()
     }

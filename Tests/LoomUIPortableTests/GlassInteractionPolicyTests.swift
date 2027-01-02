@@ -23,7 +23,6 @@ final class GlassInteractionPolicyTests: XCTestCase {
         XCTAssertEqual(action(layer: false, tracking: false), .missingLayer(release: true))
         XCTAssertEqual(action(), .apply(.init(scaleX: 1.05, scaleY: 1.05, tx: 0, ty: 0), .liftOn))
         XCTAssertEqual(action(tracking: false), .apply(nil, .liftOff))
-        XCTAssertTrue(LoomGlassTouchPolicy.shouldSkipFollowPress(hasSpring: false, transformsEqual: true))
         XCTAssertFalse(LoomGlassTouchPolicy.shouldAnimatePress(hasSpring: true, transformsEqual: true))
     }
 }

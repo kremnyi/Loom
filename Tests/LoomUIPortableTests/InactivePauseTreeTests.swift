@@ -88,14 +88,6 @@ final class InactivePauseTreeTests: XCTestCase {
         XCTAssertEqual(layer.inactivePauseMark, 2)
     }
 
-    func testRemovesOnlyAnimationsThatWouldStall() {
-        let child = StubPausableLayer(["appear": kept, "custom": kept])
-        let root = StubPausableLayer(["spin": forever, "opacity": once], children: [child])
-        LoomInactivePauseTree.removeStalledAnimations(in: root)
-        XCTAssertEqual(root.animationNames, ["spin"])
-        XCTAssertEqual(child.animationNames, ["custom"])
-    }
-
     func testRepeatsForeverLooksAtEveryAnimation() {
         XCTAssertTrue(LoomInactivePauseTree.repeatsForever(StubPausableLayer(["a": once, "b": forever])))
         XCTAssertFalse(LoomInactivePauseTree.repeatsForever(StubPausableLayer(["a": once])))

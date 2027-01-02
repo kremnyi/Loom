@@ -7,10 +7,6 @@ enum FocusPlan {
         case control(Control)
         case field(Field)
         case view
-
-        var keepsRing: Bool {
-            switch self { case .control: false; case .view, .field: true }
-        }
     }
 
     static func takesText(_ e: Element) -> Bool { e.kind == .textField || e.kind.isFieldInput }
@@ -24,10 +20,6 @@ enum FocusPlan {
         if takesText(e), let control = control(e) { return .control(control) }
         if e.kind == .textField, let field = field(e) { return .field(field) }
         return .view
-    }
-
-    static func holdsResponder(_ e: Element, input: @autoclosure () -> Element?, viewResponds: @autoclosure () -> Bool) -> Bool {
-        takesText(e) ? input() === e : viewResponds()
     }
 
     static func input(isInWindow: Bool, responding: @autoclosure () -> Element?, focused: Element?) -> Element? {

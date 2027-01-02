@@ -51,15 +51,6 @@ enum LoomInactivePauseTree {
         layer.forEachPausableChild { pauseRepeating(in: $0, mark: mark, store: store) }
     }
 
-    static func removeStalledAnimations(in layer: LoomPausableLayer) {
-        for name in layer.animationNames {
-            guard let animation = layer.pausableAnimation(named: name),
-                  LoomInactivePausePolicy.isStalledAnimation(repeatsForever: animation.repeatsForever, isRemovedOnCompletion: animation.isRemovedOnCompletion, key: name) else { continue }
-            layer.removeAnimation(named: name)
-        }
-        layer.forEachPausableChild(removeStalledAnimations)
-    }
-
     static func repeatsForever(_ layer: LoomPausableLayer) -> Bool {
         repeatsForever(layer, names: layer.animationNames)
     }
