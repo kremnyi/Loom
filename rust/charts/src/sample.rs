@@ -465,8 +465,9 @@ impl Totals {
 
     fn find_widest_prefix(&mut self, data: &ChartData, edges: &[usize], range: &Range<usize>) {
         let len = range.len();
+        let stride = if len.is_multiple_of(64) { len + 8 } else { len };
         let count = self.active.len();
-        let needed = count * len;
+        let needed = count * stride;
         if self.prefix.len() < needed {
             self.prefix.resize(needed, 0.0);
         }
@@ -482,8 +483,8 @@ impl Totals {
         for order in 1..count {
             let (layer, weight, plain) = self.active[order];
             let values = &data.series()[layer].values()[range.clone()];
-            let (prev_all, curr_all) = self.prefix.split_at_mut(order * len);
-            let prev = &prev_all[(order - 1) * len..];
+            let (prev_all, curr_all) = self.prefix.split_at_mut(order * stride);
+            let prev = &prev_all[(order - 1) * stride..];
             let curr = &mut curr_all[..len];
             if plain {
                 for ((dst, &before), &value) in curr.iter_mut().zip(prev).zip(values) {
@@ -495,7 +496,7 @@ impl Totals {
                 }
             }
         }
-        let totals = &self.prefix[(count - 1) * len..needed];
+        let totals = &self.prefix[(count - 1) * stride..(count - 1) * stride + len];
         self.start = range.start;
         self.count = len;
         self.sums.resize(self.sums.len().max(len), 0.0);
@@ -515,7 +516,7 @@ impl Totals {
         self.spreads.resize(edges.len() - 1, None);
         if !safe_shares {
             for order in 0..count {
-                let heights = &self.prefix[order * len..(order + 1) * len];
+                let heights = &self.prefix[order * stride..order * stride + len];
                 let is_last = order + 1 == count;
                 for (widest, edge) in self.spreads.iter_mut().zip(edges.windows(2)) {
                     let part = edge[0] - range.start..edge[1] - range.start;
@@ -538,34 +539,11 @@ impl Totals {
         for (edge_index, edge) in edges.windows(2).enumerate() {
             let part = edge[0] - range.start..edge[1] - range.start;
             let sh = &self.shares[part.clone()];
-            let mut best_approx = f64::NEG_INFINITY;
-            let mut runner_up = f64::NEG_INFINITY;
-            let mut best_order = 0usize;
-            for order in 0..limit {
-                let offset = order * len;
-                let h = &self.prefix[offset + part.start..offset + part.end];
-                let gain = gain_of_finite_products(h, sh);
-                if !gain.is_finite() {
-                    best_approx = f64::NAN;
-                    break;
-                }
-                if gain > best_approx {
-                    runner_up = best_approx;
-                    best_approx = gain;
-                    best_order = order;
-                } else if gain > runner_up {
-                    if order > 0 {
-                        let prev_offset = (order - 1) * len;
-                        if h == &self.prefix[prev_offset + part.start..prev_offset + part.end] {
-                            continue;
-                        }
-                    }
-                    runner_up = gain;
-                }
-            }
+            let (best_approx, runner_up, best_order) =
+                scan_edge_gains(&self.prefix, stride, part.clone(), limit, sh);
             let second = if limit < count { runner_up.max(0.0) } else { runner_up };
             if best_approx.is_finite() && best_approx - second > 2.0 * SHARE_ERROR {
-                let src = &self.prefix[best_order * len + part.start..best_order * len + part.end];
+                let src = &self.prefix[best_order * stride + part.start..best_order * stride + part.end];
                 let row = &mut self.widest[part.clone()];
                 for ((dst, &height), &total) in row.iter_mut().zip(src).zip(&totals[part]) {
                     *dst = if total > 0.0 { height / total } else { 0.0 };
@@ -574,7 +552,7 @@ impl Totals {
             } else {
                 let widest = &mut self.spreads[edge_index];
                 for order in 0..count {
-                    let offset = order * len;
+                    let offset = order * stride;
                     let heights = &self.prefix[offset + part.start..offset + part.end];
                     let gain = widest.map_or(f64::NEG_INFINITY, |widest: Spread| widest.gain());
                     if gain_of_finite_products(heights, sh) + SHARE_ERROR < gain {
@@ -594,6 +572,163 @@ impl Totals {
             }
         }
     }
+}
+
+#[inline(always)]
+fn lower_f64(a: f64, b: f64) -> f64 {
+    if b < a { b } else { a }
+}
+
+#[inline(always)]
+fn higher_f64(a: f64, b: f64) -> f64 {
+    if b > a { b } else { a }
+}
+
+#[inline(always)]
+fn bounds_of_products_8(h: &[f64; 8], s: &[f64; 8]) -> (f64, f64) {
+    let p0 = h[0] * s[0];
+    let p1 = h[1] * s[1];
+    let p2 = h[2] * s[2];
+    let p3 = h[3] * s[3];
+    let p4 = h[4] * s[4];
+    let p5 = h[5] * s[5];
+    let p6 = h[6] * s[6];
+    let p7 = h[7] * s[7];
+    let lo01 = lower_f64(p0, p1);
+    let hi01 = higher_f64(p0, p1);
+    let lo23 = lower_f64(p2, p3);
+    let hi23 = higher_f64(p2, p3);
+    let lo45 = lower_f64(p4, p5);
+    let hi45 = higher_f64(p4, p5);
+    let lo67 = lower_f64(p6, p7);
+    let hi67 = higher_f64(p6, p7);
+    (
+        lower_f64(lower_f64(lo01, lo23), lower_f64(lo45, lo67)),
+        higher_f64(higher_f64(hi01, hi23), higher_f64(hi45, hi67)),
+    )
+}
+
+#[inline(always)]
+fn gain_of_products_8(h: &[f64; 8], s: &[f64; 8]) -> f64 {
+    let (lo, hi) = bounds_of_products_8(h, s);
+    hi - lo
+}
+
+#[inline(always)]
+fn gain_of_products_9(h: &[f64; 9], s: &[f64; 9]) -> f64 {
+    let (h8, _) = h.split_first_chunk::<8>().unwrap();
+    let (s8, _) = s.split_first_chunk::<8>().unwrap();
+    let (lo, hi) = bounds_of_products_8(h8, s8);
+    let p8 = h[8] * s[8];
+    higher_f64(hi, p8) - lower_f64(lo, p8)
+}
+
+#[inline(always)]
+fn gain_of_products_any(h: &[f64], s: &[f64]) -> f64 {
+    let ((h_chunks, h_rest), (s_chunks, s_rest)) = (h.as_chunks::<8>(), s.as_chunks::<8>());
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for (hc, sc) in h_chunks.iter().zip(s_chunks) {
+        let (clo, chi) = bounds_of_products_8(hc, sc);
+        lo = lower_f64(lo, clo);
+        hi = higher_f64(hi, chi);
+    }
+    for (&hv, &sv) in h_rest.iter().zip(s_rest) {
+        let p = hv * sv;
+        lo = lower_f64(lo, p);
+        hi = higher_f64(hi, p);
+    }
+    hi - lo
+}
+
+#[inline]
+fn scan_edge_gains(
+    prefix: &[f64],
+    stride: usize,
+    part: Range<usize>,
+    limit: usize,
+    sh: &[f64],
+) -> (f64, f64, usize) {
+    let mut best_approx = f64::NEG_INFINITY;
+    let mut runner_up = f64::NEG_INFINITY;
+    let mut best_order = 0usize;
+    if limit == 0 {
+        return (best_approx, runner_up, best_order);
+    }
+    if let Ok(sh8) = <&[f64; 8]>::try_from(sh) {
+        let s = *sh8;
+        let mut offset = part.start;
+        for order in 0..limit {
+            let h = &prefix[offset..offset + 8];
+            let Ok(h8) = <&[f64; 8]>::try_from(h) else { break };
+            let gain = gain_of_products_8(h8, &s);
+            if !gain.is_finite() {
+                return (f64::NAN, runner_up, best_order);
+            }
+            if gain > best_approx {
+                runner_up = best_approx;
+                best_approx = gain;
+                best_order = order;
+            } else if gain > runner_up {
+                if order > 0 && h == &prefix[offset - stride..offset - stride + 8] {
+                    offset += stride;
+                    continue;
+                }
+                runner_up = gain;
+            }
+            offset += stride;
+        }
+        return (best_approx, runner_up, best_order);
+    }
+    if let Ok(sh9) = <&[f64; 9]>::try_from(sh) {
+        let s = *sh9;
+        let mut offset = part.start;
+        for order in 0..limit {
+            let h = &prefix[offset..offset + 9];
+            let Ok(h9) = <&[f64; 9]>::try_from(h) else { break };
+            let gain = gain_of_products_9(h9, &s);
+            if !gain.is_finite() {
+                return (f64::NAN, runner_up, best_order);
+            }
+            if gain > best_approx {
+                runner_up = best_approx;
+                best_approx = gain;
+                best_order = order;
+            } else if gain > runner_up {
+                if order > 0 && h == &prefix[offset - stride..offset - stride + 9] {
+                    offset += stride;
+                    continue;
+                }
+                runner_up = gain;
+            }
+            offset += stride;
+        }
+        return (best_approx, runner_up, best_order);
+    }
+    let mut offset = 0;
+    for order in 0..limit {
+        let h = &prefix[offset + part.start..offset + part.end];
+        let gain = gain_of_products_any(h, sh);
+        if !gain.is_finite() {
+            best_approx = f64::NAN;
+            break;
+        }
+        if gain > best_approx {
+            runner_up = best_approx;
+            best_approx = gain;
+            best_order = order;
+        } else if gain > runner_up {
+            if order > 0 {
+                let prev_offset = offset - stride;
+                if h == &prefix[prev_offset + part.start..prev_offset + part.end] {
+                    offset += stride;
+                    continue;
+                }
+            }
+            runner_up = gain;
+        }
+        offset += stride;
+    }
+    (best_approx, runner_up, best_order)
 }
 
 #[derive(Default)]
@@ -864,4 +999,118 @@ pub fn decimate_bars(
             values: data.series().iter().enumerate().map(|item| value(slot, item)).collect(),
         })
         .collect())
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use super::{gain_of_finite_products, scan_edge_gains};
+    use std::ops::Range;
+
+    fn reference_scan(
+        prefix: &[f64],
+        stride: usize,
+        part: Range<usize>,
+        limit: usize,
+        sh: &[f64],
+    ) -> (f64, f64, usize) {
+        let mut best_approx = f64::NEG_INFINITY;
+        let mut runner_up = f64::NEG_INFINITY;
+        let mut best_order = 0usize;
+        for order in 0..limit {
+            let offset = order * stride;
+            let h = &prefix[offset + part.start..offset + part.end];
+            let gain = gain_of_finite_products(h, sh);
+            if !gain.is_finite() {
+                best_approx = f64::NAN;
+                break;
+            }
+            if gain > best_approx {
+                runner_up = best_approx;
+                best_approx = gain;
+                best_order = order;
+            } else if gain > runner_up {
+                if order > 0 {
+                    let prev_offset = (order - 1) * stride;
+                    if h == &prefix[prev_offset + part.start..prev_offset + part.end] {
+                        continue;
+                    }
+                }
+                runner_up = gain;
+            }
+        }
+        (best_approx, runner_up, best_order)
+    }
+
+    fn assert_same(actual: (f64, f64, usize), expected: (f64, f64, usize), label: &str) {
+        assert_eq!(actual.0.is_nan(), expected.0.is_nan(), "{label} best nan");
+        if !expected.0.is_nan() {
+            assert_eq!(actual.0.to_bits(), expected.0.to_bits(), "{label} best bits");
+        }
+        assert_eq!(actual.1.to_bits(), expected.1.to_bits(), "{label} runner_up bits");
+        assert_eq!(actual.2, expected.2, "{label} best_order");
+    }
+
+    #[test]
+    fn scan_edge_gains_matches_reference_on_random_and_edge_cases() {
+        let mut state = 0x1234_5678_9abc_def0_u64;
+        let mut next_u64 = || {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            state
+        };
+        let mut cases = 0usize;
+        for part_len in [1usize, 2, 7, 8, 9, 10, 15, 16, 17, 20, 21, 32, 64] {
+            for count in [1usize, 2, 8, 17, 64] {
+                let len = part_len.max(64);
+                let stride = if len.is_multiple_of(64) { len + 8 } else { len };
+                for round in 0..8 {
+                    let mut prefix = vec![0.0f64; count * stride];
+                    let mut shares = vec![0.0f64; len];
+                    for i in 0..len {
+                        let base = 100.0 + (next_u64() % 10_000) as f64;
+                        let mut acc = 0.0;
+                        for order in 0..count {
+                            let step = match round {
+                                0 if order % 3 == 1 => 0.0,
+                                1 if i == 0 => 0.0,
+                                2 => ((next_u64() >> 11) as f64) / 9_007_199_254_740_992.0 * 1e-12,
+                                3 if order == count / 2 && i == part_len - 1 => 1e308,
+                                4 => f64::from(order as u32 & 1) * base * 0.01,
+                                _ => ((next_u64() >> 11) as f64) / 9_007_199_254_740_992.0 * base,
+                            };
+                            acc += step;
+                            prefix[order * stride + i] = acc;
+                        }
+                        shares[i] = if acc > 0.0 && acc.is_finite() { 1.0 / acc } else { 0.0 };
+                    }
+                    if round == 5 {
+                        shares[0] = f64::MIN_POSITIVE;
+                        for order in 0..count {
+                            prefix[order * stride] = if order % 2 == 0 { 0.0 } else { f64::MAX };
+                        }
+                    }
+                    if round == 6 {
+                        for order in 0..count {
+                            for i in 0..part_len {
+                                prefix[order * stride + i] = if i % 2 == 0 { -0.0 } else { 0.0 };
+                            }
+                        }
+                    }
+                    for limit in [0usize, 1, count.min(2), count] {
+                        let start = if part_len == len { 0 } else { (round * 3) % (len - part_len + 1) };
+                        let part = start..start + part_len;
+                        let sh = &shares[part.clone()];
+                        let actual = scan_edge_gains(&prefix, stride, part.clone(), limit, sh);
+                        let expected = reference_scan(&prefix, stride, part, limit, sh);
+                        assert_same(
+                            actual,
+                            expected,
+                            &format!("len={part_len} count={count} round={round} limit={limit}"),
+                        );
+                        cases += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 13 * 5 * 8 * 4);
+    }
 }
