@@ -35,7 +35,7 @@ final class PortableRowMotionTests: HeldMotionTestCase {
             }
         }
 
-        func movesItself(_ element: Element) -> Bool { moving.contains(element.style.id) }
+        func movingParts(_ parts: [Element]) -> Set<ObjectIdentifier> { Set(parts.filter { moving.contains($0.style.id) }.map(ObjectIdentifier.init)) }
 
         func moveRow(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {
             if let offset { moves[ObjectIdentifier(row)] = Move(start: LoomHostMotion.now(), duration: duration, offset: offset, curve: LoomTimingCurve(.named(curve))) }

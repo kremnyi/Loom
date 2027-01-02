@@ -59,9 +59,7 @@ final class RustHostedRowPartsTests: DesktopStageTestCase {
         XCTAssertTrue(parts[1].layoutParent === row)
         func answers() -> [Bool] {
             let moving = view.surface.movingParts(parts)
-            let answers = parts.map(view.surface.movesItself)
-            XCTAssertEqual(answers, parts.map { moving.contains(ObjectIdentifier($0)) })
-            return answers
+            return parts.map { moving.contains(ObjectIdentifier($0)) }
         }
         func tops() -> [CGFloat] { parts.map { view.rect(of: $0).minY } }
         let old = tops()
@@ -69,7 +67,7 @@ final class RustHostedRowPartsTests: DesktopStageTestCase {
         view.runtime.set("expanded", .bool(true))
         view.updateNow()
         XCTAssertEqual(tops(), [old[0] + 20, old[1] + 20, old[2], old[3]])
-        XCTAssertEqual(parts.prefix(2).map(view.surface.movesItself), pending)
+        XCTAssertEqual(Array(answers().prefix(2)), pending)
         func end() -> [CGFloat] {
             motion.end(LoomRowMotionPlan(slides: true, resizes: true), view: view, rows: rows)
             return parts.map { view.surface.rowShift(of: $0).y }
