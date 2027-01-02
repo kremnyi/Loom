@@ -8,30 +8,6 @@ import LoomNavigation
 @testable import LoomUI
 
 final class FoundTextTests: DesktopTextTestCase {
-    private func screen(_ source: String, size: CGSize = CGSize(width: 400, height: 100)) throws -> Screen {
-        try open(source, size: size)
-    }
-
-    func testASpoilerIsCoveredWhenItLeavesOrChanges() throws {
-        let screen = try screen("""
-        state word = "secret"
-        VStack { Text(spans: [["text": word, "spoiler": true]]).id("text")  if word != "gone" { Text(spans: [["text": "other", "spoiler": true]]).id("other") } }
-        """)
-        let spoilers = screen.type.spoilers, root = try XCTUnwrap(screen.runtime.root), text = try XCTUnwrap(screen.element(withId: "text")), other = try XCTUnwrap(screen.element(withId: "other"))
-        spoilers.reveal(text)
-        spoilers.reveal(other)
-        XCTAssertFalse(spoilers.cover(outside: root))
-        screen.runtime.set("word", .string("news"))
-        screen.updateNow()
-        XCTAssertFalse(spoilers.reveals(text))
-        XCTAssertTrue(spoilers.reveals(other))
-        spoilers.time = Spoilers.duration
-        screen.runtime.set("word", .string("gone"))
-        screen.updateNow()
-        XCTAssertFalse(spoilers.reveals(other))
-        XCTAssertFalse(spoilers.cover(outside: root))
-    }
-
     private func show(_ source: String) throws -> (view: LoomView, screen: Screen, frame: () -> Void) {
         DesktopStage.install()
         let size = CGSize(width: 300, height: 120), window = LoomViewWindow(size: size), stage = try DesktopStage(window, title: "Find"), drew = Desktop.drawsFrames

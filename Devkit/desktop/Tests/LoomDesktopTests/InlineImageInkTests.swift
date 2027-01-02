@@ -77,29 +77,6 @@ final class InlineImageInkTests: ScreenTestCase {
         XCTAssertEqual(frame(2), [night.colors["text"], night.colors["accent"], night.colors["text"], night.colors["red"], .clear, night.colors["link"]])
     }
 
-    func testSpoilerRevealFadesTheImageOnce() throws {
-        prepareDesktopText()
-        let source = """
-        Text { Span("⭐").image("badge").color("#0088ff80").spoiler() }
-            .selectable().frame(width: 300, height: 100).textAlign(.center)
-        """
-        let screen = try make(source)
-        var current: Ink?
-        pictures { _, _, ink, picture in
-            current = ink
-            return picture
-        }
-        func frame(_ time: Double) -> [Double] {
-            let draws = paintedImages(["badge"]) { screen.frame(size, scale: 1, time: time) }
-            if !draws.isEmpty { XCTAssertEqual(current, Ink(rgba: 0x0088ff80)) }
-            return draws.map(\.alpha)
-        }
-        XCTAssertTrue(frame(0).isEmpty)
-        screen.type.spoilers.reveal(screen.runtime.root)
-        XCTAssertEqual(frame(Spoilers.duration / 2), [0.5])
-        XCTAssertEqual(frame(Spoilers.duration), [1])
-    }
-
     func testHostCanTintOneUseOfAPictureAndDeclineTheOther() throws {
         let source = """
         Text { Span("#").image("template").color("#33cc4480"); Span("#").image("photo").color(.blue) }

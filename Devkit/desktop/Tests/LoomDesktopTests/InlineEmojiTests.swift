@@ -1,5 +1,6 @@
 import LoomApp; @testable import LoomDesktop
 @testable import LoomRenderer
+import CLoomHost
 import LoomCompiler
 import LoomCore
 import LoomNavigation
@@ -75,6 +76,10 @@ final class InlineEmojiTests: OpenStageTestCase {
         })))
     }
 
+    private func opened(at p: CGPoint) throws -> TestPNG.Picture {
+        try XCTUnwrap(TestPNG.decode(ledSteps([{ for kind: UInt32 in 1...2 { loom_host_send_mouse(kind, Float(p.x), Float(p.y), false, 1) } }, {}, {}], wait: 0.3)))
+    }
+
     private func color(_ picture: TestPNG.Picture, _ point: CGPoint) -> [Int] {
         let color = picture.rgb(Int(point.x), Int(point.y))
         return [color.r, color.g, color.b]
@@ -142,25 +147,21 @@ final class InlineEmojiTests: OpenStageTestCase {
 
     func testAnOpenedSpoilerShowsItsEmojiAndKeepsTheOthers() throws {
         let view = try show(##"VStack(alignment: "leading") { Text { Span("W").emoji("play.1").spoiler(); Span("W").emoji("play.2") }.font(size: 20).id("span") }.background("#ffffff").fillWidth().fillHeight()"##)
-        let text = try XCTUnwrap(view.element(id: "span")), screen = try XCTUnwrap(view.surface as? Screen)
+        let text = try XCTUnwrap(view.element(id: "span"))
         XCTAssertEqual(source.media.map(\.playback), [[], [true]])
-        screen.type.spoilers.reveal(text)
-        for _ in 0..<4 { draw() }
+        let rect = view.rect(of: text), picture = try opened(at: CGPoint(x: rect.minX + 8, y: rect.midY))
         XCTAssertEqual(source.media.map(\.playback), [[true], [true]])
-        let rect = view.rect(of: text)
-        XCTAssertEqual(color(try screenshot(), CGPoint(x: rect.minX + rect.width / 4, y: rect.midY)), Self.blue)
+        XCTAssertEqual(color(picture, CGPoint(x: rect.minX + rect.width / 4, y: rect.midY)), Self.blue)
     }
 
     func testAnOpenedSpoilerShowsAPictureEmojiAndKeepsTheOthers() throws {
         let view = try show(##"VStack(alignment: "leading") { Text { Span("W").emoji("42").spoiler(); Span("W").emoji("42") }.font(size: 20).id("span") }.background("#ffffff").fillWidth().fillHeight()"##)
-        let text = try XCTUnwrap(view.element(id: "span")), screen = try XCTUnwrap(view.surface as? Screen), rect = view.rect(of: text)
+        let rect = view.rect(of: try XCTUnwrap(view.element(id: "span")))
         let first = CGPoint(x: rect.minX + 8, y: rect.midY), second = CGPoint(x: rect.minX + 30, y: rect.midY)
         var picture = try screenshot()
         XCTAssertNotEqual(color(picture, first), Self.green)
         XCTAssertEqual(color(picture, second), Self.green)
-        screen.type.spoilers.reveal(text)
-        for _ in 0..<6 { draw() }
-        picture = try screenshot()
+        picture = try opened(at: first)
         XCTAssertEqual(color(picture, first), Self.green)
         XCTAssertEqual(color(picture, second), Self.green)
     }

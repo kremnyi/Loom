@@ -648,9 +648,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         made.runtime.submitsSecret = { [weak self] in self?.submitSecret($0, $1) }
         made.runtime.answersWindow = { [weak self] in self?.answerWindow($0) }
         made.runtime.delegate = self
-        made.flushed = { [weak self, weak made] _, _ in
-            if let self, let made { _ = self.type.spoilers.cover(outside: made.runtime.root) }
-        }
         SystemDisplay.adopt(made.runtime, given: state)
         if document.meta["requires"] == nil, !document.handlers.contains(where: { $0.name == Document.openingMetaHandler }) {
             self.state = [:]
@@ -707,7 +704,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock, holdsTimers: clockHoldsTimers)
         if bell != nil, !keepsTimers { advanceTimers(to: clock.elapsed) }
         if hasFireTimer || presentsMedia { supplyTimerWall(); presentsMedia = false }
-        type.spoilers.time = time
         if rootScreen === self { flights?.step(at: time, in: self) }
         followFlights(of: rootScreen)
         if holdsOldSecrets || type.needsSweep { type.sweep() }

@@ -61,7 +61,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         deinit { page?.drop([id]) }
     }
     private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], slotsMoved = false, drafts: [Value] = [], followed: Double??, mountsRead: UInt64?
-    private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
     private(set) var isMoving = false, clearsTokens = false, deadline = Double.infinity
     private(set) var listsMoved = false, scrollGeneration = 0, scrolls: [LoomRustScroll] = [], surface: Surface?
     private var marked: (way: [Value]?, others: Int?) = (nil, nil), markedText: HostedText?, rowCounts: [ObjectIdentifier: Int] = [:]
@@ -253,7 +252,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             painter.followsPointer = false
             _ = observe([.string("followPointer")])
         }
-        (surface, hasStepped, concealsAgain) = (next, true, true)
+        (surface, concealsAgain) = (next, true)
         guard events.allSatisfy({ session.deliver($0) != nil }) else { return false }
         guard render(next.values(now, names), scrolls, theme: theme) else { return false }
         if keyTarget != nil { followKeys() }
@@ -534,21 +533,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         guard new != drafts else { return true }
         drafts = new
         return observe([.string("drafts"), .list(new)]) != nil && tick()
-    }
-
-    func uncover(_ spoilers: Spoilers) -> Bool {
-        let texts = spoilers.uncovered()
-        guard !texts.isEmpty, hasStepped || texts.contains(where: { uncovered[ObjectIdentifier($0.element)] != $0.since }) else { return true }
-        var known: [ObjectIdentifier: [Value]] = [:]
-        let asked = texts.compactMap { text in runtime.pagePath(to: text.element, &known).map { (text, $0) } }
-        guard var held = observe([.string("uncover"), .list(asked.map { text, way in
-            .list([.list(way), uncovered[ObjectIdentifier(text.element)] == text.since ? .null : .double(text.since)])
-        })]) else { return false }
-        (uncovered, hasStepped) = ([:], false)
-        for (text, _) in asked {
-            if held.byte() == 1 { uncovered[ObjectIdentifier(text.element)] = text.since } else { spoilers.forget(text.element) }
-        }
-        return tick()
     }
 
     func giveRaised(of screen: Screen) -> Bool {
@@ -847,8 +831,7 @@ extension Screen {
         held.followSwipes()
         guard held.followPage(self) else { return failure("scroll path of another page") }
         painter.rowMoves.removeSettled(at: time)
-        guard held.startSlides(), held.giveDrafts(of: self), held.giveRaised(of: self),
-              held.uncover(type.spoilers) else { return failure("rows") }
+        guard held.startSlides(), held.giveDrafts(of: self), held.giveRaised(of: self) else { return failure("rows") }
         runtime.retirePageRows()
         guard held.conceal(in: self, flights: painter.flights), held.giveHolds() else { return failure("views that the app hides or holds") }
         guard held.followHost(self) else { return failure("effects") }

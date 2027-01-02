@@ -17,7 +17,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
     private(set) var looks = 0, imageRevision = 0
     let images: Images
     var hostedText: ((Value) -> HostedText?)?
-    let spoilers = Spoilers()
     public var textFieldInset: CGFloat = 8
     var alignsTextFieldsByWritingDirection = false
     var measureChild: ((Element, CGSize) -> CGSize?)?
