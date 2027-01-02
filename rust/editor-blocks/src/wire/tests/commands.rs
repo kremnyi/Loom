@@ -90,6 +90,7 @@ fn tag(command: &Command) -> u8 {
         Command::SetButton { .. } => 65,
         Command::EndTyping => 66,
         Command::ClearChosen => 67,
+        Command::DeleteUpTo { .. } => 68,
     }
 }
 
@@ -179,6 +180,10 @@ pub(super) fn write_command(out: &mut Writer, command: &Command) {
         }
         Command::DeleteTo { movement, forward } => {
             out.choice(&MOVEMENTS, *movement);
+            out.flag(*forward);
+        }
+        Command::DeleteUpTo { place, forward } => {
+            out.size(*place);
             out.flag(*forward);
         }
         Command::Tab { backwards } => out.flag(*backwards),
@@ -310,6 +315,7 @@ pub(super) fn every_command() -> Vec<Command> {
         Command::SetButton { row: id("b6"), index: 0, button: None },
         Command::EndTyping,
         Command::ClearChosen,
+        Command::DeleteUpTo { place: 5, forward: true },
         Command::InsertAtom { number: Some(1), replacing: Some(2) },
         Command::InsertInlineButton(2),
         Command::ReplaceAtom { at: 3, number: None },

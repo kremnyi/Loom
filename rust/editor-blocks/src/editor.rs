@@ -189,6 +189,11 @@ pub enum Command {
     EndTyping,
     /// Lets go of the chosen tile and of the rows or columns of a table; the selection of text stays.
     ClearChosen,
+    /// As `DeleteTo`, up to a place the layout of the app found, such as the edge of a wrapped line.
+    DeleteUpTo {
+        place: usize,
+        forward: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -400,6 +405,7 @@ impl Editor {
             Command::SetButton { row, index, button } => self.set_button(&row, index, button),
             Command::EndTyping => self.run = None,
             Command::ClearChosen => (self.tile, self.table_selection) = (None, None),
+            Command::DeleteUpTo { place, forward } => self.delete_up_to(place, forward),
         }
     }
 

@@ -512,6 +512,44 @@ fn a_word_is_deleted_no_further_than_the_line() {
 }
 
 #[test]
+fn a_wrapped_line_is_deleted_up_to_the_place_the_layout_names() {
+    let blocks = || vec![paragraph("p", "one two three\nsix"), paragraph("q", "next")];
+    for (place, forward, left, caret) in [
+        (5, false, "'one o three/six' 'next'", 5),
+        (8, true, "'one tw three/six' 'next'", 7),
+        (0, false, "'o three/six' 'next'", 1),
+        (99, true, "'one tw/six' 'next'", 7),
+        (7, true, "'one tw three/six' 'next'", 7),
+        (7, false, "'one to three/six' 'next'", 6),
+    ] {
+        let mut editor = editor(blocks(), 7, 7);
+        editor.execute(Command::DeleteUpTo { place, forward });
+        assert_state(&editor, left, caret);
+        editor.execute(Command::Undo);
+        assert_state(&editor, "'one two three/six' 'next'", 7);
+        editor.execute(Command::Redo);
+        assert_state(&editor, left, caret);
+    }
+    let mut selecting = editor(blocks(), 1, 4);
+    selecting.execute(Command::DeleteUpTo { place: 9, forward: true });
+    assert_state(&selecting, "' two three/six' 'next'", 1);
+}
+
+#[test]
+fn a_place_inside_a_symbol_takes_the_whole_symbol() {
+    let source = "ab👨\u{200d}👩\u{200d}👧cd";
+    for place in 4..3 + "👨\u{200d}👩\u{200d}👧".encode_utf16().count() {
+        let mut forward = editor(vec![paragraph("p", source)], 2, 2);
+        forward.execute(Command::DeleteUpTo { place, forward: true });
+        assert_state(&forward, "'acd'", 2);
+        let end = 2 + source.encode_utf16().count() - 1;
+        let mut backward = editor(vec![paragraph("p", source)], end, end);
+        backward.execute(Command::DeleteUpTo { place, forward: false });
+        assert_state(&backward, "'ab'", 3);
+    }
+}
+
+#[test]
 fn delete_to_word_from_inside_a_combining_letter_removes_the_whole_letter() {
     let source = "one e\u{301} two";
     for (movement, forward) in [(Movement::WordLeft, false), (Movement::WordRight, true)] {

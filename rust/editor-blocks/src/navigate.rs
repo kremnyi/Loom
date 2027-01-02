@@ -216,6 +216,11 @@ impl Editor {
 
     /// Deletes up to where the movement goes, but not past the line.
     pub(crate) fn delete_to(&mut self, movement: Movement, forward: bool) {
+        self.delete_up_to(self.target(movement), forward);
+    }
+
+    /// Deletes up to a place, but not past the line between two breaks; without room as the plain key.
+    pub(crate) fn delete_up_to(&mut self, target: usize, forward: bool) {
         let plain = |editor: &mut Self| if forward { editor.delete_forward() } else { editor.delete_backward() };
         let Some((region, local)) = self.document.text(self.head).filter(|_| !self.has_selection()) else {
             return plain(self);
@@ -225,10 +230,16 @@ impl Editor {
         if end > start && text.get(end) == Some(&10) && text[end - 1] == 13 {
             end -= 1;
         }
-        let edge = self.target(movement).clamp(region.start + start, region.start + end);
+        let edge = target.clamp(region.start + start, region.start + end);
         if edge == self.head {
             return plain(self);
         }
+        let letter = composed_sequence(&text, edge - region.start);
+        let edge = match (letter.start..letter.end).contains(&(edge - region.start)) {
+            true if edge > self.head && region.start + letter.start < edge => region.start + letter.end,
+            true => region.start + letter.start,
+            false => edge,
+        };
         let letter = composed_sequence(&text, local);
         let head = if letter.start < local && local < letter.end {
             if edge < self.head { letter.end } else { letter.start }
