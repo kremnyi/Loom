@@ -39,13 +39,13 @@ A `.loomb` starts with `LOOM` and a little-endian `UInt16` format version. `Docu
 - the key's low 8 bits;
 - a tag byte: the value kind in bits 0–1 (`0` constant, `1` expression, `2` binding, `3` action) and the key's high bits in bits 2–7.
 
-A key below 256 has zero high bits, so its bytes are the ones every earlier version wrote. A key from 256 to 16,383 sets the high bits and makes the encoder write version 9. A decoder rejects high bits in a version 8 or older document (`bad prop tag`) and a key it doesn't know (`bad prop key`). Up to 16,384 keys fit; the compiler's duplicate check holds 512, and `PropKeyFormatTests` fails before either is exceeded.
+A key below 256 has zero high bits, so its bytes are the ones every earlier version wrote. A key from 256 to 16,383 sets the high bits and makes the encoder write version 9. A decoder rejects high bits in a version 8 or older document (`bad prop tag`) and a key it doesn't know (`bad prop key`). Up to 16,384 keys fit.
 
 **Adding to the format.** A change that older runtimes can't read takes the next version number:
-1. Bump `Document.formatVersion`.
-2. Set a `requiresVersionN` flag on the `Writer` where the new data is written, and lower the written version only when the flag is off (the chain at the end of `encoded(formatVersion:)`).
-3. Gate the decoder on `version >= N`, so the new data is refused in an older document.
-4. Add a fixture compiled by the previous engine to `Tests/Fixtures/format` and keep `PropKeyFormatTests` decoding it and writing it back byte for byte.
+1. Raise `LIMITS.version` in `rust/runtime/src/binary.rs` and `Document.formatVersion` in `Sources/LoomCore/Document.swift`, which is part of the key of cached screens.
+2. Call `require(N)` on the `Writer` of `rust/compiler/src/binary.rs` where the new data is written. A document gets the highest version that its data needs, and 4 at the least.
+3. Gate the decoder in `rust/runtime` on the version, so the new data is refused in an older document: `instruction_version` and `action_version` for instructions and actions, `version >= N` for other data.
+4. Add a fixture compiled by the previous engine to `Tests/Fixtures/format` and to the test `old_documents_decode_and_keep_their_format_versions` in `rust/bridge/tests/prop_key_and_binary_shape_migrated.rs`, which decodes it.
 
 A host that ships compiled documents separately from its app, such as a screen-update channel, should only ship documents built by an engine with the app's own format version, or check the version byte before it installs a document.
 
