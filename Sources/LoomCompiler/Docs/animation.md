@@ -246,7 +246,7 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
   It calls `apply(["width": w, "speed": s])` once per frame while they change: nothing runs per frame in the document, the frame clock stops when they end, and the last values stay.
   `events: [["at": 0.6, "name": "spin", "args": [7, 0.7]]]` calls `handle(event:arguments:)` once per run when the timeline passes `at` (0…1 of the first pass), so a diamond spins as it lands:
   `Media("transfer").keyframes(params: ["width": [34, 50, 18], "speed": [0.24, 6.5, 6.5]], events: [["at": 0.62, "name": "spin", "args": [7, 0.7]]], times: [0, 0.62, 1], duration: 1.1, since: start)`.
-  Under Reduce motion the control gets the last values at once and no events. A changed argument or `restart:` runs it again; removing it stops it. A host test reads a sample with `view.controlParameters(id:elapsed:)`.
+  Under Reduce motion the control gets the last values at once and no events. A changed argument or `restart:` runs it again; removing it stops it.
 - `sampled: true` runs the `opacity`, `x`, `y` tracks and the `text` track of an empty `Text` on the frame clock as model writes, with Core Animation's interpolation; other tracks stay on Core Animation.
   Use it for hundreds of short tracks that are replaced together (a glyph rain cut short): replacing them commits no animations.
   It costs main-thread work per frame while tracks run and stops when they end; untrusted views and software snapshots keep Core Animation.
@@ -312,13 +312,3 @@ Curves, springs, transitions, keyframes, text morphs and counters run in Core An
 ## Testing
 
 Tests see end states only. `advance(ms)` moves the test clock for timers and mock replies, not Core Animation, and `element(id).frame` reads the target value at once, so assert where a view ends up (a fill at 75 % of its track), not the motion. `loomc shot` draws the end state too.
-
-## Fixed frame tests
-
-A host test can sample a document's keyframes and springs with `LoomTestAnimationClock`. Create a `LoomView` with `rendersInitially: false`, install the clock, change state at the chosen frame, then call `advance()` before taking each sample. A delayed shader starts its time at its own first frame. The hook is available in Debug and in Release builds compiled with `-DLOOM_TEST_CLOCK`.
-
-```loom
-state moved = false
-Circle().frame(width: 12, height: 12).fill("red")
-    .offset(x: moved ? 12 : -12).animation(.spring(response: 0.4, bounce: 0.2))
-```
