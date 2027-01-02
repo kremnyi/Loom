@@ -538,8 +538,8 @@ impl Page {
             self.0.host.took.set(is_taken && is_precise);
             self.0.host.glid.set(false);
         }
-        if !is_end && is_precise && turn != Turn::Glide {
-            self.0.host.scrolls.set(is_taken || is_finger);
+        if turn == Turn::First && is_precise && (is_taken || is_finger) {
+            self.0.host.scrolls.set(true);
         }
         is_taken
     }
