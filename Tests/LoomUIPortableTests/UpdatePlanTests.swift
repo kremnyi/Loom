@@ -1,6 +1,5 @@
 import LoomCompiler
 @testable import LoomCore
-@testable import LoomUI
 import XCTest
 
 final class UpdatePlanTests: XCTestCase {
