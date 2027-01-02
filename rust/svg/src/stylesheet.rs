@@ -489,7 +489,7 @@ fn decimal(s: &str) -> Option<f64> {
 }
 
 fn mixed_paint(value: &str, root: &Attributes) -> Option<String> {
-    let body = value.strip_prefix("color-mix(")?.strip_suffix(')')?;
+    let body = strip_ascii_prefix(value, "color-mix(")?.strip_suffix(')')?;
     let (space, colors) = body.split_once(',')?;
     if !space.trim_ascii().eq_ignore_ascii_case("in srgb") {
         return None;
@@ -536,7 +536,7 @@ fn mixed_paint(value: &str, root: &Attributes) -> Option<String> {
 
 fn resolved_value(raw: &str, root: &Attributes) -> Option<String> {
     let value = variable(raw, root)?;
-    if value.starts_with("color-mix(") {
+    if strip_ascii_prefix(value, "color-mix(").is_some() {
         mixed_paint(value, root)
     } else if let Some((function, relative)) = value.split_once("(from ")
         && matches!(function, "hsl" | "hsla" | "rgb" | "rgba")
@@ -574,7 +574,8 @@ pub(crate) fn resolve_root_defaults(tree: &mut [Element], root: usize) {
             Name::FontSize,
         ] {
             if let Some(raw) = element.attrs.get(name)
-                && (strip_ascii_prefix(raw, "var(").is_some() || raw.starts_with("color-mix("))
+                && (strip_ascii_prefix(raw, "var(").is_some()
+                    || strip_ascii_prefix(raw, "color-mix(").is_some())
                 && let Some(value) = resolved_value(raw, &defaults)
                 && is_valid(name.text(), &value)
                 && (!is_paint_property(name.text()) || is_paint(name.text(), &value))

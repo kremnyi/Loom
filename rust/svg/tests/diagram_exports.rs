@@ -173,3 +173,15 @@ fn var_function_name_matches_ascii_case_insensitively() {
     assert!(compiled.warnings.is_empty(), "{:?}", compiled.warnings);
     assert_eq!(compiled.vector, icon(relative_plain));
 }
+
+#[test]
+fn color_mix_function_name_matches_ascii_case_insensitively() {
+    let direct = r##"<svg viewBox="0 0 10 10" style="--_bg:#ff0000"><rect width="10" height="10" fill="COLOR-MIX(in srgb, VAR(--_bg) 50%, blue)"/></svg>"##;
+    let via_var = r##"<svg viewBox="0 0 10 10" style="--_bg:#ff0000;--_mix:Color-Mix(in srgb, var(--_bg) 50%, blue)"><rect width="10" height="10" fill="var(--_mix)"/></svg>"##;
+    let plain = r##"<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="#800080"/></svg>"##;
+    for source in [direct, via_var] {
+        let compiled = compile(source, &Limits::SKIN_ICON).unwrap();
+        assert!(compiled.warnings.is_empty(), "{:?}", compiled.warnings);
+        assert_eq!(compiled.vector, icon(plain));
+    }
+}
