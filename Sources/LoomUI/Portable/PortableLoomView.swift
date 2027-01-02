@@ -337,7 +337,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     var emojiTurn = 0
     weak var documentLayer: SimpleLayer?
     private(set) var slots: LoomNativeSlotRegistry?
-    private var mountedHierarchy = (0, 0)
+    private var mountedHierarchy = -1
     private(set) var mounted: [Element] = []
     var presentationRoutes: [ObjectIdentifier: LoomPresentationRoute] = [:] { didSet { pageSlots.invalidate() } }
     var housed: Set<ObjectIdentifier> = []
@@ -1282,7 +1282,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         _ = retireRemovedRows()
     }
 
-    private var hierarchy: (Int, Int) { (runtime.hierarchyGeneration, layoutEngine.alternativeSwitchCount) }
+    private var hierarchy: Int { runtime.hierarchyGeneration }
 
     private func clipSlot(_ element: Element) {
         guard let host = slots?.host(of: element)?.hostView else { return }

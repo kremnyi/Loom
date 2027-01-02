@@ -394,9 +394,6 @@ public final class LoomRustSession {
     }
 
     public var lazyAllowed = true
-    public var rowHeightHint: ((_ list: Element, _ item: Value) -> CGFloat?)? {
-        didSet { if oldValue != nil && rowHeightHint == nil { pending.needsLayout = true } }
-    }
     private var lazyRowResources: LazyRowResources?
     public private(set) var lazyForEaches: [Element] = []
     public private(set) var lazyListGeneration = 0
@@ -561,11 +558,6 @@ public final class LoomRustSession {
 
     package func applyListOps(slot: Int, field: String? = nil, _ ops: [LoomListOp], event: [Value]? = nil) -> Bool {
         guard !pageRefused, !isPreparingLazyRowResource, document.state.indices.contains(slot), !ops.isEmpty else { return false }
-        if collectingHeights {
-            for list in lazyForEaches where document.node(list.node, is: LOOM_NODE_ROWS_SIZED) {
-                list.lazyState.readFacts()
-            }
-        }
         var input = event ?? Self.listEvent(slot, field, ops)
         let capture = !usesPlatformNodes && !lazyForEaches.isEmpty && ops.contains { if case .move = $0 { return true }; return false }
         if capture { input.append(.string("moves")) }
@@ -705,7 +697,6 @@ public final class LoomRustSession {
     }
 
     private var projectsChanges = false
-    private var collectingHeights = false
 
     private var stateChanged = false
     private(set) var treeRevision: UInt64?
@@ -797,13 +788,7 @@ public final class LoomRustSession {
         guard var result = handle?.observe([.string("moveDisplayRow"), .int(Int(truncatingIfNeeded: id)), .int(from), .int(to), .bool(holding)]),
               result.byte() == 1 else { return false }
         dirty = true
-        guard readElements() else { return false }
-        if let hint = rowHeightHint, !collectingHeights {
-            collectingHeights = true
-            defer { collectingHeights = false }
-            if let heights = hostHeights(list, hint) { list.rowHeights = heights }
-        }
-        return true
+        return readElements()
     }
 
     @discardableResult
@@ -860,16 +845,6 @@ public final class LoomRustSession {
                 removed.append(item)
             }
         }
-        var measured: [ObjectIdentifier: CGFloat] = [:]
-        if structural && !projectingRows {
-            for list in lazyForEaches where !list.lazyState.rowHeights.isEmpty {
-                for row in list.children {
-                    if let i = row.locals.last?.asInt, list.lazyState.rowHeights.indices.contains(i) {
-                        measured[ObjectIdentifier(row)] = list.lazyState.rowHeights[i]
-                    }
-                }
-            }
-        }
         var current: [UInt64: Element] = [:], lists: [Element] = [], media: [Element] = []
         var index = 0
         var recycled = false
@@ -907,11 +882,6 @@ public final class LoomRustSession {
                 } else {
                     element.lazyRows = Array(repeating: nil, count: rows)
                 }
-                if !element.lazyState.rowHeights.isEmpty, element.lazyState.rowHeights.count != rows {
-                    element.lazyState.rowHeights.removeAll(keepingCapacity: true)
-                    element.lazyState.rowHeights.append(contentsOf: repeatElement(0, count: rows))
-                }
-                element.lazyState.factsPage = self
                 lists.append(element)
             }
             index += 1
@@ -955,9 +925,6 @@ public final class LoomRustSession {
             for child in list.children {
                 guard let i = child.locals.last?.asInt, list.lazyRows?.indices.contains(i) == true else { continue }
                 list.lazyRows?[i] = child
-                if !measured.isEmpty, let height = measured[ObjectIdentifier(child)], list.lazyState.rowHeights.indices.contains(i) {
-                    list.lazyState.rowHeights[i] = height
-                }
             }
         }
         needsTree = false
@@ -972,17 +939,6 @@ public final class LoomRustSession {
         if stateChanged || needsTree {
             stateChanged = false
             readElements()
-            if let hint = rowHeightHint, !collectingHeights {
-                collectingHeights = true
-                defer { collectingHeights = false }
-                for list in lazyForEaches {
-                    guard let heights = hostHeights(list, hint) else { continue }
-                    if !list.lazyState.rowHeights.elementsEqual(heights, by: { $0.bitPattern == $1.bitPattern }) {
-                        pending.needsLayout = true
-                        list.rowHeights = heights
-                    }
-                }
-            }
         }
         var result = UpdateResult()
         swap(&result, &pending)
@@ -1419,7 +1375,7 @@ public final class LoomRustSession {
         return (head, tail ?? rest)
     }
     func setAwaitTimeout(_ seconds: Double) -> Bool { request([.string("awaitTimeout"), .double(seconds)]) != nil }
-    private var leasingRows = false, rowMotion: Double?, usesHeightHints = false
+    private var leasingRows = false, rowMotion: Double?
     package func moveRows(_ duration: Double) { rowMotion = duration; dirty = true }
     package func stopPageRows() {
         guard let runtime, leasingRows else { return }
@@ -1443,22 +1399,8 @@ public final class LoomRustSession {
         leasingRows = wants
         return true
     }
-    private func hostHeights(_ list: Element, _ hint: (Element, Value) -> CGFloat?) -> [CGFloat]? {
-        guard !document.node(list.node, is: LOOM_NODE_ROWS_SIZED),
-              case let .list(items) = value([.string("rowItems"), .int(Int(list.node))]) else { return nil }
-        return items.map { item in hint(list, item).flatMap { $0.isFinite && $0 >= 0 ? LoomRowGeometry.stored($0) : nil } ?? 0 }
-    }
 
     package func render(_ settings: [Value], _ scrolls: [Value], theme: (Value, Value)? = nil, pins: LoomPinLayers? = nil) -> Bool {
-        if let runtime, usesHeightHints != (runtime.rowHeightHint != nil) || dirty && usesHeightHints {
-            let hints = runtime.lazyForEaches.compactMap { list -> Value? in
-                let node = Value.int(Int(list.node))
-                guard let hint = runtime.rowHeightHint, let heights = hostHeights(list, hint) else { return nil }
-                return .list([node, .list(heights.map { .double(Double($0)) })])
-            }
-            guard request([.string("rowHeights"), .list(hints)]) != nil else { return false }
-            usesHeightHints = runtime.rowHeightHint != nil
-        }
         dirty = false
         var command: [Value] = [.string("render"), .list(settings), .list(scrolls)]
         if let theme { command.append(.list([theme.0, theme.1])) }

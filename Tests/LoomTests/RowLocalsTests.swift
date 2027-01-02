@@ -7,115 +7,6 @@ final class RowLocalsTests: XCTestCase {
         .record(["id": .int(id), "name": .string(name), "on": .bool(on), "tags": .list(tags.map { .string($0) })])
     }
 
-    private func heightHintList() throws -> LoomRustSession {
-        try loomRuntime("""
-        state items = []
-        ScrollView {
-            List(spacing: 3) {
-                for item in items key item.id { Rect().frame(height: item.h) }
-            }
-        }
-        """, trust: .app)
-    }
-
-    func testFractionalOffscreenHeightChangesRepositionRealizedRows() throws {
-        let rt = try heightHintList()
-        func item(_ id: Int, _ height: Double) -> Value {
-            .record(["id": .int(id), "h": .double(height)])
-        }
-        rt.rowHeightHint = { _, value in
-            guard case let .record(record) = value, let height = record["h"]?.asDouble else { return nil }
-            return CGFloat(height)
-        }
-        let engine = LoomHostLayout(measurer: FixedMeasurer())
-        func layout() {
-            if rt.flush().needsLayout { engine.placePage(rt, in: CGSize(width: 320, height: 480), realizedRowsOnly: true) }
-        }
-        rt.set("items", .list((0..<100).map { item($0, 24) }))
-        layout()
-        let list = try XCTUnwrap(rt.lazyForEaches.first)
-        let last = try XCTUnwrap(rt.realize(list, row: 99))
-        _ = rt.flush()
-        engine.placePage(rt, in: CGSize(width: 320, height: 480), realizedRowsOnly: true)
-        func verify(_ shift: CGFloat, file: StaticString = #filePath, line: UInt = #line) {
-            layout()
-            let expected = CGFloat(99 * 27) + shift
-            XCTAssertEqual(list.rowOffsets[99], expected, file: file, line: line)
-            XCTAssertEqual(last.children.first?.frame.minY, expected, file: file, line: line)
-            XCTAssertEqual(rt.root.contentSize.height, expected + (list.rowCount == 100 ? 24 : 51), file: file, line: line)
-        }
-        verify(0)
-        XCTAssertTrue(rt.applyListOps("items", [.patch(key: 1, fields: ["h": 24.25], at: 1)]))
-        verify(0.25)
-        let batch = (2...80).map { LoomListOp.update(key: .int($0), record: item($0, 24.25), at: $0) }
-        XCTAssertTrue(rt.applyListOps("items", batch))
-        verify(20)
-        XCTAssertTrue(rt.applyListOps("items", (1...80).map { .update(key: .int($0), record: item($0, 24.5), at: $0) }))
-        verify(40)
-        XCTAssertTrue(rt.applyListOps("items", [
-            .patch(key: 3, fields: ["h": 24.25], at: 3),
-            .insert(at: 100, record: item(100, 24))
-        ]))
-        verify(39.75)
-        rt.rowHeightHint = nil
-        XCTAssertTrue(rt.applyListOps("items", [.patch(key: 81, fields: ["h": 25], at: 81)]))
-        verify(39.75)
-        XCTAssertFalse(LoomRowGeometry.measured(list.rowHeights[81]))
-        rt.rowHeightHint = { _, _ in 0 }
-        XCTAssertTrue(rt.applyListOps("items", [.patch(key: 81, fields: ["h": 0], at: 81)]))
-        verify(39.75 - 24)
-        XCTAssertTrue(LoomRowGeometry.measured(list.rowHeights[81]))
-    }
-
-    func testSeparatedHeightHintsReflowAllChangedRowsInOneSnapshot() throws {
-        let rt = try heightHintList()
-        func item(_ id: Int, _ height: Int) -> Value {
-            .record(["id": .int(id), "h": .int(height)])
-        }
-        rt.rowHeightHint = { _, value in
-            guard case let .record(record) = value, let height = record["h"]?.asInt else { return nil }
-            return CGFloat(height)
-        }
-        var items = (0..<100).map { item($0, 24) }
-        let engine = LoomHostLayout(measurer: FixedMeasurer())
-        func layout() {
-            rt.set("items", .list(items))
-            _ = rt.flush()
-            engine.placePage(rt, in: CGSize(width: 320, height: 480), realizedRowsOnly: true)
-        }
-        layout()
-        let list = try XCTUnwrap(rt.lazyForEaches.first)
-        let first = try XCTUnwrap(rt.realize(list, row: 0))
-        let last = try XCTUnwrap(rt.realize(list, row: 99))
-        layout()
-        var expected = CGFloat(99 * 27)
-        for indices in [[2, 7], [85, 92], [5, 95]] {
-            for index in indices { items[index] = item(index, 48) }
-            layout()
-            for index in indices { XCTAssertEqual(list.rowHeightList[index], 48) }
-            XCTAssertTrue(list.lazyRows?[0] === first)
-            XCTAssertTrue(list.lazyRows?[99] === last)
-            XCTAssertEqual(list.children.count, 2)
-            expected += CGFloat(indices.count * 24)
-            XCTAssertEqual(list.rowOffsets.last, expected)
-            XCTAssertEqual(last.children.first?.frame.minY, expected)
-        }
-        items[30] = item(30, 72)
-        items.insert(item(100, 24), at: 1)
-        layout()
-        expected += 48 + 27
-        XCTAssertEqual(list.rowHeightList[31], 72)
-        XCTAssertTrue(list.lazyRows?[100] === last)
-        XCTAssertEqual(last.children.first?.frame.minY, expected)
-        items[73] = item(72, 36)
-        items.remove(at: 98)
-        layout()
-        expected += 12 - 27
-        XCTAssertEqual(list.rowHeightList[73], 36)
-        XCTAssertTrue(list.lazyRows?[99] === last)
-        XCTAssertEqual(last.children.first?.frame.minY, expected)
-    }
-
     private func unmountedLocals(_ runtime: LoomRustSession, _ list: Element, _ rows: Range<Int>) throws -> [[Value]] {
         try rows.clamped(to: 0..<list.rowCount).filter { !list.isLazyRowRealized($0) }.map { index in
             let row = try XCTUnwrap(runtime.realize(list, row: index))
@@ -170,7 +61,6 @@ final class RowLocalsTests: XCTestCase {
             let list = try XCTUnwrap(rt.lazyForEaches.first)
             let rows = try (0..<4).map { try XCTUnwrap(rt.realize(list, row: $0)) }
             _ = rt.flush()
-            rt.rowHeightHint = { _, _ in 44 }
             let before = rt.stats.evaluations
             XCTAssertTrue(rt.moveRow(list, from: 0, to: 2))
             let evaluations = rt.stats.evaluations - before
@@ -183,7 +73,6 @@ final class RowLocalsTests: XCTestCase {
                 XCTAssertEqual(updated[index]?.locals.last, .int(index))
             }
             XCTAssertNil(updated[4])
-            XCTAssertEqual(list.rowHeightList.last, 44)
             XCTAssertEqual(rt.realize(list, row: 4)?.locals.dropLast().last, items[4])
             return evaluations
         }
@@ -208,8 +97,6 @@ final class RowLocalsTests: XCTestCase {
                 LoomHostLayout(measurer: FixedMeasurer()).placePage(rt, in: CGSize(width: 320, height: 480))
             }
             XCTAssertEqual(list.offsetsValid, laidOut)
-            let heights = old.indices.map { CGFloat(20 + $0) }
-            list.rowHeights = heights
             rt.set("items", .list(new.map(Value.int)))
             _ = rt.flush()
             XCTAssertEqual(list.offsetsValid, laidOut)
@@ -218,7 +105,6 @@ final class RowLocalsTests: XCTestCase {
             for (index, previous) in expected.enumerated() {
                 if let previous {
                     XCTAssertTrue(updated[index] === rows[previous])
-                    XCTAssertEqual(list.rowHeightList[index], heights[previous])
                     XCTAssertEqual(updated[index]?.locals.last, .int(index))
                 } else {
                     XCTAssertNil(updated[index])

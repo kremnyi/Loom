@@ -307,20 +307,6 @@ final class PagerStageTests: XCTestCase {
         XCTAssertEqual(stage.pager.pagerOffset, -30)
     }
 
-    func testANeighbourLeftAtAnOldWidthIsMeasuredAgain() throws {
-        let stage = try stage()
-        stage.engine.visibleResizeOnly = true
-        stage.size.width = 160
-        stage.layOut()
-        XCTAssertTrue(stage.engine.hasDeferredResize)
-        XCTAssertEqual(stage.pages[1].frame.width, 200)
-        XCTAssertTrue(stage.pages[1].awaitsLayout)
-        stage.trackPager(stage.pager, -30)
-        XCTAssertEqual(stage.takeLog(), ["layout", "scroll 0"])
-        XCTAssertFalse(stage.pages[1].awaitsLayout)
-        XCTAssertEqual(stage.pages[1].frame.width, 160)
-    }
-
     func testASelectionThatChangesDuringTheLayoutDropsTheStep() throws {
         let stage = try stage()
         stage.pages[1].awaitsLayout = true

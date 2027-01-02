@@ -13,20 +13,7 @@ public struct Dirty: OptionSet {
 }
 
 final class ScrollState {
-    weak var factsPage: LoomRustSession?
-
-    func readFacts() {
-        guard let page = factsPage, let id = pageInstance else { return }
-        factsPage = nil
-        guard var reader = page.handle?.observe([.string("listFacts"), .int(Int(truncatingIfNeeded: id))]),
-              let heights: [CGFloat] = reader.items(minimum: 8, { $0.double().map { $0 < 0 ? 0 : LoomRowGeometry.stored(CGFloat($0)) } }),
-              let sections = reader.counts(), reader.isAtEnd else { return }
-        if !heights.isEmpty { rowHeights = heights }
-        sectionRows = sections
-    }
-
     func adoptRows(_ count: Int, positions: inout LoomRustReader, heights: inout LoomRustReader) -> Bool {
-        factsPage = nil
         rowOffsets.removeAll(keepingCapacity: true)
         rowHeights.removeAll(keepingCapacity: true)
         rowOffsets.reserveCapacity(count)
@@ -58,7 +45,6 @@ final class ScrollState {
     var revealed: String?, revealFromX: CGFloat = .nan
     var pagerOffset: CGFloat = 0, pagerShown: Int = -1, pagerKeep: Int = -1
     var stickyNodes: [Int32] = []
-    var sectionRows: [Int]? = nil
     var gridColumns = 0
     var sticksToBottom = true
     var contentLead: CGFloat = 0
@@ -151,7 +137,7 @@ public final class Element {
     }
     public var rowHeightList: [CGFloat] { rowHeights }
     var rowHeights: [CGFloat] {
-        get { scroll?.readFacts(); return scroll?.rowHeights ?? [] }
+        get { scroll?.rowHeights ?? [] }
         _modify { yield &scrollState.rowHeights }
         set { scrollState.rowHeights = newValue }
     }
@@ -160,7 +146,6 @@ public final class Element {
         get { scroll?.offsetsValid ?? false }
         set { scrollState.offsetsValid = newValue }
     }
-    public internal(set) var sectionRows: [Int]? { get { scroll?.readFacts(); return scroll?.sectionRows } set { if newValue != nil || scroll != nil { scrollState.sectionRows = newValue } } }
     var gridColumns: Int {
         get { scroll?.gridColumns ?? 0 }
         set { if newValue != 0 || scroll != nil { scrollState.gridColumns = newValue } }

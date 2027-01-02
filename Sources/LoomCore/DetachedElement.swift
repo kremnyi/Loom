@@ -54,11 +54,10 @@ extension Element {
             gridColumns = columns
             guard let total = reader.double(),
                   let count = reader.count(), var positions = reader.slice(8 * count), var heights = reader.slice(8 * count),
-                  let headers: [Int] = reader.items(minimum: 4, { $0.count() }) else { return false }
+                  let _: [Int] = reader.items(minimum: 4, { $0.count() }) else { return false }
             if isLazy {
                 guard count == rowCount, lazyState.adoptRows(count, positions: &positions, heights: &heights) else { return false }
                 totalHeight = total
-                sectionRows = headers
                 offsetsValid = true
             }
         }

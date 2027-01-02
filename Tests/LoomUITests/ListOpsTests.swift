@@ -278,7 +278,6 @@ final class ListOpsTests: XCTestCase {
                 }
                 XCTAssertEqual(try opsView.runtime.headers(fe1).sticky ?? [], expectedSticky, "anchor=\(anchor) step=\(step) ops stickyRows")
                 XCTAssertEqual(try fullView.runtime.headers(fe2).sticky ?? [], expectedSticky, "anchor=\(anchor) step=\(step) full stickyRows")
-                XCTAssertEqual(fe1.sectionRows ?? [], fe2.sectionRows ?? [], "anchor=\(anchor) step=\(step) sectionRows")
                 XCTAssertEqual(snapshot(opsView.tree), snapshot(fullView.tree), "anchor=\(anchor) step=\(step) tree")
 
                 if overrideValue == nil {

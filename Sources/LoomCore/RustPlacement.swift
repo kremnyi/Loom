@@ -2,7 +2,6 @@ import CLoomBridge
 import LoomGeometry
 
 public final class LoomHostLayout {
-    public private(set) var placeCount = 0, arrangeCount = 0, listWalks = 0
     package var presentsPlacement = false
     package var placementReducesMotion: Bool?
     package var scrollInsets: (top: CGFloat, bottom: CGFloat)?
@@ -10,16 +9,12 @@ public final class LoomHostLayout {
     package weak var hostedSession: LoomRustSession?
     public let measurer: TextMeasurer
     public internal(set) var measureCount = 0
-    package internal(set) var alternativeSwitchCount = 0
     package var mediaGeneration = 1
     public var scale: CGFloat = 2, interfaceScale: CGFloat = 1
     public var fractionalFrames = false
-    public var visibleResizeOnly = false, visibleReflowOnly = false, resizeMargin: CGFloat = 250
     public var rightToLeft = false
-    var leastPassLimit = 16_384, measuresPerView = 64
     private weak var lastPage: LoomRustSession?
     public var holdsHiddenPages = false
-    public private(set) var hasDeferredResize = false
     public var rowsResized = false
     package var awaitsRows = false
     public func pagesToShape(in pager: Element) -> [Element] {
@@ -92,21 +87,13 @@ public final class LoomHostLayout {
             if surface.count == 8 { surface += [.null, .null] }
             surface.append(.list(rows))
         }
-        let hints: [Value] = runtime.rowHeightHint == nil ? [] : runtime.lazyForEaches.compactMap { list in
-            guard !runtime.document.node(list.node, is: LOOM_NODE_ROWS_SIZED) else { return nil }
-            return .list([.int(Int(list.node)), .list(list.lazyState.rowHeights.map { .double(Double($0)) })])
-        }
-        let options: Value = .list([.bool(holdsHiddenPages), .bool(visibleResizeOnly), .bool(visibleReflowOnly), .double(resizeMargin), .int(leastPassLimit), .int(measuresPerView), .bool(fractionalFrames), .list(hints), curve.map { .list($0.event) } ?? .null])
+        let options: Value = .list([.bool(holdsHiddenPages), .bool(false), .bool(false), .double(250), .int(16_384), .int(64), .bool(fractionalFrames), .list([]), curve.map { .list($0.event) } ?? .null])
         lastPage = runtime
         guard runtime.accept([.string("place"), .list(surface), options, .list(prior), .list(kept), .bool(later), .int(step), margin.map { .double(Double($0)) } ?? .null], reply: { r in
-            guard let measures = r.count(), let places = r.count(), let arrangements = r.count(), r.count() != nil, let walks = r.count() else { return }
+            guard let measures = r.count(), r.slice(4 * 4) != nil else { return }
             self.measureCount &+= measures
-            self.placeCount &+= places
-            self.arrangeCount &+= arrangements
-            self.listWalks &+= walks
             guard let flags = r.byte(), r.isAtEnd else { return }
             self.awaitsRows = flags & 1 != 0
-            self.hasDeferredResize = flags & 2 != 0
             self.rowsResized = flags & 4 != 0
         }) != nil else { return false }
         let scope = presentsPlacement ? try? runtime.handle?.scope() : nil

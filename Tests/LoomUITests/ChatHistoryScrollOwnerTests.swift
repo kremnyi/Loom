@@ -22,10 +22,6 @@ final class ChatHistoryScrollOwnerTests: LoomUITestCase {
 
     private func make(keys: ClosedRange<Int>, show: Bool = true, before: ((LoomMacPageView) -> Void)? = nil) throws -> (LoomMacPageView, NSWindow) {
         let view = try openPage(Self.fixture("history-scroll-owner") + ".id(\"history\")", width: 300, height: 400, encoded: true)
-        view.runtime.rowHeightHint = { _, item in
-            guard case let .record(r) = item, let h = r["h"]?.asDouble else { return nil }
-            return CGFloat(h)
-        }
         let window = keepWindow(view, frame: ChatHistoryScrollOwnerTests.awayFromScreenEdges(NSSize(width: 300, height: 400)))
         view.runtime.set("rows", rows(keys))
         view.updateNow()

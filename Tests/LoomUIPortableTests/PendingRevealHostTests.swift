@@ -26,7 +26,6 @@ final class PendingRevealHostTests: XCTestCase {
             }
             """#)
             runtime = try XCTUnwrap(LoomHeadlessPage.open(document: document, initialState: ["rows": .int(rows)], trust: .untrusted))
-            runtime.rowHeightHint = { _, _ in 30 }
             layout()
         }
 
