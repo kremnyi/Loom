@@ -72,8 +72,6 @@ Rendered text search reuses the clipped glyph rectangles for each match when che
 
 A lazy text search prepares the projection document once per `advance` call. Rows share the state size calculation only while the live slots have the same array storage. Each row still runs in a fresh runtime with its own limits. The batch releases the shared data before returning to the run loop.
 
-While `onRenderedTextInvalidated` is set, a view keeps the text of the rows that a lazy text search has read, so the next letter of a query searches them without a projection, a layout and a drawing. One comparison for each `advance` call decides whether they can stay: the state, items and locals of the list, its order and width, the theme, fonts, scale, locale, time zone and opened spoilers. The kept texts are limited to 1,048,576 letters.
-
 Rendered text snapshots check single-unit UTF-16 clusters directly for object replacement markers and use the Unicode range search for longer clusters.
 
 Reloading a live view reuses prepared graphics paths, gradients and clips for SVG drawings with identical vector data.
@@ -94,35 +92,28 @@ A `List`, `List(.horizontal)` or `LazyGrid` instantiates rows only near the view
 
 Keyed snapshots that insert or remove rows without changing the order of survivors can identify the retained rows in one linear pass. A snapshot that moves an existing row still computes the longest increasing subsequence.
 
-### Prefetch and release
-
-Rows and their layers are built between frames, when the run loop is idle, so a scroll event usually only moves a layer.
+### Rows kept around the viewport
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `lazyMargin` | 1.5 viewports | how far ahead rows are realised; a document sets it with `meta lazyMargin = <viewports>` |
+| `lazyMargin` | 0.5 viewports | how far ahead rows are realised; a document sets it with `meta lazyMargin = <viewports>`, a host with `LoomView.lazyMargin` |
 | `lazyGridMargin` | as `lazyMargin` | the same for `LazyGrid`, `meta lazyGridMargin = <viewports>` |
-| `lazyRefill` | 1 viewport | an idle pass is requested when fewer realised rows than this are left ahead |
 | `lazyKeep` | 4 viewports (grids 1.5) | rows beyond this are released |
-| `prefetchSlice` | 1 ms | the most one idle pass spends realising rows before it yields to the run loop |
-
-Layers are created a fixed distance beyond the viewport and a scroll event asks for an idle pass only when the created rows ahead run low, so prefetch runs in batches, not after every event. Rows leaving the keep range are detached by the next idle pass, not by the scroll event. An idle pass renders only when it realised a row in the rendered range, released a row that still had layers, or moved a scroll anchor.
 
 ### One Core Animation commit per scroll frame
 
-Every top-level `CATransaction` on the main thread is a separate commit to the render server. While a view's scroll frame clock runs, Loom queues bitmap deliveries (text, images) and idle prefetch passes and applies them at the next frame, before its scroll step, in that frame's one transaction. With no scroll clock running, deliveries apply at once, and nothing new wakes the main thread.
+Every top-level `CATransaction` on the main thread is a separate commit to the render server. While a view's scroll frame clock runs, Loom queues bitmap deliveries (text, images) and applies them at the next frame, before its scroll step, in that frame's one transaction. With no scroll clock running, deliveries apply at once, and nothing new wakes the main thread.
 
 - Host image sources (`LoomImageSource`) that deliver after `loadImage` has returned join the same frame automatically. An image delivered inside `loadImage` (a cached one) applies at once.
-- Host code that changes layers from its own signals while a list scrolls should call `LoomView.performOnScrollFrame(_:)`. It runs the closure at once when no scroll clock runs, inside a frame or off the main thread; otherwise it queues it for the next frame, in order.
 - Core Animation retains every layer a transaction changes until its commit ends; freeing the last reference there forces a second commit. The engine pools the layers it removes or takes them out with `retireFromSuperlayer()`: they leave the tree at once and are freed two frames later, when the commit that removed them is over (`LoomRetirement`). Host code that removes layers while a list scrolls should pool them or keep them alive past the commit. The bench counts one commit in such a frame, because the second one belongs to the same transaction. Row bitmaps replaced during scroll frames are released off the main thread for the same reason.
 - Core Animation also commits between two frames when an animation ends that has a delegate or was added in a transaction with a completion block. If the animation neither repeats nor reverses, run the work after it with `LoomFrameCommit.afterAnimations` instead.
 - A bitmap that lands mid-frame shows one frame later. Inside a frame, `presentation()` reports the previous commit for layers the frame has already changed.
 - A layer that draws into its own buffer again costs a commit half a second later, when Core Animation collects unused buffers. A progress ring that moves is therefore painted into an image.
-- A view that hosts native views groups their updates in one transaction per scroll step and per update, so they don't commit one by one. That transaction joins the run loop's commit (`LoomFrameCommit.joinRunLoopCommit`) instead of committing on its own, so AppKit's display pass for the hosted views and the idle prefetch land in the same commit. Wheel and frame-clock steps keep their own explicit commit. `ScrollFrameCommitTests` checks both paths with a probe animation that only a commit starts.
+- A view that hosts native views groups their updates in one transaction per scroll step and per update, so they don't commit one by one. That transaction joins the run loop's commit (`LoomFrameCommit.joinRunLoopCommit`) instead of committing on its own, so AppKit's display pass for the hosted views lands in the same commit. Wheel and frame-clock steps keep their own explicit commit. `ScrollFrameCommitTests` checks both paths with a probe animation that only a commit starts.
 
 ### Layers and drawing
 
-- **Static layer tree.** A scroll step moves the scroll layer; rows are created ahead by idle passes and detached in batches, so most frames attach and detach nothing.
+- **Static layer tree.** A scroll step moves the scroll layer; rows are created ahead of the viewport and detached in batches, so most frames attach and detach nothing.
 - **Parallel synchronous drawing.** Bitmaps that must be in the current frame (first frame, theme switch, rows reached by a fast fling) are collected during the render walk and drawn concurrently before the transaction commits; equal text is drawn once.
 - **Layer economy.** Pure layout containers create no layers, layers are pooled, and culling works on row index windows with hysteresis. In a non-lazy `ScrollView`, culling also reaches down through plain stack and grid containers.
 - **Hosted playback.** Hosted players (`LoomHostedLayer.playsMedia`) and native controls that conform to `LoomNativePlaybackControl` start when they enter the viewport and stop shortly after they leave it. With `pacesHostedStartsWhileScrolling`, a view paces starts while it scrolls: a player starts only after it has been visible briefly, a few start per pass, and nothing new starts when the scroll would carry the cell out again before its first frame. The static first frame is shown from the start.
@@ -155,12 +146,9 @@ Caches that hold memory while values keep changing are bounded and are emptied b
 | Images (`LoomImagePipeline`) | 4,096 images, 64 MB; partial stages 1,024, 16 MB |
 | `ImageLayer` tinted images | 512, 16 MB |
 | Vector rasters | 512, 32 MB |
-| Chart labels (`ChartTextCache`) | 1,024 labels, 8 MB; the least recently used go first |
 | Drawn boxes, progress paints, toggle knobs | 256 / 2 MB, 256 / 4 MB, 32 / 1 MB |
 
 Purging also drops the shared spinner frame sets and wallpaper stills and transitions. Layers that are already displaying an image keep it until their contents change.
-
-A `LoomView` that opts in with `imageReleaseDelay` (`nil` by default, from `LoomView.defaultImageReleaseDelay`, so nothing is dropped unless a screen asks) and has been out of its window, or hidden with an ancestor, for that many seconds drops the images its source delivered (`LoomImageSource`) and keeps a 24-pixel copy of each distinct bitmap, made off the main thread. Layers showing the same bitmap share that copy. One timer runs per hidden view and showing the view again cancels it; a visible view never drops. On return, before the first frame, each image is asked for again: an image the source delivers inside `loadImage` (its cache) is back at once, otherwise the source's `thumbnailImage(_:size:scale:)`, or the 24-pixel copy, is shown and the full image cross-fades in when it arrives. An image loaded while the view is hidden is dropped again after the same delay. Flattened rows keep their bitmaps.
 
 A `Text` that shows a new string on every update fills the text caches up to their limits and stays there; it does not grow without bound. An animated `counter()` holds its leaving digits until their fade ends.
 
@@ -169,7 +157,7 @@ A `Text` that shows a new string on every update fills the text caches up to the
 - Write constant modifiers before dynamic ones in repeated rows, so the constant prefix is shared.
 - A `Text` that produces a new string on every update in many rows fills the text caches; format to the precision the user sees.
 - Larger `lazyMargin` or `lazyKeep` values trade memory for fewer realisations while scrolling.
-- From host code, change layers during scrolling only through `LoomView.performOnScrollFrame(_:)`, and pool layers you remove.
+- Host code that removes layers while a list scrolls should pool them.
 - Measure Release builds with a run loop, not Debug builds or tight loops over `handle`.
 
 ## Measuring
@@ -179,10 +167,6 @@ A `Text` that shows a new string on every update fills the text caches up to the
 - `loomc bench <screen> --runs 5 --json` uses the Rust runner to measure opening, updating and scrolling.
 - Measure Release builds, prefer instruction counts to wall time, and alternate runs of the base and the changed binary.
 - A bench or test that calls `LoomView.handle` in a loop without a run loop lets work the app would run on the next main-queue turn pile up (bitmap deliveries, Core Animation's releases of old backing stores). That is not a leak; drain the main queue between updates (`CFRunLoopRunInMode(.defaultMode, 0, true)`). Background rasterisation uses `DispatchQueue.concurrentPerform`, whose per-thread continuation caches look like growth for the first few thousand updates and then stay flat.
-
-## Replaying display frames in a test
-
-Debug and instrumented Release builds (`-Xswiftc -DLOOM_TEST_CLOCK`) expose `LoomTestAnimationClock(view:framesPerSecond:)`. Create the view with `rendersInitially: false`, attach the clock before its first render, apply the scripted inputs and call `advance()` for each recorded frame. Each view has its own integer frame index. The clock drives its Core Animation layer timeline, frame subscribers and animated shaders together. Shader time starts at the frame where the shader is mounted. Production Release builds omit the hook.
 
 ## Host clocks and image caches
 
