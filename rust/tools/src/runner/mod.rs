@@ -141,6 +141,7 @@ struct Prepared<'a> {
     compiled: Document,
     functions: Functions,
     translations: Arc<Translations>,
+    counted: Option<Arc<std::collections::HashMap<String, String>>>,
     bytes: Vec<u8>,
     registry: &'a Libraries,
     trust: loom_compiler::Trust,
@@ -571,6 +572,7 @@ impl<'a> Runner<'a> {
         Ok(Prepared {
             sites: vec![],
             translations: self.translations.clone(),
+            counted: None,
             bytes: doc.encoded().map_err(str::to_string)?,
             compiled: doc,
             functions,

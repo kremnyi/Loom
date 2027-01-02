@@ -291,14 +291,14 @@ impl<'a> Host<'a> {
                 if !self.allow_recording {
                     Err(Error::new("disabled", DISABLED_RECORDING))
                 } else {
-                    self.replay(request, false)
+                    self.replay(screen, request, false)
                 }
             }
             Command::Step => {
                 if !self.allow_recording {
                     Err(Error::new("disabled", DISABLED_RECORDING))
                 } else {
-                    self.replay(request, true)
+                    self.replay(screen, request, true)
                 }
             }
             Command::Shot => self.shot(screen, request),
@@ -781,6 +781,7 @@ impl<'a> Host<'a> {
 
     fn replay(
         &mut self,
+        screen: &Screen<'_>,
         request: &crate::inspector::Request,
         is_step: bool,
     ) -> Result<Record, Error> {
@@ -848,6 +849,8 @@ impl<'a> Host<'a> {
                 .and_then(|e| e.recording.as_mut())
                 .ok_or_else(|| Error::new("recording", "Start a recording first"))?;
             super::record::with_page(&file, self.env, |prepared| {
+                prepared.translations = screen.translations.clone();
+                prepared.counted = screen.counted.clone();
                 rec.replay_on(
                     prepared,
                     &scenario,

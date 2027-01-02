@@ -640,7 +640,7 @@ fn screens_open_and_close_as_a_stack() {
 #[test]
 fn opened_pages_keep_their_own_translations() {
     let directory = Folder::new();
-    let session = Session::start(true);
+    let session = Session::start_with_recording(MAIN, true);
     for (name, translation) in [
         ("first", "First translation"),
         ("second", "Second translation"),
@@ -648,10 +648,20 @@ fn opened_pages_keep_their_own_translations() {
         let folder = directory.join(name);
         fs::create_dir(&folder).unwrap();
         let page = folder.join("page.loom");
-        fs::write(&page, r#"Text(l10n("Shared key"))"#).unwrap();
+        fs::write(
+            &page,
+            r#"VStack {
+    Text(l10n("Shared key"))
+    Text(l10n("Folders_other", 1))
+    Text(l10n("Folders", 3))
+}"#,
+        )
+        .unwrap();
         fs::write(
             folder.join("Localizable.strings"),
-            format!(r#""Shared key" = "{translation}";"#),
+            format!(r#""Shared key" = "{translation}";
+"Folders_one" = "%1$d Folder ({name})";
+"Folders_other" = "%1$d Folders ({name})";"#),
         )
         .unwrap();
         let route = loom_tools::protocol::encode(&Value::string(&page.to_string_lossy()));
@@ -664,10 +674,19 @@ fn opened_pages_keep_their_own_translations() {
             !session.text_shown("Shared key"),
             "{name}: rendered the key"
         );
+        assert!(session.text_shown(&format!("1 Folder ({name})")));
+        assert!(session.text_shown(&format!("3 Folders ({name})")));
+        session.ok("record_start", "");
+        session.ok("record_stop", "");
+        let replay = session.ok("replay", "");
+        assert_eq!(replay.field("matched"), &Value::Bool(true), "{name}");
+        assert_eq!(replay.field("anonymized"), &Value::Bool(true));
     }
     session.ok("back", "");
     assert!(session.text_shown("First translation"));
     assert!(!session.text_shown("Second translation"));
+    fs::remove_file(directory.join("first/Localizable.strings")).unwrap();
+    assert_eq!(session.ok("replay", "").field("matched"), &Value::Bool(true));
 }
 
 #[test]

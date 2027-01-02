@@ -211,8 +211,8 @@ pub(super) struct Screen<'a> {
     pub sites: &'a [super::Site],
     functions: &'a super::Functions,
     strings: Vec<(&'a str, &'a str)>,
-    counted: Option<Arc<HashMap<String, String>>>,
-    translations: &'a Arc<Translations>,
+    pub(super) counted: Option<Arc<HashMap<String, String>>>,
+    pub(super) translations: &'a Arc<Translations>,
     system: Option<&'a crate::check::System>,
     pub viewport: Viewport<'a>,
     pub doc: &'a Document,
@@ -399,7 +399,7 @@ impl Screen<'_> {
             let counted = surface.is_window.then(|| {
                 let own = strings.iter().map(|&(key, text)| (key.into(), text.into()));
                 Arc::new(own.collect())
-            });
+            }).or_else(|| p.counted.clone());
             let symbols = symbols.as_ref().map(|draws| draws as &(dyn Fn(&str) -> bool + Sync));
             let environment = environment(p, &strings, counted.as_ref(), &mocks, symbols, palette.as_deref())?.with_test_clock_order();
             let environment = if simulate_mocks { environment.with_source_host(&mocks) } else { environment };
