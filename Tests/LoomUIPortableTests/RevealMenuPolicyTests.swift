@@ -1,18 +1,13 @@
-import LoomCompiler
-import LoomCore
 @testable import LoomUI
 import XCTest
 
 final class RevealMenuPolicyTests: XCTestCase {
-    func testMenuVisibilityAndLabels() {
-        typealias Policy = LoomMenuVisibilityPolicy
-        let items: [(Bool, String?)?] = [nil, (true, nil), (false, "edit")]
-        XCTAssertFalse(Policy.isShown(items, excluding: ["edit"]) { $0 })
-        XCTAssertTrue(Policy.isShown(items, excluding: []) { $0 })
-        let title = String(repeating: "é", count: 30)
-        XCTAssertEqual(Policy.title(title + "!", removeTail: true), title + "…")
-        XCTAssertEqual(Policy.title(title + "!", removeTail: false), title + "!")
-        XCTAssertFalse(Policy.equal(title, true, to: title, false))
+    func testMenuLabels() {
+        let title = String(repeating: "é", count: 30), item = ContextMenuItem(title + "!")
+        XCTAssertEqual(item.title, title + "…")
+        XCTAssertEqual(ContextMenuItem(title + "!", removeTail: false).title, title + "!")
+        XCTAssertEqual(item, ContextMenuItem(title + "!"))
+        XCTAssertNotEqual(ContextMenuItem(title + "!", state: .on), item)
         XCTAssertEqual(LoomContextMenuKeyEquivalent.cmdc.rawValue, "⌘C")
     }
 }

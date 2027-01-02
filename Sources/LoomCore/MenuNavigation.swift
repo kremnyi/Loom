@@ -38,15 +38,10 @@ public struct LoomMenuEntry {
 }
 
 public enum LoomMenuNavigation {
-    package struct ReturnKey {
-        package let prefix: String
-        package init(control: Bool, option: Bool, shift: Bool, command: Bool) {
-            prefix = (control ? "⌃" : "") + (option ? "⌥" : "") + (shift ? "⇧" : "") + (command ? "⌘" : "")
-        }
-        package init(_ flags: LoomModifierFlags) {
-            self.init(control: flags.contains(.control), option: flags.contains(.option), shift: flags.contains(.shift), command: flags.contains(.command))
-        }
-        package func label(for key: String) -> String? { key == "\r" ? prefix + "↩" : key == "\u{3}" ? prefix + "⌤" : nil }
+    public static func returnKeyEquivalent(key: String, modifiers: LoomModifierFlags) -> String? {
+        guard key == "\r" || key == "\u{3}" else { return nil }
+        let marks: [(LoomModifierFlags, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+        return marks.filter { modifiers.contains($0.0) }.map(\.1).joined() + (key == "\r" ? "↩" : "⌤")
     }
 
     package static func typed(_ characters: String) -> String {

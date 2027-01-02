@@ -14,7 +14,7 @@ final class MenuKeyPressTests: XCTestCase {
         for code: UInt16 in [36, 76] {
             let press = LoomMenuStroke(key(code, "\r", [.command, .shift]))
             XCTAssertEqual(LoomKeyNames.navigation(press.code), "return")
-            XCTAssertEqual(LoomMenuNavigation.ReturnKey(.init(rawValue: UInt(press.modifiers))).prefix, "⇧⌘")
+            XCTAssertEqual(LoomMenuNavigation.returnKeyEquivalent(key: "\r", modifiers: .init(rawValue: UInt(press.modifiers))), "⇧⌘↩")
         }
         XCTAssertNotEqual(LoomKeyNames.navigation(LoomMenuStroke(key(0, "a", [.command, .shift])).code), "return")
     }

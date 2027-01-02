@@ -53,6 +53,8 @@ final class PortableMenuTests: HeldMotionTestCase {
 
     func testArrowsAndReturnPickARow() throws {
         let menu = try open(three)
+        menu.name = "edit"
+        XCTAssertEqual([LoomMenuPresenter.isShown, LoomMenuPresenter.isShown(excluding: ["edit"])], [true, false])
         XCTAssertTrue(key(125))
         XCTAssertTrue(key(125))
         XCTAssertEqual(menu.levels[0].selected, 1)
@@ -60,6 +62,7 @@ final class PortableMenuTests: HeldMotionTestCase {
         XCTAssertTrue(key(36))
         XCTAssertEqual(picked, [[1]])
         XCTAssertEqual(closed, 1)
+        XCTAssertFalse(LoomMenuPresenter.isShown)
         XCTAssertFalse(key(125), "a closed menu takes no keys")
     }
 

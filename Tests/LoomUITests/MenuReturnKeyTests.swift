@@ -20,7 +20,7 @@ final class MenuReturnKeyTests: XCTestCase {
         let press = LoomMenuStroke(event(76, [.command, .shift, .capsLock, .numericPad, .function]))
         XCTAssertEqual(LoomKeyNames.navigation(press.code), "return")
         XCTAssertTrue(press.down)
-        XCTAssertEqual(LoomMenuNavigation.ReturnKey(.init(rawValue: UInt(press.modifiers))).prefix, "⇧⌘")
+        XCTAssertEqual(LoomMenuNavigation.returnKeyEquivalent(key: "\r", modifiers: .init(rawValue: UInt(press.modifiers))), "⇧⌘↩")
     }
 
     func testNonReturnAndKeyUpEventsAreNoReturn() {

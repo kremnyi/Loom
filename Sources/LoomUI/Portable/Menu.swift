@@ -159,7 +159,7 @@ public final class LoomMenuPresenter {
     package static var front: AnyObject? { shown.last { $0.active != nil }?.active }
 
     public static func isShown(excluding names: [String]) -> Bool {
-        LoomMenuVisibilityPolicy.isShown(shown, excluding: names) { ($0.isClosed, $0.name) }
+        shown.contains { !$0.isClosed && !($0.name.map(names.contains) ?? false) }
     }
 
     public static func closeAll() { for presenter in shown { presenter.close() } }
@@ -415,17 +415,12 @@ public final class LoomMenuPresenter {
 
     private func openingRow(at point: CGPoint, event: Int) -> (Int, Int)? {
         let covered = event == LoomMenuEventPress && levels.first?.contains(point) == true
-        var inside = false
-        let hit = LoomMenuPointer.openingPressTarget(dragged: !isClosed, levels: levels.indices, contains: {
-            let content = levels[$0].content
-            return content.bounds.contains(content.point(fromScreen: point))
-        }, row: { index in
-            inside = true
-            let content = levels[index].content
-            return pointerRows(in: content, level: index, at: content.point(fromScreen: point), event: event, covered: covered).hovered
-        })
-        if !inside, event != LoomMenuEventHit { _ = send(event) { $0.covered = covered } }
-        return hit
+        guard let index = levels.lastIndex(where: { $0.content.bounds.contains($0.content.point(fromScreen: point)) }) else {
+            if event != LoomMenuEventHit { _ = send(event) { $0.covered = covered } }
+            return nil
+        }
+        let content = levels[index].content
+        return pointerRow(in: content, level: index, at: content.point(fromScreen: point), event: event, covered: covered).map { (index, $0) }
     }
 
     private func releaseOpeningPress(_ target: (Int, Int)?) {
@@ -600,14 +595,13 @@ public final class LoomMenuPresenter {
         return parts.count == 3 ? (parts[0], parts[1], parts[2], start, blur) : nil
     }
 
-    func pointerRows(in content: any LoomPageView, level: Int, at point: CGPoint, includingHighlight: Bool = false, event: Int = LoomMenuEventHit, covered: Bool = false) -> (hovered: Int?, highlighted: Int?) {
+    private func pointerRow(in content: any LoomPageView, level: Int, at point: CGPoint, event: Int = LoomMenuEventHit, covered: Bool = false) -> Int? {
         let step = send(event, level) {
             $0.covered = covered
             $0.pointer.page = content.presentedPage?.id ?? 0
             ($0.pointer.x, $0.pointer.y) = (point.x, point.y)
-            $0.pointer.handles = includingHighlight
         }.step
-        return (row(step.hovered), row(step.selected))
+        return row(step.hovered)
     }
 
     func pointerMoved(in level: Level, at mouse: CGPoint = LoomMenuScreen.pointer, rested: Bool = false) {
@@ -666,7 +660,7 @@ public final class LoomMenuPresenter {
                 let entries = LoomMenuEntry.purify(entries)
                 guard let self, let level, !self.isClosed, let at = self.levels.firstIndex(where: { $0 === level }) else { return }
                 let current = level.entries.indices.contains(row) ? level.entries[row] : nil
-                let under = self.pointerRows(in: level.content, level: at, at: level.content.point(fromScreen: LoomMenuScreen.pointer)).hovered ?? -1
+                let under = self.pointerRow(in: level.content, level: at, at: level.content.point(fromScreen: LoomMenuScreen.pointer)) ?? -1
                 let answer = self.send(LoomMenuEventLoaded, at, row) {
                     $0.arrival = LoomMenuArrival(request: request, under: under, nonempty: !entries.isEmpty,
                                                  sameSource: current?.source === source, hasSource: source != nil)

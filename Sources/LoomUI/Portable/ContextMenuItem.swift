@@ -4,6 +4,10 @@ import LoomCore
 import LoomCoreAnimationCA
 #endif
 
+public enum LoomContextMenuKeyEquivalent: String {
+    case none = "", cmds = "⌘S", cmdc = "⌘C", cmde = "⌘E", cmdr = "⌘R"
+}
+
 public protocol ContextMenuSource: AnyObject {
     var items: [ContextMenuItem] { get set }
     var parentItem: ContextMenuItem? { get }
@@ -38,7 +42,7 @@ open class ContextMenuItem: NSObject {
 
     open override func isEqual(_ object: Any?) -> Bool {
         guard let item = object as? ContextMenuItem else { return false }
-        return LoomMenuVisibilityPolicy.equal(item.title, item.state, to: title, state)
+        return item.title == title && item.state == state
     }
 
     public typealias KeyEquiavalent = LoomContextMenuKeyEquivalent
@@ -69,7 +73,7 @@ open class ContextMenuItem: NSObject {
         (self.handler, self.hover, self.destructive, self.itemImage) = (handler, hover, destructive, itemImage)
         (self.removeTail, self.overrideWidth, keyEquivalentValue) = (removeTail, overrideWidth, keyEquivalent)
         (self.titleSpans, self.locked, self.image, self.state) = (titleSpans, locked, image, state ?? .off)
-        self.title = LoomMenuVisibilityPolicy.title(title, removeTail: removeTail)
+        self.title = removeTail && title.count > 30 ? String(title.prefix(30)) + "…" : title
         super.init()
     }
 
