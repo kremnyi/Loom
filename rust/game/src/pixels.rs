@@ -124,17 +124,29 @@ impl PixelArt {
     }
 
     pub fn encoded(&self) -> String {
-        let mut text = String::with_capacity(64);
-        let mut rest = self.indices.as_slice();
-        while let Some(&color) = rest.first() {
-            let run = run(rest, color);
-            if run > 1 {
-                push_number(run, &mut text);
-            }
-            text.extend(char::from_u32(65 + u32::from(color)));
-            rest = &rest[run..];
+        let indices = self.indices.as_slice();
+        if indices.is_empty() {
+            return String::new();
         }
-        text
+        let mut out = Vec::with_capacity(indices.len().clamp(64, 1024));
+        let mut i = 0;
+        let len = indices.len();
+        while i < len {
+            let color = indices[i];
+            let mut run_len = 1;
+            if i + 1 < len && indices[i + 1] == color {
+                run_len = run(&indices[i..], color);
+                push_number_bytes(run_len, &mut out);
+            }
+            if color <= 62 {
+                out.push(b'A' + color);
+            } else if let Some(ch) = char::from_u32(65 + u32::from(color)) {
+                let mut buf = [0u8; 4];
+                out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+            }
+            i += run_len;
+        }
+        String::from_utf8(out).unwrap_or_default()
     }
 
     pub fn decode(text: &str, width: usize, height: usize, colors: usize) -> Option<Vec<u8>> {
@@ -188,7 +200,11 @@ impl PixelArt {
 }
 
 fn run(cells: &[u8], color: u8) -> usize {
-    let short = cells.iter().take(16).take_while(|&&other| other == color).count();
+    let limit = cells.len().min(16);
+    let mut short = 2;
+    while short < limit && cells[short] == color {
+        short += 1;
+    }
     if short < 16 {
         return short;
     }
@@ -197,9 +213,21 @@ fn run(cells: &[u8], color: u8) -> usize {
     length + cells[length..].iter().take_while(|&&other| other == color).count()
 }
 
-fn push_number(number: usize, text: &mut String) {
-    if number >= 10 {
-        push_number(number / 10, text);
+fn push_number_bytes(mut number: usize, out: &mut Vec<u8>) {
+    if number < 10 {
+        out.push(b'0' + number as u8);
+        return;
     }
-    text.push(char::from(b'0' + (number % 10) as u8));
+    if number < 100 {
+        out.extend_from_slice(&[b'0' + (number / 10) as u8, b'0' + (number % 10) as u8]);
+        return;
+    }
+    let mut buf = [0u8; 20];
+    let mut pos = buf.len();
+    while number > 0 {
+        pos -= 1;
+        buf[pos] = b'0' + (number % 10) as u8;
+        number /= 10;
+    }
+    out.extend_from_slice(&buf[pos..]);
 }
