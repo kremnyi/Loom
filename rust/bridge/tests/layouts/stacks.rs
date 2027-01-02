@@ -518,6 +518,24 @@ VStack {
 }
 
 #[test]
+fn a_field_that_tells_its_geometry_follows_the_state_as_a_new_one_and_stays_the_same_view() {
+    let source = r#"state draft = ""
+state geometry = nil
+TextField("Message", text: $draft).geometry($geometry).opacity(draft == "" ? 0.5 : 1).scale(draft == "" ? 1 : 1.25).id("field")"#;
+    let open = |draft: &str| open(source, &[("draft", draft.into())], [100., 60.], PLAIN);
+    let shown = |view: &View| [PropKey::Binding, PropKey::Opacity, PropKey::Scale].map(|key| view.value_of("field", key).unwrap());
+    let mut view = open("");
+    let field = view.identity(view.named("field"));
+    for (draft, opacity, scale) in [("hello", 1.into(), 1.25.into()), ("", 0.5.into(), 1.into())] {
+        view.change("draft", draft);
+        assert_eq!(shown(&view), [draft.into(), opacity, scale]);
+        let new = open(draft);
+        assert_eq!((shown(&view), view.value("geometry")), (shown(&new), new.value("geometry")));
+        assert_eq!(view.identity(view.named("field")), field);
+    }
+}
+
+#[test]
 fn rows_of_two_loops_over_one_list_keep_their_own_keys() {
     let content = "ScrollView(.horizontal) { Rect().frame(width: 900, height: 20) }.frame(height: 20)";
     let list_of = |key: &str| format!("ScrollView {{ List(spacing: 0) {{ for row in rows key row.{key} {{ {content} }}.rowHeight(20) }} }}.frame(height: 100)");

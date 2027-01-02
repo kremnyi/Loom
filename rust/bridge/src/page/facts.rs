@@ -197,6 +197,8 @@ ZStack(alignment: .topLeading) {
             facts("state n = 0\nText(\"a\").onHover() { n = 1 }.onPress() { n = 2 }"),
             HEARS_HOVER | HEARS_PRESS
         );
+        assert_eq!(facts("state box = nil\nRect().geometry($box)"), BINDS_GEOMETRY);
+        assert_eq!(facts("state y = 0\nScrollView(offset: $y) { Rect() }"), BINDS_GEOMETRY);
         assert_eq!(facts(r#"Pager { Text("a") }"#), PAGES);
     }
 }

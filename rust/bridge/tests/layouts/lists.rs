@@ -1095,5 +1095,45 @@ ScrollView {
     assert_eq!(view.value("phases"), Value::list(vec![]));
 }
 
+#[test]
+fn an_offset_and_the_geometry_of_one_scroll_view_are_reported_once_when_it_is_shown() {
+    let source = r#"state offset = -1
+state geometry = nil
+state changes = []
+ScrollView(offset: $offset) { Text("Content").frame(height: 300) }.geometry($geometry).onChange { changes.append(newValue) }"#;
+    let mut view = View::new(source, &[], Opening { trust: model::Trust::Untrusted, size: [100., 60.], ..CHAT });
+    let scroll = view.first(Kind::Scroll);
+    for (is_shown, offset, reported) in [(true, 0, 0), (false, 40, 0), (true, 40, 40), (true, 40, 40)] {
+        view.surface.layout_only = !is_shown;
+        view.scroll(scroll, [0., f64::from(offset)], false);
+        let geometry = view.value("geometry");
+        assert_eq!((view.value("offset"), geometry.as_record().unwrap().get("y")), (reported.into(), Some(&reported.into())));
+    }
+    assert_eq!(view.value("changes"), list([0, 40]));
+}
+
+#[test]
+fn rows_report_their_geometry_in_order_and_again_when_they_return() {
+    let source = r#"state geometry = nil
+state reports = []
+ScrollView {
+    List(spacing: 0) {
+        for i in range(10) key i {
+            Text("Item \(i)").frame(height: 20).geometry($geometry).id("item-\(i)").onChange { reports.append(i) }
+        }.rowHeight(20)
+    }
+}"#;
+    let mut view = View::new(source, &[], Opening { size: [100., 60.], ..CHAT });
+    view.build([]);
+    view.set("reports", Value::list(vec![]));
+    view.build([3, 8]);
+    let kept = view.identity(view.named("item-8"));
+    for (rows, reports) in [(vec![3, 8], vec![3, 8]), (vec![8], vec![3, 8]), (vec![3, 8], vec![3, 8, 3])] {
+        view.build(rows.clone());
+        assert_eq!((view.rows(0), view.value("reports")), (rows, list(reports)));
+        assert_eq!(view.identity(view.named("item-8")), kept);
+    }
+}
+
 #[path = "stability.rs"]
 mod stability;
