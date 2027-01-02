@@ -41,7 +41,6 @@ public final class LoomHostLayout {
             while !reader.isAtEnd {
                 guard let index = reader.count(), let node = reader.count(), let frame = reader.rect(), page.measuredElement(index, node, frame) != nil else { return .zero }
             }
-            page.root.awaitsMeasure = false
             measureCount &+= count
         }
         return reader.isAtEnd ? size : .zero

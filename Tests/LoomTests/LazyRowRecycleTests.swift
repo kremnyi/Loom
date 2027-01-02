@@ -35,7 +35,7 @@ final class LazyRowRecycleTests: XCTestCase {
         var pagerKeep: Int
         var revealed: String
         var sticksToBottom: Bool
-        var awaitsMeasure: Bool
+        var awaitsLayout: Bool
         var rendered: Bool
         var children: [Transient]
     }
@@ -43,7 +43,7 @@ final class LazyRowRecycleTests: XCTestCase {
     private func transient(_ e: Element) -> Transient {
         Transient(kind: e.kind, scrollOffset: e.scrollOffset, contentSize: e.contentSize, fitsChoice: e.fitsChoice,
                   pagerOffset: e.pagerOffset, pagerKeep: e.pagerKeep, revealed: e.revealed ?? "",
-                  sticksToBottom: e.sticksToBottom, awaitsMeasure: e.awaitsMeasure, rendered: e.rendered,
+                  sticksToBottom: e.sticksToBottom, awaitsLayout: e.awaitsLayout, rendered: e.rendered,
                   children: e.children.map(transient))
     }
 

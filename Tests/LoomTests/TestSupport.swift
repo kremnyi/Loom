@@ -165,14 +165,14 @@ extension LoomHostLayout {
         var paths: [ObjectIdentifier: [Value]] = [:]
         guard runtime.prepareLayout(self), let path = runtime.pagePath(to: element, &paths) else { XCTFail("Missing page element"); return .zero }
         defer { runtime.measuring = nil }
-        var request: [Value] = [.string("hostElement"), .list(path), .double(proposal.width), .double(proposal.height), .bool(element.kind == .text && element.awaitsMeasure)]
+        var request: [Value] = [.string("hostElement"), .list(path), .double(proposal.width), .double(proposal.height), .bool(element.kind == .text && element.awaitsLayout)]
         if let origin { request += [.double(origin.x), .double(origin.y)] }
         guard var reply = runtime.handle?.observe(request), let size = reply.size(), let frame = reply.rect(), let count = reply.count(), reply.isAtEnd else { XCTFail("Missing element layout"); return .zero }
         measureCount += count
         if origin != nil {
             _ = runtime.adoptFrames(runtime, placed: true)
             element.frame = frame
-        } else { element.awaitsMeasure = false }
+        } else { element.awaitsLayout = false }
         return size
     }
 

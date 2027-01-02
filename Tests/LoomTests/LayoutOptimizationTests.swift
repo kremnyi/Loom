@@ -64,8 +64,7 @@ final class LayoutOptimizationTests: XCTestCase {
             let frame = CGRect(x: x, y: 4, width: 18.5, height: 40.5)
             engine.place(runtime, outer, frame)
             assertFrame(outer.frame, frame, at: "outer placed at \(x)")
-            XCTAssertFalse(outer.needsLayout)
-            XCTAssertFalse(outer.subtreeNeedsLayout)
+            XCTAssertFalse(outer.awaitsLayout)
             XCTAssertFalse(outer.dirty.contains(.moved))
             XCTAssertEqual(widths, [15, 100, .greatestFiniteMagnitude, 16])
         }
@@ -97,8 +96,7 @@ final class LayoutOptimizationTests: XCTestCase {
         engine.place(runtime, text, frame)
         assertFrame(text.frame, frame, at: "placement re-entry outer text")
         for (name, ancestor) in [("parent", parent), ("root", root)] {
-            XCTAssertFalse(ancestor.needsLayout, "placement re-entry \(name) needsLayout")
-            XCTAssertFalse(ancestor.subtreeNeedsLayout, "placement re-entry \(name) subtreeNeedsLayout")
+            XCTAssertFalse(ancestor.awaitsLayout, "placement re-entry \(name) awaitsLayout")
         }
         assertFrame(nested.root.frame, CGRect(x: 0, y: 0, width: 60, height: 20), at: "placement re-entry nested text")
     }

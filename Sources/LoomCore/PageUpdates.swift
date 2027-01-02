@@ -49,7 +49,7 @@ public final class LoomLayoutSession {
 
     private func prepareLayout() {
         if let layoutScale, layoutScale != engine.scale {
-            runtime.root.invalidateSubtreeLayout()
+            runtime.root.subtreeInvalidated = true
         }
         layoutScale = engine.scale
         guard fonts != LoomTextShapers.revision else { return }
@@ -75,7 +75,6 @@ public final class LoomLayoutSession {
                 guard atTop(e) else { return nil }
                 if !e.hasStyleContentInsets, e.contentInsetTop != top {
                     e.contentInsetTop = top
-                    e.invalidateLayout()
                     changed.insert(ObjectIdentifier(e))
                 }
                 return e

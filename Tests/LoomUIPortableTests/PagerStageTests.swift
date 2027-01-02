@@ -290,7 +290,7 @@ final class PagerStageTests: XCTestCase {
 
     func testAChangedNeighbourIsLaidOutBeforeItMoves() throws {
         let stage = try stage()
-        stage.pages[1].awaitsMeasure = true
+        stage.pages[1].awaitsLayout = true
         stage.trackPager(stage.pager, -30)
         XCTAssertEqual(stage.takeLog(), ["layout", "scroll 0"])
         XCTAssertEqual(stage.pager.pagerOffset, -30)
@@ -301,7 +301,7 @@ final class PagerStageTests: XCTestCase {
     func testANeighbourThatIsAlreadyShownWaitsForItsLayoutWithoutScrolling() throws {
         let stage = try stage()
         stage.pages[1].rendered = true
-        stage.pages[1].awaitsMeasure = true
+        stage.pages[1].awaitsLayout = true
         stage.trackPager(stage.pager, -30)
         XCTAssertEqual(stage.takeLog(), ["layout"])
         XCTAssertEqual(stage.pager.pagerOffset, -30)
@@ -314,16 +314,16 @@ final class PagerStageTests: XCTestCase {
         stage.layOut()
         XCTAssertTrue(stage.engine.hasDeferredResize)
         XCTAssertEqual(stage.pages[1].frame.width, 200)
-        XCTAssertTrue(stage.pages[1].awaitsMeasure)
+        XCTAssertTrue(stage.pages[1].awaitsLayout)
         stage.trackPager(stage.pager, -30)
         XCTAssertEqual(stage.takeLog(), ["layout", "scroll 0"])
-        XCTAssertFalse(stage.pages[1].awaitsMeasure)
+        XCTAssertFalse(stage.pages[1].awaitsLayout)
         XCTAssertEqual(stage.pages[1].frame.width, 160)
     }
 
     func testASelectionThatChangesDuringTheLayoutDropsTheStep() throws {
         let stage = try stage()
-        stage.pages[1].awaitsMeasure = true
+        stage.pages[1].awaitsLayout = true
         stage.whileLayingOut = { stage.runtime.set("page", .int(1)) }
         stage.trackPager(stage.pager, -30)
         XCTAssertEqual(stage.pager.selectedPage, 1)
@@ -332,7 +332,7 @@ final class PagerStageTests: XCTestCase {
 
     func testPagesThatChangeDuringTheLayoutDropTheStep() throws {
         let stage = try stage()
-        stage.pages[1].awaitsMeasure = true
+        stage.pages[1].awaitsLayout = true
         stage.whileLayingOut = { stage.runtime.set("count", .int(4)) }
         stage.trackPager(stage.pager, -30)
         XCTAssertEqual(stage.pager.pageCount, 4)

@@ -40,7 +40,7 @@ extension Element {
             contentSize = content; scrollOffset = CGPoint(x: x, y: y)
             contentLead = lead
         }
-        if placed { (needsLayout, subtreeNeedsLayout, awaitsMeasure) = (false, false, flags & 16 == 0) }
+        if placed { awaitsLayout = flags & 16 == 0 }
         if flags & 32 != 0 {
             guard let shown = reader.count(), let keep = reader.count(), let offset = reader.double(), let reveal = reader.double() else { return false }
             pagerShown = Int(Int32(truncatingIfNeeded: shown))
@@ -98,7 +98,7 @@ extension Element {
         if kind == .fits, let choice { fitsChoice = choice }
         guard let rendered else { return }
         self.rendered = rendered
-        (needsLayout, subtreeNeedsLayout, awaitsMeasure) = (!measured, false, !measured)
+        awaitsLayout = !measured
     }
 
     package func moveSlot(_ rect: CGRect, under above: Element?) { adoptSlot(rect, under: above); styleStamp &+= 1 }

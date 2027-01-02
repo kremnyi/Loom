@@ -50,7 +50,7 @@ extension LoomView {
         guard layoutEngine.rightToLeft != rightToLeft else { return false }
         layoutEngine.rightToLeft = rightToLeft
         syncEnvironmentDirection()
-        runtime.root.invalidateSubtreeLayout()
+        runtime.root.subtreeInvalidated = true
         return true
     }
 }

@@ -277,7 +277,7 @@ final class LoomPlainSurface: LoomViewSurface {
         let refonts = !measurer.theme.sameFonts(theme)
         measurer.theme = theme
         if refonts { measurer.reset() }
-        session.runtime.root.invalidateSubtreeLayout()
+        session.runtime.root.subtreeInvalidated = true
     }
 }
 

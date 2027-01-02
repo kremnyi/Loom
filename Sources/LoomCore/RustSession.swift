@@ -279,7 +279,7 @@ public final class LoomRustSession {
     package private(set) var layoutRevision = 1
     public func invalidateAllLayout() {
         layoutRevision &+= 1
-        root.invalidateSubtreeLayout()
+        root.subtreeInvalidated = true
         root.forEachInSubtree { e in
             e.textLayout = nil
             if e.isLazy { e.offsetsValid = false }
@@ -890,15 +890,6 @@ public final class LoomRustSession {
             if hosting {
                 if flags & 2 != 0 {
                     if !projectingRows, prior[index] != nil, self.pending.changed.isEmpty { element.dirty.subtract([.created, .inserted]) }
-                    if structural { element.invalidateLayout() }
-                    else {
-                        if layout {
-                            element.awaitsMeasure = true
-                            element.needsLayout = true
-                            element.subtreeNeedsLayout = true
-                            sequence(first: element, next: { $0.parent }).first { $0.parent?.isLazy == true }?.subtreeNeedsLayout = true
-                        }
-                    }
                     let fresh = prior[index] == nil
                     let report = fresh ? element.parent?.isLazy != true : !structural || element.dirty.isSubset(of: .moved)
                     element.dirty.formUnion(structural && !fresh ? [.paint, .layout, .children] : layout ? [.paint, .layout] : [.paint])

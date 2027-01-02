@@ -45,7 +45,6 @@ extension LoomView {
         guard let insets = scrollInsets, let scroll = scrollIndex.first(in: runtime), !scroll.hasStyleContentInsets else { return false }
         guard scroll.contentInsetTop != insets.top || scroll.contentInsetBottom != insets.bottom else { return false }
         (scroll.contentInsetTop, scroll.contentInsetBottom) = insets
-        scroll.invalidateLayout()
         return true
     }
 }

@@ -70,7 +70,7 @@ final class TextBackendTests: XCTestCase {
         let text = try XCTUnwrap(session.layout(in: CGSize(width: 300, height: 100)).children.first)
         func starts(rightToLeft: Bool) -> [CGFloat] {
             session.engine.rightToLeft = rightToLeft
-            session.runtime.root.invalidateSubtreeLayout()
+            session.runtime.root.subtreeInvalidated = true
             _ = session.layout(in: CGSize(width: 300, height: 100))
             return fonts.box(text, maxWidth: 108).origins.map(\.x)
         }

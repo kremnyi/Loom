@@ -25,7 +25,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
     package private(set) var secrets: [String: String] = [:]
     var privatePage: UInt64 = 0 { willSet { if privatePage != 0 && privatePage != newValue { loom_text_private_forget(privatePage) } } }
     var needsSweep: Bool { !waiting.isEmpty }
-    private var waiting: [ObjectIdentifier?: (element: Element?, images: Set<String>)] = [:]
+    private var waiting: [ObjectIdentifier?: Set<String>] = [:]
 
     public init(palette: Palette, images: Images) {
         (self.palette, self.images) = (palette, images)
@@ -36,8 +36,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
     }
 
     func sweep() {
-        for (key, (element, names)) in waiting where !names.allSatisfy(images.loading) {
-            element?.invalidateLayout()
+        for (key, names) in waiting where !names.allSatisfy(images.loading) {
             waiting[key] = nil
             imageRevision &+= 1
         }
@@ -95,7 +94,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
 
     func size(_ image: String, for element: Element?) -> CGSize? {
         if let size = images.size(image) { return size }
-        if images.loading(image) { waiting[element.map(ObjectIdentifier.init), default: (element, [])].images.insert(image) }
+        if images.loading(image) { waiting[element.map(ObjectIdentifier.init), default: []].insert(image) }
         return nil
     }
 

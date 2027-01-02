@@ -247,7 +247,7 @@ public final class Element {
     public internal(set) var parent: Element? { get { storedParent?.element } set { storedParent = newValue.map(UnownedElement.init); cachedLayoutParentKind = nil } }
     var storedKey: Value = .null
     public var dirty: Dirty = [.created]
-    private var storedBits = Element.layoutBit | Element.subtreeBit
+    private var storedBits: UInt8 = 0
     public internal(set) var key: Value {
         get { storedKey }
         set {
@@ -257,8 +257,6 @@ public final class Element {
     }
     public internal(set) var locals: [Value]
     static let renderedBit: UInt8 = 0x02
-    private static let layoutBit: UInt8 = 0x04
-    private static let subtreeBit: UInt8 = 0x08
     static let measuredBit: UInt8 = 0x20
 
     @inline(__always)
@@ -279,11 +277,10 @@ public final class Element {
         get { storage.frame }
         set { storage.frame = newValue }
     }
-    public internal(set) var awaitsMeasure: Bool { get { !bit(Element.measuredBit) } set { setBit(Element.measuredBit, !newValue) } }
-    public var awaitsLayout: Bool { awaitsMeasure || needsLayout || subtreeNeedsLayout }
+    public internal(set) var awaitsLayout: Bool { get { !bit(Element.measuredBit) } set { setBit(Element.measuredBit, !newValue) } }
     public var renderObject: AnyObject?
     public var textLayout: AnyObject?
-    var subtreeInvalidated = false
+    package var subtreeInvalidated = false
     public var rendered: Bool { get { bit(Element.renderedBit) } set { setBit(Element.renderedBit, newValue) } }
 
     package init(node: Int32, kind: NodeKind, locals: [Value] = []) {
@@ -310,7 +307,7 @@ public final class Element {
         }
         textLayout = nil
         frame = .zero
-        storedBits = Element.layoutBit | Element.subtreeBit
+        storedBits = 0
         hitFlags = 0
         subtreeInvalidated = false
         dirty = [.created]
@@ -353,29 +350,6 @@ public final class Element {
     public var isLazy: Bool { lazyRows != nil }
     package var hasExtendedStyle: Bool { storedStyle.rare != nil }
     public var rowCount: Int { lazyRows?.count ?? 0 }
-
-    public func invalidateSubtreeLayout() {
-        if storedParent == nil { subtreeInvalidated = true }
-        invalidateBranch()
-    }
-
-    public func invalidateLayout() {
-        storedBits |= Element.layoutBit
-        clearMeasurement()
-        var next = parent
-        while let e = next { e.clearMeasurement(); next = e.parent }
-    }
-
-    private func clearMeasurement() {
-        awaitsMeasure = true
-        storedBits |= Element.subtreeBit
-    }
-
-    private func invalidateBranch() {
-        storedBits |= Element.layoutBit
-        clearMeasurement()
-        for c in childStorage { c.invalidateBranch() }
-    }
 
     public var layoutChildren: [Element] {
         if let c = cachedLayoutChildren { return c.isEmpty ? [] : c }
@@ -450,8 +424,6 @@ public final class Element {
     }
 
     @usableFromInline let traits: UInt16
-    var needsLayout: Bool { get { bit(Element.layoutBit) } set { setBit(Element.layoutBit, newValue) } }
-    var subtreeNeedsLayout: Bool { get { bit(Element.subtreeBit) } set { setBit(Element.subtreeBit, newValue) } }
 
     public var layoutParentKind: NodeKind? {
         if let k = cachedLayoutParentKind { return k }
