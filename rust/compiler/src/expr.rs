@@ -119,8 +119,7 @@ impl Expr {
         let local = local as i32;
         self.calls
             || self.code.iter().any(|i| match i {
-                Instr::Local(l) | Instr::LocalField(l, _) => *l == local,
-                Instr::LocalIndex(a, b) => *a == local || *b == local,
+                Instr::Local(l) | Instr::LocalField(l, _) | Instr::LocalIndex(l, _) => *l == local,
                 Instr::Lifted(index, _) => local <= *index,
                 _ => false,
             })
@@ -250,4 +249,11 @@ fn expression_field_dependencies_match_assigned_values() {
     assert_eq!(widened.whole_deps(), [2]);
     assert_eq!(widened.deps(), [2, 3]);
     assert_eq!(plain.deps(), [2]);
+}
+
+#[test]
+fn reads_treats_local_index_second_operand_as_constant_index() {
+    let expr = Expr::new(vec![Instr::LocalIndex(0, 2)]);
+    assert!(expr.reads(0));
+    assert!(!expr.reads(2));
 }
