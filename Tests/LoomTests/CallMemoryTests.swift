@@ -26,10 +26,10 @@ final class CallMemoryTests: XCTestCase {
                 _ = runtime.flush()
             }
             XCTAssertEqual(texts(), ["1false,2false,3false", "1false,2false,3false!"])
-            XCTAssertNotNil(held)
+            XCTAssertNil(held)
             runtime.set("text", .null)
             _ = runtime.flush()
-            XCTAssertNil(held)
+            XCTAssertEqual(texts(), ["1true,2true,3true", "1true,2true,3true!"])
         }
     }
 }
