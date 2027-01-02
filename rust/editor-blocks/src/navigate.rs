@@ -340,21 +340,21 @@ impl Editor {
         let word = words(&self.text_of(&region)).into_iter().find(|word| local >= word.0 && local <= word.1);
         if let Some((from, to)) = word {
             (self.anchor, self.head) = (region.start + from, region.start + to);
-            self.table_selection = None;
+            (self.typed_as, self.table_selection) = (None, None);
         }
     }
 
     pub(crate) fn select_paragraph(&mut self, at: usize) {
         if let Some((region, _)) = self.document.text(at.min(self.document.size())) {
             (self.anchor, self.head) = (region.start, region.start + region.length);
-            self.table_selection = None;
+            (self.typed_as, self.table_selection) = (None, None);
         }
     }
 
     pub(crate) fn select_all(&mut self) {
         let first = self.document.node_starts().next().map_or_else(|| self.snap(0, true), |(node, _)| node);
         (self.anchor, self.head) = (first, self.snap(self.document.size(), false));
-        self.table_selection = None;
+        (self.typed_as, self.table_selection) = (None, None);
     }
 
     pub fn allows(&self, offer: Offer) -> bool {

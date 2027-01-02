@@ -5,7 +5,7 @@ use super::blocks::{
 };
 use super::bytes::Reader;
 use crate::tables::{MOST_COLUMNS, MOST_ROWS};
-use crate::{ClipMedia, Command, Field, Movement, TableAction, Target, Vertical};
+use crate::{ClipMedia, Command, Field, Movement, QuoteChoice, TableAction, Target, Vertical};
 
 pub(crate) const FIELDS: [Field; 4] = [Field::Text, Field::Language, Field::Author, Field::Title];
 pub(crate) const MOVEMENTS: [Movement; 8] = [
@@ -18,6 +18,7 @@ pub(crate) const MOVEMENTS: [Movement; 8] = [
     Movement::DocumentStart,
     Movement::DocumentEnd,
 ];
+pub(crate) const QUOTE_CHOICES: [QuoteChoice; 3] = [QuoteChoice::Quote, QuoteChoice::PullQuote, QuoteChoice::CodeBlock];
 pub(crate) const CLIP_MEDIA: [ClipMedia; 2] = [ClipMedia::Withheld, ClipMedia::Allowed];
 
 fn pair(input: &mut Reader) -> Option<(usize, usize)> {
@@ -145,6 +146,7 @@ pub(crate) fn read_command(input: &mut Reader) -> Option<Command> {
         66 => Command::EndTyping,
         67 => Command::ClearChosen,
         68 => Command::DeleteUpTo { place: input.size()?, forward: input.flag()? },
+        69 => Command::QuoteMenu(input.choice(&QUOTE_CHOICES)?),
         _ => return None,
     })
 }

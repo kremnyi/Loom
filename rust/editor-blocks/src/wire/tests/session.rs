@@ -326,3 +326,25 @@ fn a_paragraph_style_takes_the_chosen_font_off_and_keeps_the_rest() {
         assert_eq!(seen(&editor, 0), before, "{style:?}");
     }
 }
+
+#[test]
+fn an_unchanged_editor_writes_its_opening_as_the_same_bytes() {
+    let marks = every_mark();
+    let numbered = |name: &str, number: u32| paragraph(name, "text", number);
+    let mut blocks: Vec<Block> = (1..=9).rev().map(|number| numbered(&format!("p{number}"), number)).collect();
+    blocks.extend(every_block());
+    let document = Document { blocks, direction: Direction::Auto };
+    let query = packet(2, &[], |out| out.byte(13));
+    let mut editor = opened(&document, &marks).unwrap();
+    editor.lay(&packet(3, &[], |_| {})).unwrap();
+    let first = editor.lay(&query).unwrap();
+    assert_eq!(editor.lay(&query).as_ref(), Some(&first));
+    assert_eq!(opened(&document, &marks).unwrap().lay(&query).as_ref(), Some(&first));
+    editor.lay(&command(&Command::Select { anchor: 2, head: 30 }, &[])).unwrap();
+    assert_eq!(editor.lay(&query).as_ref(), Some(&first));
+    editor.lay(&command(&Command::Select { anchor: 3, head: 3 }, &[])).unwrap();
+    editor.lay(&command(&Command::InsertText("b".into()), &[])).unwrap();
+    assert_ne!(editor.lay(&query).as_ref(), Some(&first));
+    editor.lay(&command(&Command::Undo, &[])).unwrap();
+    assert_eq!(editor.lay(&query).as_ref(), Some(&first));
+}

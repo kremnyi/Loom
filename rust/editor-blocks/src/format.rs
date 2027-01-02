@@ -7,7 +7,7 @@ use crate::editor::Joins;
 use crate::positions::length;
 use crate::runs::{join, replace, slice};
 use crate::tree::{Stack, Step, Text};
-use crate::{Block, BlockId, Editor, Field, Kind, List, Marker, Paragraph, Run, Style};
+use crate::{Block, BlockId, Editor, Field, Kind, List, Marker, Paragraph, QuoteChoice, Run, Style};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
@@ -75,7 +75,7 @@ impl Editor {
     }
 
     pub(crate) fn type_as(&mut self, number: u32) {
-        if !self.has_selection() && self.typing_number().is_some() {
+        if self.typing_number().is_some() {
             self.typed_as = Some(number);
         }
     }
@@ -294,6 +294,28 @@ impl Editor {
         Some((*touched.first()?, *touched.last()?))
     }
 
+    pub(crate) fn quote_menu(&mut self, choice: QuoteChoice) {
+        let code = choice != QuoteChoice::CodeBlock && self.code_at_caret().is_some();
+        let pull = choice != QuoteChoice::PullQuote
+            && self.document.top(self.from()).is_some_and(|(.., block)| matches!(block.kind, Kind::PullQuote { .. }));
+        if code || pull {
+            let before = self.document.blocks.clone();
+            if code {
+                self.make_code_block();
+            } else {
+                self.make_pull_quote();
+            }
+            self.continues_composition = self.document.blocks != before;
+        }
+        match choice {
+            QuoteChoice::Quote => self.wrap_in_quote(),
+            QuoteChoice::PullQuote => self.make_pull_quote(),
+            QuoteChoice::CodeBlock if self.code_at_caret().is_none() => self.make_code_block(),
+            QuoteChoice::CodeBlock => {}
+        }
+        self.continues_composition = false;
+    }
+
     /// A selection with media stays as it is: Swift would turn the media block into an empty paragraph.
     pub(crate) fn wrap_in_quote(&mut self) {
         let (low, high) = (self.from(), self.to());
@@ -510,4 +532,63 @@ fn split_lines(runs: &[Run]) -> Vec<Vec<Run>> {
         lines.clear();
     }
     lines
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use crate::{Block, BlockId, Command, Direction, Document, Editor, Kind, Numbers, Paragraph, Run};
+
+    fn editor(texts: &[&str]) -> Editor {
+        let blocks = texts.iter().enumerate().map(|(at, text)| {
+            let runs = vec![Run { text: (*text).into(), number: 0 }];
+            Block { id: BlockId(format!("p{at}")), kind: Kind::Paragraph(Paragraph { runs, ..Paragraph::default() }) }
+        });
+        Editor::new(Numbers::default(), Document { blocks: blocks.collect(), direction: Direction::Auto })
+    }
+
+    fn text(editor: &Editor, selected: bool) -> String {
+        let mut lines = Vec::new();
+        for region in editor.document.all_texts() {
+            let letters: Vec<u16> = editor.text_of(&region).encode_utf16().collect();
+            let (low, high) = if selected { (editor.from(), editor.to()) } else { (0, usize::MAX) };
+            let from = low.saturating_sub(region.start).min(letters.len());
+            let to = high.saturating_sub(region.start).min(letters.len());
+            if from < to {
+                lines.push(String::from_utf16_lossy(&letters[from..to]));
+            }
+        }
+        lines.join(if selected { "" } else { "\n" })
+    }
+
+    #[test]
+    fn taking_a_quote_apart_keeps_the_caret_and_the_selection_in_the_text() {
+        let one: &[&str] = &["first 😀 line\nsecond line"];
+        let two: &[&str] = &["first 😀 line", "second line"];
+        for texts in [one, two] {
+            for (anchor, head) in [(3, 3), (13, 13), (20, 20), (25, 25), (6, 20), (20, 6)] {
+                let mut editor = editor(&[texts, &["Next"]].concat());
+                let second = editor.document.all_texts()[1].start;
+                let place = |offset| if texts.len() == 2 && offset > 13 { second + offset - 14 } else { 1 + offset };
+                editor.execute(Command::Select { anchor: place(anchor), head: place(head) });
+                let selected = text(&editor, true).replace('\n', "");
+                for change in [|editor: &mut Editor| editor.execute(Command::Quote), Editor::unwrap_quote] {
+                    let before = editor.selection();
+                    change(&mut editor);
+                    editor.execute(Command::Undo);
+                    assert_eq!(editor.selection(), before);
+                    editor.execute(Command::Redo);
+                    assert_eq!(text(&editor, true).replace('\n', ""), selected);
+                    assert_eq!(editor.anchor < editor.head, anchor < head);
+                }
+                assert!(editor.document.blocks.iter().all(|block| matches!(block.kind, Kind::Paragraph(_))));
+                if anchor != head {
+                    continue;
+                }
+                editor.execute(Command::InsertText("|".into()));
+                let mut expected: Vec<u16> = "first 😀 line\nsecond line\nNext".encode_utf16().collect();
+                expected.insert(anchor, u16::from(b'|'));
+                assert_eq!(text(&editor, false), String::from_utf16_lossy(&expected));
+            }
+        }
+    }
 }

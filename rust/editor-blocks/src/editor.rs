@@ -194,6 +194,15 @@ pub enum Command {
         place: usize,
         forward: bool,
     },
+    /// Swift's quote menu: code or a pull quote at the start of the selection is first taken apart, in the same step.
+    QuoteMenu(QuoteChoice),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuoteChoice {
+    Quote,
+    PullQuote,
+    CodeBlock,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -409,6 +418,7 @@ impl Editor {
             Command::EndTyping => self.run = None,
             Command::ClearChosen => (self.tile, self.table_selection) = (None, None),
             Command::DeleteUpTo { place, forward } => self.delete_up_to(place, forward),
+            Command::QuoteMenu(choice) => self.quote_menu(choice),
         }
     }
 

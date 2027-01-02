@@ -23,7 +23,12 @@ impl Editor {
                 Some((region, _)) if off_top_level(region.field) && self.to() <= region.start + region.length => {
                     in_leaf = true;
                 }
-                _ => return self.editing(joins, false, |editor| editor.replace_selection(text)),
+                _ => {
+                    return self.editing(joins, false, |editor| {
+                        editor.replace_selection(text);
+                        editor.typed_as = None;
+                    });
+                }
             }
         } else if self.in_top_paragraph(self.head) {
         } else if let Some(index) = self.paragraph_insertion_index() {

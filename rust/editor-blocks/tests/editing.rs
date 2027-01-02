@@ -2106,3 +2106,91 @@ fn clearing_what_is_chosen_keeps_the_selection_of_text() {
     editor.execute(Command::ClearChosen);
     assert_eq!((editor.marked(), marked.is_some()), (marked, true));
 }
+
+#[test]
+fn a_pending_style_lasts_until_another_selection() {
+    let typed = |editor: &mut Editor| {
+        editor.execute(Command::InsertText("X".into()));
+        let Kind::Paragraph(text) = &editor.document().blocks[0].kind else { return None };
+        text.runs.iter().find(|run| run.text.contains('X')).map(|run| run.number)
+    };
+    let pending = |selecting: Option<Command>| {
+        let mut editor = editor(vec![paragraph("p", "one two")], 2, 2);
+        editor.execute(Command::TypeAs(5));
+        if let Some(command) = selecting {
+            editor.execute(command);
+        }
+        typed(&mut editor)
+    };
+    assert_eq!(pending(None), Some(5));
+    assert_eq!(pending(Some(Command::SelectAll)), Some(0));
+    assert_eq!(pending(Some(Command::SelectWord { at: 2 })), Some(0));
+    assert_eq!(pending(Some(Command::SelectParagraph { at: 2 })), Some(0));
+    let mut bold = paragraph("p", "one");
+    if let Kind::Paragraph(text) = &mut bold.kind {
+        text.runs[0].number = 5;
+    }
+    let mut editor = editor(vec![bold], 1, 1);
+    editor.execute(Command::SelectAll);
+    assert_eq!(typed(&mut editor), Some(5));
+}
+
+#[test]
+fn a_replacement_with_a_link_is_one_step() {
+    let mut editor = editor(vec![paragraph("p", "Hello")], 2, 5);
+    let numbers = |editor: &Editor| {
+        let Kind::Paragraph(text) = &editor.document().blocks[0].kind else { return Vec::new() };
+        text.runs.iter().map(|run| run.number).collect::<Vec<_>>()
+    };
+    editor.execute(Command::TypeAs(5));
+    editor.execute(Command::InsertText("ELL".into()));
+    assert_state(&editor, "'HELLo'", 5);
+    assert_eq!(numbers(&editor), [0, 5, 0]);
+    editor.execute(Command::Undo);
+    assert_eq!((shape(&editor.document().blocks), editor.selection()), ("'Hello'".into(), (2, 5)));
+    assert!(!editor.can_undo());
+    editor.execute(Command::Redo);
+    assert_eq!(numbers(&editor), [0, 5, 0]);
+    editor.execute(Command::InsertText("!".into()));
+    assert_eq!(numbers(&editor), [0, 5, 0], "the style went with the replacement");
+}
+
+#[test]
+fn a_change_from_code_or_a_pull_quote_is_one_step() {
+    let code = || block("code", Kind::Code { language: None, runs: run("a\nb") });
+    let pull = || block("pull", Kind::PullQuote { runs: run("say"), author: run("me") });
+    for (before, choice, after) in [
+        (code(), QuoteChoice::PullQuote, "'a' pull('b','')"),
+        (code(), QuoteChoice::Quote, "'a' quote('b')"),
+        (pull(), QuoteChoice::CodeBlock, "code::'say' 'me'"),
+        (pull(), QuoteChoice::Quote, "quote('say') 'me'"),
+    ] {
+        let start = shape(std::slice::from_ref(&before));
+        let caret = if matches!(before.kind, Kind::Code { .. }) { 7 } else { 3 };
+        let mut editor = editor(vec![before], caret, caret);
+        editor.execute(Command::QuoteMenu(choice));
+        assert_eq!(shape(&editor.document().blocks), after);
+        editor.execute(Command::Undo);
+        assert_eq!(shape(&editor.document().blocks), start);
+        assert!(!editor.can_undo());
+        editor.execute(Command::Redo);
+        assert_eq!(shape(&editor.document().blocks), after);
+    }
+    let mut coded = editor(vec![code()], 7, 7);
+    coded.execute(Command::QuoteMenu(QuoteChoice::CodeBlock));
+    assert_eq!(shape(&coded.document().blocks), "code::'a/b'");
+    assert!(!coded.can_undo());
+}
+
+#[test]
+fn a_change_from_code_that_does_nothing_keeps_the_steps_of_typing() {
+    let code = block("code", Kind::Code { language: None, runs: run("a") });
+    let mut editor = editor(vec![quote(vec![code])], 6, 6);
+    editor.execute(Command::InsertText("b".into()));
+    editor.execute(Command::QuoteMenu(QuoteChoice::PullQuote));
+    editor.execute(Command::InsertText("c".into()));
+    assert_eq!(shape(&editor.document().blocks), "quote(code::'abc')");
+    editor.execute(Command::Undo);
+    assert_eq!(shape(&editor.document().blocks), "quote(code::'a')");
+    assert!(!editor.can_undo());
+}

@@ -4,11 +4,11 @@ use super::super::blocks::{
     ALIGNMENTS, BUTTON_ALIGNMENTS, GROUP_KINDS, MARKERS, MEDIA_KINDS, STYLES, write_blocks, write_color, write_document,
 };
 use super::super::bytes::{Reader, Writer};
-use super::super::commands::{CLIP_MEDIA, FIELDS, MOVEMENTS, read_command};
+use super::super::commands::{CLIP_MEDIA, FIELDS, MOVEMENTS, QUOTE_CHOICES, read_command};
 use super::{every_block, id};
 use crate::{
     Alignment, ButtonAlignment, ClipMedia, Color, Command, Direction, Document, Field, GroupKind, Marker, MediaKind,
-    Movement, Style, TableAction, Target, Vertical,
+    Movement, QuoteChoice, Style, TableAction, Target, Vertical,
 };
 
 fn pair(out: &mut Writer, (first, second): (usize, usize)) {
@@ -91,6 +91,7 @@ fn tag(command: &Command) -> u8 {
         Command::EndTyping => 66,
         Command::ClearChosen => 67,
         Command::DeleteUpTo { .. } => 68,
+        Command::QuoteMenu(_) => 69,
     }
 }
 
@@ -187,6 +188,7 @@ pub(super) fn write_command(out: &mut Writer, command: &Command) {
             out.flag(*forward);
         }
         Command::Tab { backwards } => out.flag(*backwards),
+        Command::QuoteMenu(choice) => out.choice(&QUOTE_CHOICES, *choice),
         Command::Vertical(key) => {
             out.flag(key.down);
             out.size(key.place);
@@ -316,6 +318,7 @@ pub(super) fn every_command() -> Vec<Command> {
         Command::EndTyping,
         Command::ClearChosen,
         Command::DeleteUpTo { place: 5, forward: true },
+        Command::QuoteMenu(QuoteChoice::CodeBlock),
         Command::InsertAtom { number: Some(1), replacing: Some(2) },
         Command::InsertInlineButton(2),
         Command::ReplaceAtom { at: 3, number: None },
@@ -396,4 +399,5 @@ fn numbers_not_listed_and_sizes_too_large_are_refused() {
         assert_eq!(read(&out.0), None, "{command:?}");
     }
     assert_eq!(read(&[200]), None);
+    assert_eq!(read(&[69, 3]), None);
 }

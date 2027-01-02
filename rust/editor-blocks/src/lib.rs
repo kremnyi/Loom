@@ -28,7 +28,7 @@ mod wire;
 pub use answer::{Answer, Changes};
 pub use clipboard::{Clip, ClipMedia};
 pub use diff::Edit;
-pub use editor::{Command, Editor};
+pub use editor::{Command, Editor, QuoteChoice};
 pub use format::Target;
 pub use marks::{Atom, Button, ButtonAction, ButtonColor, Mark, Marks, MeaningOf, NumberOf};
 pub use navigate::{Movement, Offer, Vertical};
