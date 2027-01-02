@@ -5899,7 +5899,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         try perform(.press, on: "at 1:30 stop")
         XCTAssertEqual(textEvents, ["text tap time 90", "text menu time 90"])
         XCTAssertEqual(view.snapshotPicture(in: CGRect(x: 0, y: 0, width: 20, height: 10))?.width, 20)
-        XCTAssertEqual(view.renderedImage(ofElement: "hosted", scale: 2)?.frame, place)
+        XCTAssertNotNil(view.surface.picture(in: place, scale: 2))
     }
 
     func testUnknownTextActionCursorFallsBackToPointingHand() throws {
@@ -7095,17 +7095,19 @@ final class DesktopStageTests: LayerWindowTestCase {
         """
         let view = try shownView(source, CGRect(x: 10, y: 10, width: 30, height: 28))
         view.backgroundToken = "accent"
-        let ground = view.shownColor, part = try XCTUnwrap(view.renderedImage(ofElement: "part", scale: 2))
-        XCTAssertEqual(part.frame, view.rect(of: try XCTUnwrap(view.element(id: "part"))))
-        XCTAssertEqual([part.image.width, part.image.height], [20, 40])
-        XCTAssertEqual(pixel(part.image, 3, 4), [0, 0, 255, 255])
-        for row in [20, 36] { XCTAssertEqual(pixel(part.image, 3, row), bytes(of: ground)) }
+        let place = view.rect(of: try XCTUnwrap(view.element(id: "part")))
+        let ground = view.shownColor, part = try XCTUnwrap(view.surface.picture(in: place, scale: 2))
+        XCTAssertEqual([part.width, part.height], [20, 40])
+        XCTAssertEqual(pixel(part, 3, 4), [0, 0, 255, 255])
+        for row in [20, 36] { XCTAssertEqual(pixel(part, 3, row), bytes(of: ground)) }
         let preview = LoomView(document: view.runtime.document, theme: view.theme, environment: view.runtime.environment, initialState: ["low": .int(15)], frame: view.bounds, trust: .app, startsSources: false, rendersInitially: false)
         preview.backgroundToken = "clear"
-        let other = try XCTUnwrap(preview.renderedImage(ofElement: "part", scale: 2)?.image)
+        preview.updateIfPending()
+        let other = try XCTUnwrap(preview.surface.picture(in: preview.rect(of: try XCTUnwrap(preview.element(id: "part"))), scale: 2))
         XCTAssertEqual([4, 20, 34].map { pixel(other, 3, $0) }, [[0, 0, 255, 255], [0, 0, 255, 255], [0, 0, 0, 0]])
         view.runtime.set("low", .int(15))
-        let whole = try XCTUnwrap(view.renderedImage(of: view.bounds, scale: 1))
+        view.updateIfPending()
+        let whole = try XCTUnwrap(view.surface.picture(in: view.bounds, scale: 1))
         XCTAssertEqual([4, 20].map { pixel(whole, 3, $0) }, [[255, 0, 0, 255], [0, 0, 255, 255]])
     }
 
@@ -7118,7 +7120,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         let view = try shownView(source, CGRect(x: 0, y: 0, width: 8, height: 6))
         view.backgroundToken = "accent"
         let ground = view.shownColor
-        func first() -> [UInt8]? { view.renderedImage(of: view.bounds, scale: 1).map { Array($0.pixels.prefix(4)) } }
+        func first() -> [UInt8]? { view.updateIfPending(); return view.surface.picture(in: view.bounds, scale: 1).map { Array($0.pixels.prefix(4)) } }
         XCTAssertEqual(first(), [255, 0, 0, 255])
         view.runtime.set("hides", .bool(true))
         XCTAssertEqual(first(), bytes(of: ground))

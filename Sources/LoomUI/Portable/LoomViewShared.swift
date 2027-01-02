@@ -168,12 +168,6 @@ public extension LoomView {
     @discardableResult
     func releaseNativeControl(id: String) -> LoomNativeControl? { element(id: id).flatMap(releaseNativeControl(for:)) }
 
-    func renderedImage(ofElement id: String, scale: CGFloat) -> (image: LoomPixelImage, frame: CGRect)? {
-        prepareRenderedImage()
-        guard let frame = pageRect(id: id) else { return nil }
-        return renderedImage(of: frame, scale: scale).map { ($0, frame) }
-    }
-
     func overscroll(of element: Element) -> CGFloat {
         element.overscroll
     }

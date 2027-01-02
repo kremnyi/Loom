@@ -221,11 +221,6 @@ public extension LoomView {
         return try? Data(loom_picture_png(rows, false, image.pixels, image.pixels.count).bytes())
     }
 
-    func renderedImage(of rect: CGRect, scale: CGFloat) -> LoomPixelImage? {
-        updateIfPending()
-        return LoomElementPicturePlan.fits(rect.size, scale: scale) ? surface.picture(in: rect, scale: scale) : nil
-    }
-
     func interactionView(id: String, capturesSnapshot: Bool) -> LoomHostView? {
         updateIfPending()
         if let proxy = interactionProxies[id], proxy.superview !== self {

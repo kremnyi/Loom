@@ -10,14 +10,8 @@ import XCTest
 
 final class PortableViewMembersTests: XCTestCase {
     private final class Surface: TestSurface, LoomViewSurface {
-        var log: [String] = []
-
         func snapshot(scale: CGFloat) -> LoomPixelImage? {
             LoomBitmap.image([10, 20, 30, 255, 5, 10, 20, 51, 9, 9, 9, 9, 0, 0, 0, 0, 1, 2, 3, 255, 9, 9, 9, 9], width: 2, height: 2, bytesPerRow: 12, space: LoomRasterSpace.sRGB)
-        }
-        func picture(in rect: CGRect, scale: CGFloat) -> LoomPixelImage? {
-            log.append("\(PortableViewMembersTests.text(rect)) at \(Int(scale))")
-            return LoomBitmap.image([0, 0, 0, 255], width: 1, height: 1, bytesPerRow: 4, space: LoomRasterSpace.sRGB)
         }
     }
 
@@ -30,8 +24,6 @@ final class PortableViewMembersTests: XCTestCase {
         LoomPortableInput.shared.isActive = true
         LoomView.makeSurface = nil
     }
-
-    private static func text(_ rect: CGRect) -> String { "\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height))" }
 
     private func view(_ source: String = "Rect()", at frame: CGRect) throws -> LoomView {
         let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: frame, trust: .app)
@@ -158,17 +150,6 @@ final class PortableViewMembersTests: XCTestCase {
         around.isHidden = true
         XCTAssertEqual(after { view.removeFromSuperview() }, ["shown true"])
         XCTAssertEqual(after { around.addSubview(view) }, ["hidden true"])
-    }
-
-    func testAPictureIsTakenWhereItsElementIs() throws {
-        LoomView.makeSurface = { Surface(plain: $0) }
-        let source = "state query = \"\"\nstate top = 20\nVStack(alignment: .leading, spacing: 0) { Rect().frame(width: 100, height: top) TokenField(\"To\", text: $query, tokens: []).frame(width: 100, height: 40).id(\"people\") Spacer() }"
-        let view = try view(source, at: CGRect(x: 10, y: 10, width: 100, height: 60))
-        let found = try XCTUnwrap(view.renderedImage(ofElement: "people", scale: 2))
-        XCTAssertEqual(Self.text(found.frame), "0,20 100x40")
-        XCTAssertNil(view.renderedImage(ofElement: "missing", scale: 2))
-        XCTAssertNil(view.renderedImage(ofElement: "people", scale: 0))
-        XCTAssertEqual((view.surface as? Surface)?.log, ["0,20 100x40 at 2"])
     }
 
     func testASnapshotIsWrittenAsAPNGWithStraightColors() throws {
