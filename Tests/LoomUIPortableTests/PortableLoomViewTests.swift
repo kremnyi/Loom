@@ -813,7 +813,6 @@ final class PortableLoomViewTests: HeldMotionTestCase {
         view.frame = CGRect(x: 0, y: 0, width: 300, height: 50)
         XCTAssertEqual(heard, [.int(300)])
         XCTAssertEqual(view.rect(of: try XCTUnwrap(view.element(id: "bar"))), CGRect(x: 0, y: 0, width: 270, height: 50))
-        view.keepsLayoutOnResize = true
         view.frame.size = CGSize(width: 200, height: 40)
         XCTAssertEqual(view.runtime.value(of: "height"), .int(40))
     }
@@ -838,10 +837,6 @@ final class PortableLoomViewTests: HeldMotionTestCase {
             view.frame.size.width = 140
             XCTAssertEqual(view.renderPasses, passes + 1, "\(height)")
             XCTAssertEqual(bar.frame.size, CGSize(width: 140, height: height))
-            view.keepsLayoutOnResize = true
-            view.onFrameSizeChange = nil
-            view.frame.size.width = 180
-            XCTAssertEqual(view.renderPasses, passes + 1)
         }
     }
 

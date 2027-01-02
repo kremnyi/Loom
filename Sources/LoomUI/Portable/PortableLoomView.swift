@@ -511,7 +511,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
     var pendingRevealScheduled = false
     public internal(set) var isPlacingMinimalReveal = false
-    public var keepsLayoutOnResize = false
     var presentationUpdate: (theme: LoomTheme?, renders: Bool)?
     private(set) var committed = false
     public private(set) var isUpdating = false
@@ -1337,9 +1336,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public override func frameSizeDidChange(from previous: CGSize) {
         super.frameSizeDidChange(from: previous)
         runtime.publishViewSize(frame.size)
-        let change = LoomSizeChange(keepsLayout: keepsLayoutOnResize, committed: committed, passes: renderPasses)
+        let passes = renderPasses
         onFrameSizeChange?(previous, frame.size)
-        guard committed, !keepsLayoutOnResize, change.needsUpdate(hasHost: onFrameSizeChange != nil, passes: renderPasses) else { return }
+        guard committed, onFrameSizeChange == nil || renderPasses == passes else { return }
         if isUpdating { needsLayout = true } else { updateNow() }
     }
 

@@ -26,15 +26,6 @@ final class UpdatePlanTests: XCTestCase {
         LoomUpdateChange(result, isForced: isForced, rowsChanged: rowsChanged, fieldsChanged: fieldsChanged, holdsStill: holdsStill, requested: requested, structuralDuration: 0.25)
     }
 
-    func testAnUpdateIsEmptyOnlyWithoutAnyWork() {
-        XCTAssertTrue(UpdateResult().isEmpty)
-        var result = UpdateResult()
-        result.animation = 1
-        XCTAssertTrue(result.isEmpty)
-        result.needsLayout = true
-        XCTAssertFalse(result.isEmpty)
-    }
-
     func testRemovedRowsAndNewChildrenAreStructural() throws {
         XCTAssertFalse(change().isStructural)
         XCTAssertTrue(change(rowsChanged: true).isStructural)

@@ -8,20 +8,6 @@ final class ViewResizeTests: XCTestCase {
         LoomLayoutSession(document: try LoomCompiler.compile(source), measurer: ZeroTextMeasurer(), visibleRowsOnly: true)
     }
 
-    func testANewSizeForcesTheUpdateUnlessADrawnViewKeepsItsLayout() {
-        for (keepsLayout, committed, forces) in [(false, true, true), (false, false, true), (true, false, true), (true, true, false)] {
-            XCTAssertEqual(LoomSizeChange(keepsLayout: keepsLayout, committed: committed, passes: 0).forcesUpdate, forces, "\(keepsLayout) \(committed)")
-        }
-    }
-
-    func testASizeThatTheHostAlreadyDrewIsNotDrawnAgain() {
-        let change = LoomSizeChange(keepsLayout: false, committed: true, passes: 7)
-        XCTAssertFalse(change.needsUpdate(hasHost: true, passes: 8))
-        XCTAssertTrue(change.needsUpdate(hasHost: true, passes: 7))
-        XCTAssertTrue(change.needsUpdate(hasHost: false, passes: 7))
-        XCTAssertTrue(change.needsUpdate(hasHost: false, passes: 8))
-    }
-
     func testADocumentLearnsTheSizeOfItsViewInWholePoints() throws {
         let states = "state wide = 1\nstate tall = 2\nRect()"
         let size = CGSize(width: 420.75, height: 520.5)
