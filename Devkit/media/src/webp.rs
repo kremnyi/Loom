@@ -16,6 +16,15 @@ use std::{
 
 const MAX_FILM_FRAMES: usize = 15_000;
 const MAX_FILM_PIXELS: usize = 1 << 30;
+const BLEND_SCALE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut alpha = 1u32;
+    while alpha < 256 {
+        table[alpha as usize] = (1u32 << 24) / alpha + 1;
+        alpha += 1;
+    }
+    table
+};
 
 struct AnmfFrame {
     offset: usize,
@@ -126,7 +135,7 @@ fn blend_pixel(dst: &mut [u8; 4], src: [u8; 4]) {
     let v = da * (255 - sa);
     let dfa = (((v + 0x80) >> 8) + v + 0x80) >> 8;
     let ba = sa + dfa;
-    let scale = (1u32 << 24) / ba + 1;
+    let scale = BLEND_SCALE[ba as usize];
     let ch = |s: u8, d: u8| (((u32::from(s) * sa + u32::from(d) * dfa) * scale) >> 24) as u8;
     *dst = [
         ch(src[0], dst[0]),
