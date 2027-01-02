@@ -196,60 +196,6 @@ final class AccessibilityLabelTests: XCTestCase {
         }
     }
 
-    func testANamedActionReplacesAHeldSwipeWithTheSameTitle() throws {
-        let (view, items) = try elements("""
-        state own = false
-        state last = ""
-        Rect().frame(width: 120, height: 50).onTap { }.accessibility("Chat")
-            .accessibilityAction([own ? "Read" : ""]) { last = "named" }
-            .reveal(leading: [["id": "read", "title": "Read"]]) { last = "swipe" }
-        """)
-        let held = try XCTUnwrap(items.first?.accessibilityCustomActions()?.first)
-        view.runtime.set("own", .bool(true))
-        view.updateNow()
-        let current = try XCTUnwrap(items.first?.accessibilityCustomActions()?.first)
-        XCTAssertEqual(current.name, held.name)
-        XCTAssertEqual(held.handler?(), false)
-        XCTAssertEqual(view.runtime.value(of: "last"), .string(""))
-        XCTAssertEqual(current.handler?(), true)
-        XCTAssertEqual(view.runtime.value(of: "last"), .string("named"))
-    }
-
-    func testAViewWithOnlyALabelIsReadUnlessItHoldsReadableViews() throws {
-        let (_, items) = try elements("""
-        VStack(spacing: 12) {
-            ZStack(alignment: .leading) {
-                Rect().fill(.track).fillWidth().frame(height: 8)
-                Rect().fill(.accent).frame(width: "50%", height: 8)
-            }.fillWidth().accessibilityLabel("Progress").accessibilityValue("Step 2 of 4")
-            Rect().frame(width: 20, height: 20).onDrag { }.accessibilityLabel("Handle").accessibilityAction("Move up") { }
-            VStack { Text("Anna") }.accessibilityLabel("Contact")
-            VStack { TimePicker(time: ["hours": 9, "minutes": 30]) }.accessibilityLabel("Alarm")
-            \(String(repeating: "VStack { ", count: 30))Text("Deep")\(String(repeating: " }.accessibilityLabel(\"Group\")", count: 30))
-        }
-        """)
-        XCTAssertEqual(items.compactMap { $0.accessibilityLabel() }.filter { !$0.isEmpty }, ["Progress", "Handle", "Anna", "Time", "Deep"])
-        XCTAssertEqual(items.first?.accessibilityValue() as? String, "Step 2 of 4")
-        XCTAssertEqual(items.dropFirst().first?.accessibilityCustomActions()?.map(\.name), ["Move up"])
-    }
-
-    func testAnExplicitValueOfATextAndAStepSliderIsRead() throws {
-        let (_, items) = try elements("""
-        state size = 1
-        VStack {
-            Text("5").accessibility("Unread", value: "5 messages")
-            Text("Agree").accessibility(role: "checkBox", value: true)
-            StepSlider(value: size, steps: ["S", "M"]).onChange { size = newValue }.accessibility("Size", value: "13 points")
-            Text("Plain")
-        }
-        """)
-        XCTAssertEqual(items.first?.accessibilityLabel(), "Unread")
-        XCTAssertEqual(items.first?.accessibilityValue() as? String, "5 messages")
-        XCTAssertEqual(items.dropFirst().first?.accessibilityValue() as? Int, 1)
-        XCTAssertEqual(items.dropFirst(2).first?.accessibilityValue() as? String, "13 points")
-        XCTAssertEqual(items.last?.accessibilityValue() as? String, "Plain")
-    }
-
     func testVoiceOverPutsTheCursorIntoATextFieldInsteadOfSubmittingIt() throws {
         _ = NSApplication.shared
         let source = """

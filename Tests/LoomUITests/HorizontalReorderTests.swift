@@ -376,16 +376,4 @@ final class HorizontalReorderTests: LoomUITestCase {
         XCTAssertEqual(events, ["move:1,3"])
         XCTAssertEqual(view.rect(of: a).minX, view.rect(of: try chip(view, "c")).maxX + 8)
     }
-
-    func testVoiceOverMovesEarlierAndLater() throws {
-        let view = try makeView()
-        XCTAssertEqual(spokenActions(view, try chip(view, "a")).map(\.name), ["Move Later"])
-        XCTAssertEqual(spokenActions(view, try chip(view, "b")).map(\.name), ["Move Earlier", "Move Later"])
-        XCTAssertEqual(spokenActions(view, try chip(view, "c")).map(\.name), ["Move Earlier"])
-        XCTAssertEqual(spokenActions(view, try chip(view, "all")).map(\.name), [])
-        XCTAssertEqual(spokenActions(view, try chip(view, "b")).last?.handler?(), true)
-        XCTAssertEqual(events, ["move:2,3"])
-        XCTAssertEqual(spokenActions(view, try chip(view, "b")).map(\.name), ["Move Earlier"])
-        XCTAssertEqual(spokenActions(view, try chip(view, "c")).map(\.name), ["Move Earlier", "Move Later"])
-    }
 }

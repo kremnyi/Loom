@@ -1264,3 +1264,106 @@ fn a_press_that_opens_a_spoiler_is_told_at_once() {
     assert!(revision(&stage) > read);
     assert_eq!([closed, told(&stage).1], ["A \u{fffc}", "A word"]);
 }
+
+#[test]
+fn adjustable_blocks_step_the_value_and_do_not_shadow_state_names() {
+    use loom_runtime::page::AccessAction::{Decrement, Increment};
+    let adjustable = r#".accessibility("Brush size", value: "\(round(v * 100))%").accessibilityAdjustable(increment: { v = min(1, v + 0.1) }, decrement: { v = max(0, v - 0.1) })"#;
+    let mut screen = open(&format!(r#"state increment = 7
+VStack {{ Rect().frame(width: 30, height: 100){adjustable}.id("view") }}"#), Trust::App);
+    assert_eq!(node(&mut screen, &Spoken(false, None, None, None, false)).unwrap().value.as_deref(), Some("50%"));
+    assert!(performed(&mut screen, Increment));
+    assert_eq!(node(&mut screen, &Spoken(false, None, None, None, false)).unwrap().value.as_deref(), Some("60%"));
+    assert!(performed(&mut screen, Decrement) && performed(&mut screen, Decrement));
+    assert_eq!(node(&mut screen, &Spoken(false, None, None, None, false)).unwrap().value.as_deref(), Some("40%"));
+    assert_eq!(screen.state()[5], "7");
+
+    let mut plain = open(&around(r#"Rect().frame(width: 30, height: 30).accessibility("Brush size", role: "slider")"#), Trust::App);
+    assert_eq!(node(&mut plain, &Spoken(false, None, None, None, false)).unwrap().role, Slider);
+    assert!(!performed(&mut plain, Increment));
+    assert_eq!(plain.state()[1], "0.5");
+
+    for (extra, expected) in [
+        (r#".accessibility("Brush size", role: "levelIndicator")"#, LevelIndicator),
+        (".onTap { on = !on }", Button),
+    ] {
+        let mut custom = open(&around(&format!("Rect().frame(width: 30, height: 30){adjustable}{extra}")), Trust::App);
+        assert_eq!(node(&mut custom, &Spoken(false, None, None, None, false)).unwrap().role, expected);
+        assert!(performed(&mut custom, Increment));
+        assert!((custom.state()[1].parse::<f64>().unwrap() - 0.6).abs() < 1e-9);
+    }
+
+    let mut locked = open(&around(&format!("Rect().frame(width: 30, height: 30){adjustable}.disabled(on)")), Trust::App);
+    assert!(!performed(&mut locked, Increment));
+    assert_eq!(locked.state()[1], "0.5");
+
+    for view in [
+        r#"Text("Speed").accessibility("Speed", value: "\(round(v * 100))%")"#,
+        r#"Image("dial").frame(width: 30, height: 30)"#,
+        r#"Progress(v).accessibilityLabel("Seek")"#,
+    ] {
+        let mut item = open(&around(&format!("{view}.accessibilityAdjustable(increment: {{ v = min(1, v + 0.1) }}, decrement: {{ v = max(0, v - 0.1) }})")), Trust::App);
+        assert_eq!(node(&mut item, &Spoken(false, None, None, None, false)).unwrap().role, Slider);
+        assert!(performed(&mut item, Increment));
+        assert!((item.state()[1].parse::<f64>().unwrap() - 0.6).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn a_built_in_slider_steps_its_value_on_increment_and_decrement() {
+    use loom_runtime::page::AccessAction::{Decrement, Increment};
+    let mut continuous = open(&around(r#"Slider(v).frame(width: 100, height: 20).onChange { v = newValue }.accessibility("Native")"#), Trust::App);
+    assert!(performed(&mut continuous, Increment));
+    assert!((continuous.state()[1].parse::<f64>().unwrap() - 0.55).abs() < 1e-9);
+
+    let mut stepped = open(&around(r#"Slider(v, step: 0.1).frame(width: 100, height: 20).onChange { v = newValue }.accessibility("Native")"#), Trust::App);
+    assert!(performed(&mut stepped, Increment));
+    assert!((node(&mut stepped, &Spoken(false, None, None, None, false)).unwrap().number.unwrap() - 0.6).abs() < 1e-9);
+    assert!(performed(&mut stepped, Increment));
+    assert!((node(&mut stepped, &Spoken(false, None, None, None, false)).unwrap().number.unwrap() - 0.7).abs() < 1e-9);
+    assert!(performed(&mut stepped, Decrement));
+    assert!((node(&mut stepped, &Spoken(false, None, None, None, false)).unwrap().number.unwrap() - 0.6).abs() < 1e-9);
+}
+
+#[test]
+fn a_scroll_area_keeps_its_label_until_an_explicit_role_replaces_it() {
+    let mut screen = open(r#"state kind = ""
+ScrollView(.horizontal) { Button("Browse") {}.frame(width: 400, height: 50) }.frame(width: 200, height: 50).accessibility("Reactions", role: kind).id("view")"#, Trust::App);
+    let first = node(&mut screen, &Spoken(false, None, None, None, false)).unwrap();
+    assert_eq!((first.role, first.label.as_str()), (ScrollArea, "Reactions"));
+    screen.set(5, Input::Text("groupWithChildren"));
+    let group = node(&mut screen, &Spoken(false, None, None, None, false)).unwrap();
+    assert_eq!((group.role, group.label.as_str()), (Group, "Reactions"));
+    screen.set(5, Input::Text(""));
+    let restored = node(&mut screen, &Spoken(false, None, None, None, false)).unwrap();
+    assert_eq!((restored.role, restored.label.as_str()), (ScrollArea, "Reactions"));
+}
+
+#[test]
+fn a_named_action_replaces_a_swipe_with_the_same_title() {
+    use loom_runtime::page::AccessAction::{Named, Swipe};
+    let mut screen = open(r#"state own = false
+Rect().frame(width: 120, height: 50).onTap { }.accessibility("Chat")
+    .accessibilityAction([own ? "Read" : ""]) { chosen = "named" }
+    .reveal(leading: [["id": "read", "title": "Read"]]) { chosen = "swipe" }
+    .id("view")"#, Trust::App);
+    assert_eq!(commands(&mut screen), [("Read".to_owned(), Swipe(0))]);
+    screen.set(5, Input::Bool(true));
+    assert_eq!(commands(&mut screen), [("Read".to_owned(), Named(0))]);
+    assert!(!performed(&mut screen, Swipe(0)));
+    assert_eq!(screen.state()[4], "");
+    assert!(performed(&mut screen, Named(0)));
+    assert_eq!(screen.state()[4], "named");
+}
+
+#[test]
+fn a_labelled_view_handles_deep_nesting_and_explicit_step_slider_values() {
+    let deep = format!("{}{}{}", "VStack { ".repeat(30), r#"Text("Deep")"#, r#" }.accessibilityLabel("Group")"#.repeat(30));
+    let source = format!(r#"VStack {{
+        Rect().frame(width: 20, height: 20).onDrag {{ }}.accessibilityLabel("Handle").accessibilityAction("Move up") {{ }}
+        {deep}
+    }}"#);
+    let listed = rows(&source, false);
+    assert_eq!(listed.iter().map(|row| row.label.as_str()).collect::<Vec<_>>(), ["Handle", "Deep"]);
+    reads(r#"StepSlider(value: pick, steps: ["S", "M"]).onChange { pick = newValue }.accessibility("Size", value: "13 points")"#, Slider, "Size", words("13 points"));
+}

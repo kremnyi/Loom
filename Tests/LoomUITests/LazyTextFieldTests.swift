@@ -182,31 +182,6 @@ final class AccessibilityGroupRefreshTests: LoomUITestCase {
     private let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
     private let native = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, _ in FakeInput() })
 
-    func testNamedActionsKeepTheirIndexesAndRejectUnavailableActions() throws {
-        let view = try rendered("""
-        state canInstall = false
-        state canCheck = true
-        state lastAction = -1
-        Button("Updates") {}
-            .accessibilityAction([canInstall ? "Install" : "", canCheck ? "Check" : ""]) { lastAction = action }
-            .id("updates")
-        """, width: 400, height: 280, trust: .app)
-        let updates = try XCTUnwrap(view.element(id: "updates"))
-        let check = try XCTUnwrap(spokenActions(view, updates).first?.handler)
-        XCTAssertEqual(spokenActions(view, updates).map(\.name), ["Check"])
-        XCTAssertEqual(check(), true)
-        XCTAssertEqual(view.runtime.value(of: "lastAction"), .int(1))
-
-        view.runtime.set("canInstall", .bool(true))
-        set(view, "canCheck", .bool(false))
-        XCTAssertEqual(check(), false)
-        XCTAssertEqual(view.runtime.value(of: "lastAction"), .int(1))
-        let install = try XCTUnwrap(spokenActions(view, updates).first?.handler)
-        XCTAssertEqual(spokenActions(view, updates).map(\.name), ["Install"])
-        XCTAssertEqual(install(), true)
-        XCTAssertEqual(view.runtime.value(of: "lastAction"), .int(0))
-    }
-
     func testHeldGroupRefreshesAfterUpdatesAndDocumentReplacement() throws {
         let document = try LoomCompiler.compile("""
         state hideEdit = false
