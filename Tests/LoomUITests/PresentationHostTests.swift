@@ -26,10 +26,7 @@ final class PresentationHostTests: LoomUITestCase {
         keepWindow(view, deferred: true)
         view.updateNow()
         let container = try XCTUnwrap(view.element(id: "container"))
-        let host = LoomPresentationHost(frame: view.rect(of: container))
-        view.addSubview(host)
-        view.present("container", in: host)
-        view.updateNow()
+        let host = present(on: view, fixedFrame: view.rect(of: container))
         CATransaction.flush()
         return (view, host, box)
     }
@@ -44,10 +41,7 @@ final class PresentationHostTests: LoomUITestCase {
         """, width: 400, height: 200, trust: .app)
         keepWindow(view, deferred: true)
         view.updateNow()
-        let host = LoomPresentationHost(frame: .zero)
-        view.addSubview(host)
-        view.present("container", in: host)
-        view.updateNow()
+        let host = present(on: view, fixedFrame: .zero)
         XCTAssertEqual(host.frame, .zero)
         host.followsElementFrame = true
         view.runtime.set("left", .double(60))
@@ -97,10 +91,7 @@ final class PresentationHostTests: LoomUITestCase {
         XCTAssertTrue(view.automationKey("left"))
         XCTAssertTrue(view.automationKey("left"))
         let container = try XCTUnwrap(view.element(id: "container"))
-        let host = LoomPresentationHost(frame: view.rect(of: container))
-        view.addSubview(host)
-        view.present("container", in: host)
-        view.updateNow()
+        let host = present(on: view, fixedFrame: view.rect(of: container))
         let field = try XCTUnwrap(view.attachmentLayer(id: "name"))
         XCTAssertTrue(reaches(field, try XCTUnwrap(host.layer)))
         XCTAssertTrue(window.firstResponder === view)
@@ -129,10 +120,7 @@ final class PresentationHostTests: LoomUITestCase {
         view.media = { _, _ in box }
         view.updateNow()
         let container = try XCTUnwrap(view.element(id: "container"))
-        let host = LoomPresentationHost(frame: view.rect(of: container))
-        view.addSubview(host)
-        view.present("container", in: host)
-        view.updateNow()
+        let host = present(on: view, fixedFrame: view.rect(of: container))
         XCTAssertNil(view.attachmentLayer(id: "content"))
         let containerLayer = try XCTUnwrap(view.attachmentLayer(id: "container"))
         XCTAssertEqual(host.layer?.sublayers?.filter { $0 !== box.view.layer }.map(ObjectIdentifier.init), [ObjectIdentifier(containerLayer)])
@@ -159,9 +147,9 @@ final class PresentationHostTests: LoomUITestCase {
         return (page, app, window)
     }
 
-    private func present(on page: LoomMacPageView) -> LoomPresentationHost {
-        let host = LoomPresentationHost(frame: .zero)
-        host.followsElementFrame = true
+    private func present(on page: LoomMacPageView, fixedFrame: CGRect? = nil) -> LoomPresentationHost {
+        let host = LoomPresentationHost(frame: fixedFrame ?? .zero)
+        host.followsElementFrame = fixedFrame == nil
         page.addSubview(host)
         page.present("container", in: host)
         page.updateNow()
@@ -210,18 +198,31 @@ final class PresentationHostTests: LoomUITestCase {
 
     func testAHostOnTheDirectPageMovesWithItsElementAndGoesWithIt() throws {
         let box = EmptyControl(layerBacked: true)
+        let framed = FramedBox()
         let (page, _, _) = try directPage("""
         state left = 50
         state wide = 200
         state shown = true
         ZStack(alignment: .topLeading) {
             if shown {
-                ZStack { Media("content").frame(width: wide, height: 120) }.frame(width: wide, height: 120).background("#ffffff").margin(leading: left, top: 40).id("container")
+                ZStack(alignment: .topTrailing) {
+                    Media("content").frame(width: min(wide, 200), height: 120)
+                    Media("framed").frame(width: 20, height: 20)
+                }.frame(width: wide, height: 120).background("#ffffff").margin(leading: left, top: 40).id("container")
             }
         }
-        """, width: 400, media: { _, _ in box })
+        """, width: 400, media: { element, _ in element.image == "framed" ? framed as LoomNativeControl : box })
         let host = present(on: page)
         XCTAssertEqual(host.frame, CGRect(x: 50, y: 40, width: 200, height: 120))
+        for edge in [50, 0, 50] {
+            page.set("left", .int(edge))
+            page.set("wide", .int(250 - edge))
+            page.updateNow()
+            XCTAssertEqual(host.frame.minX, CGFloat(edge))
+            XCTAssertEqual(box.view.frame.minX, CGFloat(50 - edge))
+            XCTAssertEqual(framed.slots.last?.minX, CGFloat(230 - edge))
+            XCTAssertTrue(page.hitTest(NSPoint(x: edge == 0 ? 230 : 70, y: 100)) === box.view)
+        }
         page.set("left", .int(60))
         page.updateNow()
         XCTAssertEqual(host.frame.minX, 60)

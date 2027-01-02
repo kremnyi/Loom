@@ -203,7 +203,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         finishShaders = display.bindPageLayers(passthrough: true)
         display.afterPresent = { [weak self] in
             if let self, !slots.mounts.isEmpty {
-                if updateSlots().map({ !$0 || self.mountSlots() }) != true { needsLayout = true }
+                if updateSlots().map({ !$0 || self.mountSlots(origin: self.presentedPlace?.0.origin ?? .zero) }) != true { needsLayout = true }
                 pins.map(placePinnedSlots)
                 followFades()
             }
@@ -1115,7 +1115,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             }
         }
         let t2 = measure ? CACurrentMediaTime() : 0
-        let (flying, routes) = routeFlights()
+        let (flying, routes, origin, moved) = routeFlights()
         let changedSlots = session.document.has(.media) || makeHostField != nil ? updateSlots() : false
         let shown = changedSlots != nil && display.present(page: handle.id, scale: text.scale, routes: routes, count: UInt(routes.count)) != .fallback
         if shown, !renderer.liveGlassGroups.isEmpty { renderer.placeGlassGroups() }
@@ -1124,7 +1124,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             releaseShaders()
             _ = session.request([.string("mediaChanged"), .null])
         }
-        let mounted = shown && (changedSlots != true && !appearance || mountSlots())
+        let mounted = shown && (changedSlots != true && !appearance && !moved || mountSlots(origin: origin))
         if mounted {
             coverLandings(flying, on: handle.id)
             if let lifted = display.liftRoot, lifted.superlayer == nil {
@@ -1191,16 +1191,18 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         return reply.rect().flatMap { frame in reply.integer(8).map { (frame, $0) } }
     }
 
-    private func routeFlights() -> ([LoomFlightLanding], [UInt64]) {
+    private func routeFlights() -> ([LoomFlightLanding], [UInt64], CGPoint, Bool) {
         let curve = session.takeRustCurve()
-        guard presented != nil || !landed.isEmpty || !LoomFlights.landings.isEmpty else { return ([], []) }
+        guard presented != nil || !landed.isEmpty || !LoomFlights.landings.isEmpty else { return ([], [], .zero, false) }
         routesFlights = true
         defer { routesFlights = false }
         var hosts: [(LoomPresentationHost, CGPoint)] = [], routes: [UInt64] = []
-        presentedKey = nil
-        if let host = presented?.host, let (frame, identity) = presentedPlace {
-            presentedKey = identity
+        let place = presentedPlace
+        var moved = false
+        presentedKey = place?.1
+        if let host = presented?.host, let (frame, identity) = place {
             if host.followsElementFrame, host.superview === self, host.frame != frame {
+                moved = !slots.mounts.isEmpty && host.frame.origin != frame.origin
                 if let curve { host.follow(to: frame, curve) } else { host.frame = frame }
             }
             hosts.append((host, frame.origin))
@@ -1219,7 +1221,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             }
         }
         landed = hosts.map(\.0)
-        return (lifted, routes)
+        return (lifted, routes, place?.0.origin ?? .zero, moved)
     }
 
     private func releaseFlights() {
@@ -1285,11 +1287,6 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
     private func isStill(_ mount: LoomPageSlots.Mount) -> Bool {
         (mount.element.renderObject as? LoomNativeControl).map { !$0.followsAncestorMotion && !$0.followsAncestorTransforms } == true
-    }
-
-    private func move(_ control: LoomNativeControl, of element: Element, to frame: CGRect, isStill: Bool) {
-        let motion = isStill || isLiveResizing ? nil : element.style.hostedMotion
-        LoomNativeMotion.move(control, to: frame, curve: control is LoomNativeMotionControl ? motion?.move : motion?.glide)
     }
 
     private func retireSlot(_ element: Element) {
@@ -1482,9 +1479,8 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
 
     private func playPictures() { if session.document.has(.media) || renderer.hasPlayableMedia || renderer.particleEmitters?.count ?? 0 > 0 { refreshInlinePlayback() } }
 
-    private func mountSlots(again: Bool = false) -> Bool {
+    private func mountSlots(origin: CGPoint, again: Bool = false) -> Bool {
         var playing: [ObjectIdentifier: LoomSlotPlay] = [:]
-        let origin = presentedPlace?.0.origin ?? .zero
         guard let hosted = hostSlots({ control, mount, frame, last, isNew in
             let child = control.view, element = mount.element, isField = element.kind == .textField
             if child.layer == nil { child.wantsLayer = true }
@@ -1494,9 +1490,12 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             guard let layer = child.layer else { return nil }
             var clips: [ObjectIdentifier] = []
             if let framed = control as? LoomHostFramedControl {
-                if last != frame || moves { framed.slotChanged(place) }
+                if last != place || moves { framed.slotChanged(place) }
             } else {
-                if child.frame != place { move(control, of: element, to: place, isStill: last == nil || moves || isField) }
+                if child.frame != place {
+                    let motion = last == nil || moves || isField || isLiveResizing ? nil : element.style.hostedMotion
+                    LoomNativeMotion.move(control, to: place, curve: control is LoomNativeMotionControl ? motion?.move : motion?.glide)
+                }
                 clips = HostedClipPlan.clip(control, at: frame, ancestors: element.parent, isFlipped: isFlipped)
             }
             let level = Int(mount.route & 3)
@@ -1519,7 +1518,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                 if isPrivate { layer.mask?.frame = layer.bounds }
             }
             if mount.pose != nil || !tracks.isEmpty { playing[ObjectIdentifier(child)] = (control, mount.pose, tracks, nativeAnchor(of: control)) }
-            return (level, clips)
+            return (level, place, clips)
         }) else { return false }
         let now = Date().timeIntervalSince1970
         playTracks(playing, in: &slotTracks, frameTime: now)
@@ -1528,7 +1527,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
         if !reusableMedia.isEmpty { releaseReusableMedia() }
         refreshInlinePlayback()
-        if !again, slots.mounts.values.contains(where: { $0.route & 8 != 0 && isStill($0) }) { return updateSlots() != nil && mountSlots(again: true) }
+        if !again, slots.mounts.values.contains(where: { $0.route & 8 != 0 && isStill($0) }) { return updateSlots() != nil && mountSlots(origin: origin, again: true) }
         return true
     }
 

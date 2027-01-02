@@ -170,7 +170,7 @@ package extension LoomMacPageView {
         return values
     }
 
-    func hostSlots(_ show: (LoomNativeControl, LoomPageSlots.Mount, CGRect, CGRect?, _ isNew: Bool) -> (level: Int, clips: [ObjectIdentifier])?) -> [(rank: Int, view: LoomPlatformView)]? {
+    func hostSlots(_ show: (LoomNativeControl, LoomPageSlots.Mount, CGRect, CGRect?, _ isNew: Bool) -> (level: Int, place: CGRect, clips: [ObjectIdentifier])?) -> [(rank: Int, view: LoomPlatformView)]? {
         var hosted: [(rank: Int, view: LoomPlatformView)] = [], shown = placed
         placed.removeAll(keepingCapacity: true)
         for (id, mount) in slots.mounts {
@@ -210,10 +210,9 @@ package extension LoomMacPageView {
             if control.view.superview !== self, !(control.view.superview is LoomPresentationHost) { addSubview(control.view) }
             if last?.stamp != stamp { control.update(element.slot, theme: text.theme, animated: existing != nil && !isField) }
             guard page?.closed == false, element.renderObject === control else { return nil }
-            let view = control.view, frame = control.frame(for: place)
-            guard let (level, clips) = show(control, mount, frame, last?.frame, before == nil) else { continue }
+            guard let (level, frame, clips) = show(control, mount, control.frame(for: place), last?.frame, before == nil) else { continue }
             placed[id] = (stamp, frame, clips)
-            hosted.append((level << 32 + mount.rank, view))
+            hosted.append((level << 32 + mount.rank, control.view))
         }
         return hosted
     }
