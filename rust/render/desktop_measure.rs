@@ -307,7 +307,7 @@ pub(super) fn page_field_baseline(session: &Session<'_>, instance: u32, height: 
 }
 
 fn shape(laid: &desktop_rows::Laid<'_>, text: &str) -> Shape {
-    let cut = laid.rows.last().is_some_and(|row| {
+    let cut = laid.rows.last().is_none_or(|row| {
         let end = (row.bytes.start + row.bytes.count) as usize;
         row.cut.is_some() || text.get(end..).is_some_and(|rest| !rest.is_empty() && rest != "\n")
     });

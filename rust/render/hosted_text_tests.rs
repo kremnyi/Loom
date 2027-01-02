@@ -550,6 +550,35 @@ fn a_picture_under_a_spoiler_is_selected_once_revealed() {
 }
 
 #[test]
+fn a_quote_without_room_is_laid_again_in_a_wider_place() {
+    let _guard = exclusive();
+    let texts = [
+        r#"["text": ""]"#,
+        r#"["text": "word"]"#,
+        r#"["text": "many words that need several lines in this room"]"#,
+        r#"["text": "word", "quote": ["id": "q"]]"#,
+        r#"["text": "many words that need several lines in this room", "quote": ["id": "q"]]"#,
+        r#"["text": "word", "quote": ["id": "q"]], ["text": "\na"]"#,
+        r#"["text": "word\n", "quote": ["id": "p", "space": 10]], ["text": "a", "quote": ["id": "q"]]"#,
+        r#"["text": "x", "quote": ["id": "c", "code": true, "header": "TypeScript", "link": "copy"]]"#,
+    ];
+    for stack in ["@.frame(width: room)", "VStack { @ }.frame(width: room)", "HStack(alignment: .firstBaseline) { @ Text(\"side\") }.frame(width: room)", "ZStack { @ }.frame(width: room)"] {
+        for spans in texts {
+            let item = format!("Text(spans: [{spans}]).font(size: 13)");
+            let open = |room: i64| opened(&format!("state room = {room}\nVStack {{ {} }}", stack.replace('@', &item)), vec![0]);
+            let mut page = open(0);
+            for (step, room) in [20, 200, 28, 90, 40, 200, 0, 300].into_iter().enumerate() {
+                page.send(&[int(0), int(page.slot("room")), int(room)]);
+                page.frame(1. + step as f64);
+                let fresh = places(&open(room));
+                assert_eq!(places(&page), fresh, "{stack} {item} {room}");
+                assert!(!spans.contains("quote") || room < 90 || fresh[0][2] > 28., "{stack} {item} {room}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_drag_both_ways_from_the_middle_takes_the_whole_text() {
     let _guard = exclusive();
     for (content, shown, rows) in [
