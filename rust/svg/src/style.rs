@@ -217,11 +217,18 @@ pub(crate) fn resolve_font_size(raw: &str, parent: f64, root: f64) -> Option<f64
 
 pub(crate) fn fraction(raw: &str) -> Option<f32> {
     let clamp = |v: f64| crate::geometry::max(0.0, crate::geometry::min(1.0, v)) as f32;
-    if let Some(number) = text::plain_number(raw) {
+    if !raw.ends_with('.')
+        && let Some(number) = text::plain_number(raw)
+    {
         return Some(clamp(number));
     }
     let decimal = |s: &str| {
         if s.contains(['x', 'X']) {
+            return None;
+        }
+        if let Some(dot) = s.find('.')
+            && !s.as_bytes().get(dot + 1).is_some_and(u8::is_ascii_digit)
+        {
             return None;
         }
         s.parse::<f64>().ok().filter(|n| n.is_finite())

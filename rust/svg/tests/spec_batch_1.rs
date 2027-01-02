@@ -36,3 +36,12 @@ fn rgb_rejects_trailing_decimal_point() {
 fn fill_opacity_rejects_hex_float() {
     assert_eq!(rect("rect{fill-opacity:0x1p-1}", "").fill_opacity, 1.0);
 }
+
+#[test]
+fn opacity_rejects_trailing_decimal_point() {
+    for value in ["1.", "0.", "50.%", "0.%", "5.e-1"] {
+        let css = format!("rect{{fill-opacity:.5;fill-opacity:{value}}}");
+        assert_eq!(rect(&css, "").fill_opacity, 0.5, "{value}");
+    }
+    assert_eq!(rect("rect{opacity:.5;opacity:1.}", "").opacity, 0.5);
+}
