@@ -3,25 +3,6 @@ import LoomCore
 import LoomCoreAnimation
 import LoomGeometry
 
-enum LoomHostedPlace: Equatable {
-    case screen
-    case presentation
-    case raised
-
-    enum Return: Equatable {
-        case onTop
-        case belowRaisedView
-    }
-
-    func returnToScreen(hasRaisedView: Bool) -> Return? {
-        switch self {
-        case .screen: return nil
-        case .presentation: return .onTop
-        case .raised: return hasRaisedView ? .belowRaisedView : .onTop
-        }
-    }
-}
-
 package struct LoomHostedStamp: Equatable {
     let style: UInt32
     let theme: Int
@@ -32,8 +13,6 @@ package struct LoomHostedStamp: Equatable {
 struct LoomHostedRefresh {
     let isStale: Bool
     let resizeOnly: Bool
-
-    var measuresPlace: Bool { isStale || !resizeOnly }
 
     func updates(place: CGRect?, last: @autoclosure () -> CGRect?) -> Bool {
         if isStale { return true }
@@ -85,18 +64,4 @@ struct LoomHostedEntrance {
     }
 
     func leaves(isShown: @autoclosure () -> Bool) -> Bool { isCommitted && !isQuiet && !holdsStill && isShown() }
-}
-
-enum LoomHostedField {
-    static func admits(replacing: Bool, trusted: Bool, count: @autoclosure () -> Int) -> Bool {
-        replacing || trusted || count() < LoomRuntimeLimits.nativeViews
-    }
-
-    static func height(current: CGFloat, updated: Bool, natural: @autoclosure () -> CGFloat) -> CGFloat {
-        !updated && current > 0 ? current : ceil(natural())
-    }
-
-    static func frame(in rect: CGRect, height: CGFloat, inset: CGFloat) -> CGRect {
-        CGRect(x: rect.minX + inset, y: rect.minY + (rect.height - height) / 2, width: max(0, rect.width - 2 * inset), height: height)
-    }
 }

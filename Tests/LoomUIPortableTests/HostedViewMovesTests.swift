@@ -13,17 +13,9 @@ final class HostedViewMovesTests: XCTestCase {
                             flushCurve: flush, transitionCurve: transition, transitionDuration: transition?.duration)
     }
 
-    func testAViewThatComesBackGoesBelowTheRaisedView() {
-        XCTAssertNil(LoomHostedPlace.screen.returnToScreen(hasRaisedView: true))
-        XCTAssertEqual(LoomHostedPlace.presentation.returnToScreen(hasRaisedView: true), .onTop)
-        XCTAssertEqual(LoomHostedPlace.raised.returnToScreen(hasRaisedView: true), .belowRaisedView)
-        XCTAssertEqual(LoomHostedPlace.raised.returnToScreen(hasRaisedView: false), .onTop)
-    }
-
     func testAnUnchangedPlaceNeedsNoUpdate() {
         let place = CGRect(x: 1, y: 2, width: 30, height: 40)
         let settled = LoomHostedRefresh(isStale: false, resizeOnly: false)
-        XCTAssertTrue(settled.measuresPlace)
         XCTAssertFalse(settled.updates(place: place, last: place))
         XCTAssertTrue(settled.updates(place: place.offsetBy(dx: 1, dy: 0), last: place))
         XCTAssertTrue(settled.updates(place: place, last: nil))
@@ -33,10 +25,8 @@ final class HostedViewMovesTests: XCTestCase {
     func testALiveResizeUpdatesOnlyWhatIsStale() {
         let place = CGRect(x: 0, y: 0, width: 10, height: 10)
         let resizing = LoomHostedRefresh(isStale: false, resizeOnly: true)
-        XCTAssertFalse(resizing.measuresPlace)
         XCTAssertFalse(resizing.updates(place: nil, last: place))
         let stale = LoomHostedRefresh(isStale: true, resizeOnly: true)
-        XCTAssertTrue(stale.measuresPlace)
         XCTAssertTrue(stale.updates(place: place, last: place))
     }
 
@@ -109,21 +99,5 @@ final class HostedViewMovesTests: XCTestCase {
         XCTAssertEqual(LoomHostedMove.transition(0.3).followPause, 0.3)
         XCTAssertEqual(LoomHostedMove.ease(0.2).followPause, 0.2)
         XCTAssertNil(LoomHostedMove.place.followPause)
-    }
-
-    func testAnUntrustedDocumentIsLimitedInItsHostedViews() {
-        let limit = LoomRuntimeLimits.nativeViews
-        XCTAssertTrue(LoomHostedField.admits(replacing: false, trusted: false, count: limit - 1))
-        XCTAssertFalse(LoomHostedField.admits(replacing: false, trusted: false, count: limit))
-        XCTAssertTrue(LoomHostedField.admits(replacing: true, trusted: false, count: limit))
-        XCTAssertTrue(LoomHostedField.admits(replacing: false, trusted: true, count: limit))
-    }
-
-    func testATextFieldIsCentredAndKeepsItsHeight() {
-        XCTAssertEqual(LoomHostedField.height(current: 17, updated: false, natural: 21.2), 17)
-        XCTAssertEqual(LoomHostedField.height(current: 17, updated: true, natural: 21.2), 22)
-        XCTAssertEqual(LoomHostedField.height(current: 0, updated: false, natural: 21), 21)
-        XCTAssertEqual(LoomHostedField.frame(in: CGRect(x: 10, y: 20, width: 100, height: 40), height: 22, inset: 8), CGRect(x: 18, y: 29, width: 84, height: 22))
-        XCTAssertEqual(LoomHostedField.frame(in: CGRect(x: 0, y: 0, width: 10, height: 20), height: 20, inset: 8).width, 0)
     }
 }
