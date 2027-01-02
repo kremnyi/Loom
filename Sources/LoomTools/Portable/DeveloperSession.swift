@@ -80,7 +80,6 @@ final class LoomDeveloperSession {
         preview = restricted
         view.userInterfaceLayoutDirection = scenario.direction == "rtl" ? .rightToLeft : .leftToRight
         #if LOOM_PORTABLE
-        view.shapesOffMain = false
         view.routesKeys = true
         #endif
         test.install(on: view)
