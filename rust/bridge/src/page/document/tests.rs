@@ -120,6 +120,19 @@ fn every_counted_modifier_has_the_answer_of_a_walk_over_the_nodes() {
 }
 
 #[test]
+fn only_a_container_that_names_a_transition_swaps_its_content() {
+    use super::node_facts::SWAPS_CONTENT;
+    let stack = r#"ZStack { Rect() }.contentTransition("fade")"#;
+    let text = r#"Text("a").contentTransition("fade")"#;
+    let scroll = r#"ScrollView { Rect() }.contentTransition("fade")"#;
+    for (views, expected) in [(vec![stack], 1), (vec![stack, text, scroll], 1), (vec![text], 0), (vec![scroll], 0)] {
+        let bytes = compiled(&format!("VStack {{ {} }}", views.join(" "))).encoded().unwrap();
+        let facts = super::node_facts::nodes(&decode(&bytes, DecodeProfile::Bundled).unwrap());
+        assert_eq!(facts.iter().filter(|&&facts| facts & SWAPS_CONTENT != 0).count(), expected, "{views:?}");
+    }
+}
+
+#[test]
 fn a_document_says_which_properties_it_sets_and_which_text_has_its_own_font() {
     use super::node_facts::STYLED_TEXT;
     let marked = |source: &str| {
