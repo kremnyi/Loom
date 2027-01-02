@@ -22,14 +22,18 @@ impl Taps {
         let taps = cells.min((reach * 2.).ceil() as usize + 1);
         let mut first = Vec::with_capacity(count);
         let mut weights = Vec::with_capacity(count * taps);
+        let mut parts = Vec::with_capacity(taps);
         for index in 0..count {
             let center = (index as f64 + 0.5) * scale - 0.5;
             let start = ((center - reach).ceil().max(0.) as usize).min(cells - taps);
-            let parts: Vec<f64> = (start..start + taps)
-                .map(|cell| cell as f64)
-                .map(|cell| lanczos((cell - center) / scale) * (length - cell).min(1.))
-                .collect();
-            let sum: f64 = parts.iter().sum();
+            parts.clear();
+            let mut sum = 0.;
+            for cell in start..start + taps {
+                let cell = cell as f64;
+                let part = lanczos((cell - center) / scale) * (length - cell).min(1.);
+                sum += part;
+                parts.push(part);
+            }
             weights.extend(parts.iter().map(|part| (part / sum) as f32));
             first.push(start);
         }
@@ -52,50 +56,161 @@ fn lanczos(x: f64) -> f64 {
     }
 }
 
-fn averaged(pixels: &[Pixel], width: usize, (across, down): (usize, usize)) -> Vec<Pixel> {
-    let mut sums = vec![[0_u32; 4]; width];
-    let mut cells = Vec::with_capacity(width.div_ceil(across) * pixels.len().div_ceil(width * down));
-    for rows in pixels.chunks(width * down) {
+fn average_cell(cell: &[[u32; 4]], count: usize, half: u32, share: f32) -> Pixel {
+    if count <= MOST_IN_SINGLE {
+        let mut sum = [half; 4];
+        for pixel in cell {
+            sum[0] += pixel[0];
+            sum[1] += pixel[1];
+            sum[2] += pixel[2];
+            sum[3] += pixel[3];
+        }
+        [
+            (sum[0] as f32 * share) as u8,
+            (sum[1] as f32 * share) as u8,
+            (sum[2] as f32 * share) as u8,
+            (sum[3] as f32 * share) as u8,
+        ]
+    } else {
+        from_fn(|channel| {
+            let sum: u64 = cell.iter().map(|pixel| u64::from(pixel[channel])).sum();
+            ((sum + count as u64 / 2) / count as u64) as u8
+        })
+    }
+}
+
+fn averaged_band(
+    pixels: &[Pixel],
+    width: usize,
+    (across, down): (usize, usize),
+    out: &mut [Pixel],
+    sums: &mut [[u32; 4]],
+) {
+    let cols = width.div_ceil(across);
+    let row_bytes_len = width * 4;
+    for (rows, out_row) in zip(pixels.chunks(width * down), out.chunks_mut(cols)) {
         sums.fill([0; 4]);
+        let sum_flat = &mut sums.as_flattened_mut()[..row_bytes_len];
         for row in rows.chunks_exact(width) {
-            for (sum, &byte) in zip(sums.as_flattened_mut(), row.as_flattened()) {
-                *sum += u32::from(byte);
+            let row_flat = &row.as_flattened()[..row_bytes_len];
+            for i in 0..row_bytes_len {
+                sum_flat[i] += u32::from(row_flat[i]);
             }
         }
         let lines = rows.len() / width;
-        cells.extend(sums.chunks(across).map(|cell| match cell.len() * lines {
-            count @ ..=MOST_IN_SINGLE => {
-                let mut sum = [count as u32 / 2; 4];
-                for pixel in cell {
-                    for channel in 0..4 {
-                        sum[channel] += pixel[channel];
-                    }
-                }
-                let share = (1. / count as f32).next_up();
-                sum.map(|value| (value as f32 * share) as u8)
-            }
-            count => from_fn(|channel| {
-                let sum: u64 = cell.iter().map(|pixel| u64::from(pixel[channel])).sum();
-                ((sum + count as u64 / 2) / count as u64) as u8
-            }),
-        }));
+        let full_count = across * lines;
+        let full_half = full_count as u32 / 2;
+        let full_share = (1. / full_count as f32).next_up();
+        let mut cells = sums.chunks_exact(across);
+        for (cell, dst) in zip(cells.by_ref(), out_row.iter_mut()) {
+            *dst = average_cell(cell, full_count, full_half, full_share);
+        }
+        let rem_cells = cells.remainder();
+        if !rem_cells.is_empty() {
+            let count = rem_cells.len() * lines;
+            let dst = &mut out_row[out_row.len() - 1];
+            *dst = average_cell(rem_cells, count, count as u32 / 2, (1. / count as f32).next_up());
+        }
     }
+}
+
+fn averaged_into(pixels: &[Pixel], width: usize, (across, down): (usize, usize), out: &mut [Pixel]) {
+    let cols = width.div_ceil(across);
+    let out_rows = pixels.len().div_ceil(width * down);
+    let threads = if pixels.len() < PIXELS_FOR_THREADS || out_rows < 2 {
+        1
+    } else {
+        thread::available_parallelism().map_or(1, usize::from).min(MAX_THREADS).min(out_rows)
+    };
+    if threads == 1 {
+        let mut sums = vec![[0_u32; 4]; width];
+        averaged_band(pixels, width, (across, down), out, &mut sums);
+        return;
+    }
+    let band_rows = out_rows.div_ceil(threads);
+    let bands = Mutex::new(out.chunks_mut(band_rows * cols).enumerate());
+    let work = || {
+        let mut sums = vec![[0_u32; 4]; width];
+        loop {
+            let next = bands.lock().ok().and_then(|mut bands| bands.next());
+            let Some((index, part)) = next else { break };
+            let start_row = index * band_rows * down;
+            let start_px = start_row * width;
+            let rows_in_band = part.len() / cols;
+            let end_px = (start_px + rows_in_band * down * width).min(pixels.len());
+            averaged_band(&pixels[start_px..end_px], width, (across, down), part, &mut sums);
+        }
+    };
+    thread::scope(|scope| {
+        for _ in 1..threads {
+            if thread::Builder::new().spawn_scoped(scope, work).is_err() {
+                break;
+            }
+        }
+        work();
+    });
+}
+
+fn averaged(pixels: &[Pixel], width: usize, (across, down): (usize, usize)) -> Vec<Pixel> {
+    let mut cells = vec![[0; 4]; width.div_ceil(across) * pixels.len().div_ceil(width * down)];
+    averaged_into(pixels, width, (across, down), &mut cells);
     cells
 }
 
-fn whole(weights: &[f32]) -> Vec<i16> {
-    let mut parts: Vec<i16> = weights.iter().map(|weight| (weight * ONE).round() as i16).collect();
-    let rest = ONE as i16 - parts.iter().sum::<i16>();
+fn fill_whole(weights: &[f32], parts: &mut Vec<i16>) {
+    parts.clear();
+    let mut total = 0_i16;
+    for &weight in weights {
+        let part = (weight * ONE).round() as i16;
+        total += part;
+        parts.push(part);
+    }
+    let rest = ONE as i16 - total;
     if let Some(largest) = parts.iter_mut().max() {
         *largest += rest;
     }
-    parts
+}
+
+fn add_one_row(sums: &mut [i16], row: &[u8], weight: i16) {
+    let n = sums.len();
+    let w = i32::from(weight);
+    let row = &row[..n];
+    for i in 0..n {
+        let a = ((i32::from(row[i]) * w) >> 9) as i16;
+        sums[i] = sums[i].wrapping_add(a);
+    }
 }
 
 fn add_rows(sums: &mut [i16], upper: &[u8], lower: &[u8], [first, second]: [i16; 2]) {
-    let part = |byte: u8, weight: i16| ((i32::from(i16::from(byte) << 7) * i32::from(weight)) >> 16) as i16;
-    for (sum, (&byte, &next)) in zip(sums, zip(upper, lower)) {
-        *sum = sum.wrapping_add(part(byte, first)).wrapping_add(part(next, second));
+    let n = sums.len();
+    let w0 = i32::from(first);
+    let w1 = i32::from(second);
+    let upper = &upper[..n];
+    let lower = &lower[..n];
+    for i in 0..n {
+        let a = ((i32::from(upper[i]) * w0) >> 9) as i16;
+        let b = ((i32::from(lower[i]) * w1) >> 9) as i16;
+        sums[i] = sums[i].wrapping_add(a).wrapping_add(b);
+    }
+}
+
+fn add_four_rows(sums: &mut [i16], rows: [&[u8]; 4], [w0, w1, w2, w3]: [i16; 4]) {
+    let n = sums.len();
+    let (w0, w1, w2, w3) = (i32::from(w0), i32::from(w1), i32::from(w2), i32::from(w3));
+    let r0 = &rows[0][..n];
+    let r1 = &rows[1][..n];
+    let r2 = &rows[2][..n];
+    let r3 = &rows[3][..n];
+    for i in 0..n {
+        let a = ((i32::from(r0[i]) * w0) >> 9) as i16;
+        let b = ((i32::from(r1[i]) * w1) >> 9) as i16;
+        let c = ((i32::from(r2[i]) * w2) >> 9) as i16;
+        let d = ((i32::from(r3[i]) * w3) >> 9) as i16;
+        sums[i] = sums[i]
+            .wrapping_add(a)
+            .wrapping_add(b)
+            .wrapping_add(c)
+            .wrapping_add(d);
     }
 }
 
@@ -110,31 +225,73 @@ impl Shrinking<'_> {
     fn draw(&self, top: usize, out: &mut [Pixel]) {
         let mut sums = vec![0_i16; self.width * 4];
         let mut line = vec![[0_f32; 4]; self.width];
-        for (index, out) in out.chunks_exact_mut(self.across.first.len()).enumerate() {
+        let mut whole_weights = Vec::with_capacity(self.down.count);
+        let mut active: Vec<(usize, i16)> = Vec::with_capacity(self.down.count);
+        let inv_levels = 1. / LEVELS;
+        let across_count = self.across.count;
+        let across_first = &self.across.first;
+        let across_weights = &self.across.weights;
+        for (index, out) in out.chunks_exact_mut(across_first.len()).enumerate() {
             let (first, weights) = self.down.at(top + index);
             let rows = &self.pixels[first * self.width..][..weights.len() * self.width];
-            let weights = whole(weights);
-            sums.fill(weights.iter().filter(|&&weight| weight != 0).count() as i16 / 2);
-            for (rows, weights) in zip(rows.chunks(self.width * 2), weights.chunks(2)) {
-                let (upper, lower) = rows.split_at(self.width);
-                match (lower, weights) {
-                    (lower, &[first, second]) => add_rows(&mut sums, upper.as_flattened(), lower.as_flattened(), [first, second]),
-                    (_, weights) => add_rows(&mut sums, upper.as_flattened(), upper.as_flattened(), [weights[0], 0]),
+            fill_whole(weights, &mut whole_weights);
+            active.clear();
+            for (row_idx, &w) in whole_weights.iter().enumerate() {
+                if w != 0 {
+                    active.push((row_idx, w));
                 }
             }
-            for (value, &sum) in zip(line.as_flattened_mut(), &sums) {
-                *value = f32::from(sum) / LEVELS;
+            sums.fill(active.len() as i16 / 2);
+            let mut active_chunks = active.as_slice().chunks_exact(4);
+            for chunk in &mut active_chunks {
+                let r = [
+                    rows[chunk[0].0 * self.width..][..self.width].as_flattened(),
+                    rows[chunk[1].0 * self.width..][..self.width].as_flattened(),
+                    rows[chunk[2].0 * self.width..][..self.width].as_flattened(),
+                    rows[chunk[3].0 * self.width..][..self.width].as_flattened(),
+                ];
+                add_four_rows(&mut sums, r, [chunk[0].1, chunk[1].1, chunk[2].1, chunk[3].1]);
             }
-            for (index, out) in out.iter_mut().enumerate() {
-                let (first, weights) = self.across.at(index);
-                let mut sum = [0_f32; 4];
-                for (pixel, weight) in zip(&line[first..], weights) {
-                    for channel in 0..4 {
-                        sum[channel] += pixel[channel] * weight;
-                    }
+            let mut rem_chunks = active_chunks.remainder().chunks_exact(2);
+            for chunk in &mut rem_chunks {
+                let upper = rows[chunk[0].0 * self.width..][..self.width].as_flattened();
+                let lower = rows[chunk[1].0 * self.width..][..self.width].as_flattened();
+                add_rows(&mut sums, upper, lower, [chunk[0].1, chunk[1].1]);
+            }
+            if let Some(&last) = rem_chunks.remainder().first() {
+                let row = rows[last.0 * self.width..][..self.width].as_flattened();
+                add_one_row(&mut sums, row, last.1);
+            }
+            let line_flat = &mut line.as_flattened_mut()[..sums.len()];
+            let (lc, lr) = line_flat.as_chunks_mut::<16>();
+            let (sc, sr) = sums.as_chunks::<16>();
+            for (l, s) in zip(lc, sc) {
+                for i in 0..16 {
+                    l[i] = f32::from(s[i]) * inv_levels;
                 }
-                let alpha = sum[3].clamp(0., 255.);
-                *out = sum.map(|value| (value.clamp(0., alpha) + 0.5) as u8);
+            }
+            for (l, &s) in zip(lr, sr) {
+                *l = f32::from(s) * inv_levels;
+            }
+            for (dst, (&start, w_row)) in zip(out.iter_mut(), zip(across_first, across_weights.chunks_exact(across_count))) {
+                let src = &line[start..start + across_count];
+                let mut s0 = 0_f32;
+                let mut s1 = 0_f32;
+                let mut s2 = 0_f32;
+                let mut s3 = 0_f32;
+                for (pixel, &weight) in zip(src, w_row) {
+                    s0 += pixel[0] * weight;
+                    s1 += pixel[1] * weight;
+                    s2 += pixel[2] * weight;
+                    s3 += pixel[3] * weight;
+                }
+                let alpha = s3.clamp(0., 255.);
+                *dst = [
+                    (s0.clamp(0., alpha) + 0.5) as u8,
+                    (s1.clamp(0., alpha) + 0.5) as u8,
+                    (s2.clamp(0., alpha) + 0.5) as u8,
+                    (s3.clamp(0., alpha) + 0.5) as u8,
+                ];
             }
         }
     }
@@ -148,7 +305,11 @@ pub(super) fn shrink(
 ) {
     let parts = (width / columns, height / rows);
     if (width, height) == (columns * parts.0, rows * parts.1) {
-        out.copy_from_slice(&averaged(pixels, width, parts));
+        if parts == (1, 1) {
+            out.copy_from_slice(pixels);
+        } else {
+            averaged_into(pixels, width, parts, out);
+        }
         return;
     }
     let steps = ((parts.0 / 2).max(1), (parts.1 / 2).max(1));
