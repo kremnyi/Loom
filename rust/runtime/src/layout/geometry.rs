@@ -152,10 +152,22 @@ fn bound(props: &[EvaluatedProperty], key: u16) -> Option<&EvaluatedProperty> {
     props.iter().rev().find(|p| p.key == key)
 }
 
+fn target_bindings(props: &[EvaluatedProperty]) -> [Option<&EvaluatedProperty>; 2] {
+    let mut entries = props.iter().rev();
+    let Some(last) = entries.find(|p| matches!(p.key, SCROLL_BINDING | GEOMETRY_BINDING)) else {
+        return [None; 2];
+    };
+    if last.key == SCROLL_BINDING {
+        [Some(last), entries.find(|p| p.key == GEOMETRY_BINDING)]
+    } else {
+        [entries.find(|p| p.key == SCROLL_BINDING), Some(last)]
+    }
+}
+
 fn slots(session: &Session<'_>, props: &[EvaluatedProperty]) -> [Option<SlotId>; 2] {
-    [SCROLL_BINDING, GEOMETRY_BINDING].map(|key| {
-        let prop = bound(props, key)?;
-        prop.binding.or(match record_field(session, prop.value, "slot").unwrap_or(prop.value) {
+    target_bindings(props).map(|entry| {
+        let prop = entry?;
+        prop.binding.or_else(|| match record_field(session, prop.value, "slot").unwrap_or(prop.value) {
             Value::Int(slot) => u32::try_from(slot).ok().map(SlotId),
             _ => None,
         })
@@ -480,5 +492,33 @@ impl PageLayout {
         session.step_measured(&events)?;
         self.note(session);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn target_bindings_keep_the_last_entry_even_when_it_clears_the_slot() {
+        let property = |key, value| EvaluatedProperty { key, value, binding: None, action: None };
+        let props = [
+            property(SCROLL_BINDING, Value::Int(1)),
+            property(GEOMETRY_BINDING, Value::Int(2)),
+            property(ON_CHANGE, Value::Int(3)),
+            property(GEOMETRY_BINDING, Value::Null),
+            property(SCROLL_BINDING, Value::Int(-1)),
+            property(SCROLL_BINDING, Value::Null),
+        ];
+        for i in 0..=props.len() {
+            for j in i..=props.len() {
+                let slice = &props[i..j];
+                let expected = [SCROLL_BINDING, GEOMETRY_BINDING].map(|key| bound(slice, key));
+                assert_eq!(
+                    target_bindings(slice).map(|p| p.map(|p| p.value)),
+                    expected.map(|p| p.map(|p| p.value)),
+                );
+            }
+        }
     }
 }
