@@ -14,7 +14,13 @@ fn localized_find_reads_bom_and_plain_screens_in_one_search() {
         fs::create_dir_all(folder).unwrap();
     }
     fs::write(profile.join("profile.json"), r#"{"name":"Telegram","libraries":[]}"#).unwrap();
-    fs::write(strings.join("Localizable.strings"), r#""Sample.Title" = "Shared heading";"#).unwrap();
+    fs::write(
+        strings.join("Localizable.strings"),
+        r#""Sample.Title" = "Shared heading";
+"VoiceChat.Status.Viewers_other" = "%d viewers";
+"VoiceChat.Status.Members_other" = "%d members";"#,
+    )
+    .unwrap();
     let source = "import sample\nText(l10n(\"Sample.Title\"))\n";
     fs::write(loom.join("plain.loom"), source).unwrap();
     fs::write(
@@ -24,13 +30,26 @@ fn localized_find_reads_bom_and_plain_screens_in_one_search() {
     .unwrap();
     fs::write(loom.join("bom.loom"), format!("\u{feff}{source}")).unwrap();
     fs::write(loom.join("invalid.loom"), [255]).unwrap();
-    let run = || {
+    fs::write(
+        loom.join("calls.groupcall.loom"),
+        r#"Text(l10nPlural(data.isStream ? "VoiceChat.Status.Viewers" : "VoiceChat.Status.Members", data.participantCount))"#,
+    )
+    .unwrap();
+    let run = |query| {
         Command::new(env!("CARGO_BIN_EXE_loom-tools"))
-            .args(["find", "--repo", root.to_str().unwrap(), "--profile", profile.to_str().unwrap(), "--json", "Shared heading"])
+            .args([
+                "find",
+                "--repo",
+                root.to_str().unwrap(),
+                "--profile",
+                profile.to_str().unwrap(),
+                "--json",
+                query,
+            ])
             .output()
             .unwrap()
     };
-    let output = run();
+    let output = run("Shared heading");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
     let data = json::parse(&String::from_utf8(output.stdout).unwrap()).unwrap();
     let matches = data.field("matches").as_list().unwrap();
@@ -40,7 +59,17 @@ fn localized_find_reads_bom_and_plain_screens_in_one_search() {
     for screen in screens {
         assert_eq!(screen.field("imports").as_list().unwrap()[0].as_str(), Some("sample"));
     }
+    for key in ["VoiceChat.Status.Viewers_other", "VoiceChat.Status.Members_other"] {
+        let output = run(key);
+        assert!(output.status.success());
+        let data = json::parse(&String::from_utf8(output.stdout).unwrap()).unwrap();
+        let matches = data.field("matches").as_list().unwrap();
+        assert_eq!(matches[0].string("key"), Some(key));
+        let screens = matches[0].field("screens").as_list().unwrap();
+        assert_eq!(screens.len(), 1);
+        assert_eq!(screens[0].string("id"), Some("calls.groupcall"));
+    }
     fs::write(loom.join("bom.loom"), format!("\u{feff}\u{feff}{source}")).unwrap();
-    let double = run();
+    let double = run("Shared heading");
     assert!(!double.status.success());
 }

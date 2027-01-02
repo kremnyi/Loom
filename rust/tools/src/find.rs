@@ -5,7 +5,7 @@ use crate::{
     protocol::{encode, object},
     runner::strings,
 };
-use loom_compiler::{Lexer, Token, TokenKind};
+use loom_compiler::{Lexer, Parser, Token, TokenKind, syntax::Expr};
 use loom_strings::canonical;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -65,6 +65,19 @@ pub use matching::matching;
 
 const MAX_INTERPOLATION_DEPTH: usize = 128;
 
+fn collect_plural_branches(expression: Expr, keys: &mut HashSet<String>) {
+    match expression {
+        Expr::Literal(Value::String(key)) => {
+            keys.insert(key.to_string());
+        }
+        Expr::Ternary(_, yes, no) => {
+            collect_plural_branches(*yes, keys);
+            collect_plural_branches(*no, keys);
+        }
+        _ => {}
+    }
+}
+
 fn collect_keys(
     source: &str,
     tokens: &[Token],
@@ -74,6 +87,7 @@ fn collect_keys(
 ) {
     let mut units = source.encode_utf16();
     let mut offset = 0;
+    let mut arguments = None;
     for (index, token) in tokens.iter().enumerate() {
         if let TokenKind::String(text) = &token.kind {
             // The lexer also represents bare percentages as String tokens.
@@ -97,14 +111,36 @@ fn collect_keys(
         let [name, open, literal, end, ..] = &tokens[index..] else {
             continue;
         };
-        if matches!(&name.kind, TokenKind::Ident(name) if name == "l10nPlural")
-            && (index == 0 || tokens[index - 1].kind != TokenKind::Symbol("."))
-            && open.kind == TokenKind::Symbol("(")
-            && matches!(end.kind, TokenKind::Symbol(")" | ","))
+        if !matches!(&name.kind, TokenKind::Ident(name) if name == "l10nPlural")
+            || (index > 0 && tokens[index - 1].kind == TokenKind::Symbol("."))
+            || open.kind != TokenKind::Symbol("(")
+        {
+            continue;
+        }
+        if matches!(end.kind, TokenKind::Symbol(")" | ","))
             && literal.interpolations.is_empty()
             && let TokenKind::String(key) = &literal.kind
         {
             plural.insert(key.clone());
+            continue;
+        }
+        let parser = arguments.get_or_insert_with(|| {
+            let mut input = tokens.to_vec();
+            if let Some(last) = input.last().filter(|last| last.kind != TokenKind::Eof) {
+                input.push(Token {
+                    kind: TokenKind::Eof,
+                    ..last.clone()
+                });
+            }
+            Parser::new(input, false)
+        });
+        parser.seek(index + 2);
+        if let Ok(expression @ Expr::Ternary(..)) = parser.expr()
+            && tokens
+                .get(parser.place())
+                .is_some_and(|token| matches!(token.kind, TokenKind::Symbol(")" | ",")))
+        {
+            collect_plural_branches(expression, plural);
         }
     }
 }
@@ -519,6 +555,33 @@ mod tests {
             &mut HashSet::new(),
         );
         assert_eq!(literals, ["🪴", "50%"]);
+    }
+
+    #[test]
+    fn plural_keys_include_literal_branches_of_the_first_argument() {
+        let source = r#"
+            Text(l10nPlural((isStream ? "Chat.Viewers" : (hasGuests ? "Chat.Guests" : "Chat.Members")), 2))
+            Text(l10nPlural(!l10n("Condition") ? "Chat.Known" : state.key, "NotAKey"))
+            Text(l10nPlural("Chat.Direct", 2))
+            Text(l10nPlural(state.key + "NotAKey", 2))
+            Text(l10nPlural(state.key, isStream ? "NotAKey" : "AlsoNotAKey"))
+            Text(host.l10nPlural(isStream ? "NotAKey" : "AlsoNotAKey", 2))
+        "#;
+        let tokens = Lexer::new(source, 0, 1).tokens().unwrap();
+        let mut plural = HashSet::new();
+        collect_keys(source, &tokens, 0, &mut |_| {}, &mut plural);
+        assert_eq!(
+            plural,
+            [
+                "Chat.Viewers",
+                "Chat.Guests",
+                "Chat.Members",
+                "Chat.Known",
+                "Chat.Direct"
+            ]
+            .map(str::to_owned)
+            .into()
+        );
     }
 
     #[test]
