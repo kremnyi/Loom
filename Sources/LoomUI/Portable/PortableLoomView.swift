@@ -1552,13 +1552,10 @@ private extension LoomView {
 }
 
 extension LoomView: LoomHitWalkHost {
-    static func isPosed(_ e: Element) -> Bool {
-        let s = e.style
-        return s.offsetX != 0 || s.offsetY != 0 || s.rotation != 0 || s.scale != 1 || s.scaleX != 1 || s.scaleY != 1
-    }
-
     static func localPose(_ e: Element) -> LoomTransform3D? {
-        let s = e.style, angle = s.rotation * .pi / 180, x = s.scale * s.scaleX, y = s.scale * s.scaleY
+        let s = e.style
+        guard s.offsetX != 0 || s.offsetY != 0 || s.rotation != 0 || s.scale != 1 || s.scaleX != 1 || s.scaleY != 1 else { return nil }
+        let angle = s.rotation * .pi / 180, x = s.scale * s.scaleX, y = s.scale * s.scaleY
         var pose = LoomTransform3D.identity
         (pose.m11, pose.m12, pose.m21, pose.m22) = (x * cos(angle), y * sin(angle), -x * sin(angle), y * cos(angle))
         (pose.m41, pose.m42) = (s.offsetX, s.offsetY)

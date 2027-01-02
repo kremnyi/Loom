@@ -254,7 +254,7 @@ final class LoomRustLayerPage {
         var targets: LoomRustReader?
         if layout {
             guard var frames = page.observe([.string("openingFrames"), .string("layers")]),
-                  runtime.root.adoptPageFrames(&frames, pose: { LoomLayerHost.notePose($0, LoomLayerHost.localPose($0) != nil) }) else { return fail("openingFrames") }
+                  runtime.root.adoptPageFrames(&frames) else { return fail("openingFrames") }
             targets = frames
         }
         LoomLayerTransaction.begin(animated: false); defer { LoomLayerTransaction.commit() }

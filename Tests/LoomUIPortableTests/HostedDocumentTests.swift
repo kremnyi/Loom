@@ -132,7 +132,6 @@ final class HostedDocumentTests: XCTestCase {
         """)
         let view = try XCTUnwrap(page.document.element(id: "view")), child = try XCTUnwrap(page.document.element(id: "child"))
         Poses.poses["view"] = LoomTransform3D.identity.translatedBy(x: 10, y: 100, z: 0)
-        Poses.notePose(view, true)
         var document = page.document
         for (offset, place, opacity) in [(nil, CGRect(x: 20, y: 110, width: 20, height: 10), 1), (0, CGRect(x: 20, y: 110, width: 20, height: 10), 1),
                                          (200, CGRect(x: 55, y: 5, width: 10, height: 5), 0.2)] as [(CGFloat?, CGRect, CGFloat)] {

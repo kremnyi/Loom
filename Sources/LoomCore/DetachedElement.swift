@@ -24,13 +24,12 @@ extension Element {
         return field
     }
 
-    package func adoptPageFrames(_ reader: inout LoomRustReader, ancestors: Bool = false, runtime: LoomRustSession? = nil, placed: Bool = false, pose: ((Element) -> Void)? = nil) -> Bool {
+    package func adoptPageFrames(_ reader: inout LoomRustReader, ancestors: Bool = false, runtime: LoomRustSession? = nil, placed: Bool = false) -> Bool {
         guard reader.count() == Int(node), reader.byte() == kind.rawValue,
               let flags = reader.byte(), let choice = reader.count(), let frame = reader.rect() else { return false }
         adoptRustFrame(frame, direction: flags, choice: choice)
         if ancestors, style.disabled != (flags & 8 != 0) { updateStyle { $0.disabled = flags & 8 != 0 } }
-        if hasExtendedStyle { pose?(self) }
-        if ancestors { return reader.isAtEnd || parent?.adoptPageFrames(&reader, ancestors: true, pose: pose) == true }
+        if ancestors { return reader.isAtEnd || parent?.adoptPageFrames(&reader, ancestors: true) == true }
         if flags & 4 != 0 {
             guard let content = reader.size(), let x = reader.double(), let y = reader.double(), let lead = reader.double() else { return false }
             if placed {
@@ -90,7 +89,7 @@ extension Element {
             }
             return true
         }
-        return children.allSatisfy { $0.adoptPageFrames(&reader, runtime: runtime, placed: placed, pose: pose) }
+        return children.allSatisfy { $0.adoptPageFrames(&reader, runtime: runtime, placed: placed) }
     }
 
     package func adoptRustFrame(_ rect: CGRect, direction: UInt8, choice: Int? = nil, rendered: Bool? = nil, measured: Bool = false) {
@@ -159,7 +158,7 @@ extension LoomRustReader {
         return Element.hostedTarget(old, node: Int32(node), locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
     }
 
-    package mutating func readTree(_ document: Document, reusing prior: [Element?] = [], includesFrames: Bool = true, keepingChildren: Bool = false, recycling: ((Int, NodeKind) -> Element?)? = nil, visit: ((Element) -> Void)? = nil, pose: ((Element) -> Void)? = nil) -> Element? {
+    package mutating func readTree(_ document: Document, reusing prior: [Element?] = [], includesFrames: Bool = true, keepingChildren: Bool = false, recycling: ((Int, NodeKind) -> Element?)? = nil, visit: ((Element) -> Void)? = nil) -> Element? {
         var elements: [Element] = [], lists: [Value] = []
         while !self.isAtEnd {
             let previous = prior.indices.contains(elements.count) ? prior[elements.count] : nil
@@ -187,7 +186,6 @@ extension LoomRustReader {
                 if !elements.isEmpty { item.attach(to: elements[parent]) }
             }
             visit?(item)
-            if item.hasExtendedStyle { pose?(item) }
             elements.append(item)
         }
         return elements.first

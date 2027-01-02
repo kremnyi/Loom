@@ -241,11 +241,7 @@ public extension LoomPageView {
         guard let page = presentedPage, var r = page.observe(request), let revision = r.integer(8), let identity = r.integer(8),
               let node = r.count(), let frame = r.rect() else { return nil }
         let document = runtime.document
-        #if LOOM_PORTABLE
         let target = inspect ? r.readTree(document) : r.target(document, node, nil, true)
-        #else
-        let target = inspect ? r.readTree(document, pose: { LoomLayerHost.notePose($0, LoomLayerHost.localPose($0) != nil) }) : r.target(document, node, nil, true)
-        #endif
         guard let target, r.isAtEnd else { return nil }
         target.adoptSlot(frame, under: nil)
         target.renderObject = LoomRowReference([page.id, revision, identity].map { .int(Int(truncatingIfNeeded: $0)) })
