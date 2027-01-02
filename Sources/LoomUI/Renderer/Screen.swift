@@ -1198,14 +1198,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
     }
 
-    private func pasteSelection(at p: CGPoint) {
-        guard let paste = Self.pasteSelection, let (e, local) = hit(p, Self.interactive), Field.takes(e), !e.style.disabled, !clears(e, at: local),
-              !e.style.declinesFocus || rustFieldElement === e else { return }
-        painter.selection = nil
-        focus(nil)
-        if pressInput(e, p, clicks: 0, modifiers: 0) { paste() }
-    }
-
     private func select(_ p: CGPoint, clicks: Int, extending: Bool) -> Bool {
         if let selected = painter.selection, !selected.isEmpty, let text = selected.element, let pressed = hit(p, Self.interactive)?.element,
            textHost?.keepsTextSelection(in: text, pressing: pressed) == true || hostedPage?.selection(pressed, [.int(TextSelection.keep)]) != nil { return false }
@@ -1492,8 +1484,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if let e = runtime.projectedElement(instance: instance), e.kind != .timePicker, fieldIsVisible(e) { body(e) }
         }
     }
-
-    func clears(_ e: Element, at local: CGPoint) -> Bool { e.kind == .searchField && drawsRustPage && hostedPage?.clears(e, at: local) == true }
 
     func keep(_ e: Element, _ text: String, kind: String) {
         if let key = FieldTexts.key(e) { store(key, text) }

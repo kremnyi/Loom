@@ -52,7 +52,7 @@ final class HostDustTests: LayerWindowTestCase {
         _ = try paintedData(size) { [size] _ in
             image = PictureSheet.image(size, scale: 1, with: screen.painter) { screen.frame(size, scale: 1, time: screen.clock.advanced, on: $0) }
         }
-        if RustHostedPage.rustOnly { XCTAssertTrue(screen.drawsRustPage) }
+        XCTAssertTrue(screen.drawsRustPage)
         return try XCTUnwrap(image)
     }
 

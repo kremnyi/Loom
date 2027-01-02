@@ -7,7 +7,6 @@ import LoomGeometry
 @_spi(LoomDesktop) import LoomUI
 
 final class RustHostedPage: ElementBodies, HostTextCache {
-    static let rustOnly = LoomSwiftTrial.rustOnly
     private struct Appearance: Equatable { let theme: Int, isDark: Bool, locale: String }
     struct Surface: Equatable {
         var size: CGSize; let scale: Double; var flags: Int; let resources: Int, below: CGFloat, fields: [Value], indicator: Value?, spoken: String?
@@ -499,8 +498,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         _ = send([[.int(26), way.map(Value.list) ?? .null]], at: .zero, modifiers: 0)
     }
 
-    func side(of toggle: Element, turnedTo side: Bool?) -> Bool? { var answer = path(toggle).flatMap { observe([.string("switchSide"), .list($0), side.map(Value.bool) ?? .null]) }; return answer?.byte().map { $0 == 1 } }
-
     func movingParts(_ parts: [Element]) -> Set<ObjectIdentifier> {
         var known: [ObjectIdentifier: [Value]] = [:]
         let asked = parts.compactMap { part in runtime.pagePath(to: part, &known).map { (ObjectIdentifier(part), Value.list($0)) } }
@@ -575,9 +572,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
               let x = r.double(), let y = r.double(), let cos = r.double(), let sin = r.double() else { return nil }
         return BodyPlacement(shift: CGPoint(x: x, y: y), cos: cos, sin: sin)
     }
-    func hides(_ element: Element) -> Bool {
-        element.style.hasBody && path(element).flatMap { observe([.string("bodyHidden"), .list($0)]) }?.firstFlag == true
-    }
     func camera(of container: Element) -> Affine? {
         guard container.style.hasPhysics, let way = path(container), var r = observe([.string("bodyCamera"), .list(way)]),
               let x = r.double(), let y = r.double(), let zoom = r.double() else { return nil }
@@ -611,11 +605,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     func scrollsTitles(_ e: Element) -> Bool {
         guard let path = path(e) else { return false }
         return observe([.string("scrollsTitles"), .list(path)])?.firstFlag == true
-    }
-
-    func clears(_ e: Element, at local: CGPoint) -> Bool {
-        guard let path = path(e) else { return false }
-        return observe([.string("searchState"), .list(path), .double(local.x), .double(local.y)])?.firstFlag == true
     }
 
     func secretText(_ name: String) -> String? {
@@ -703,11 +692,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     private func drop(_ rows: [Int]) {
         if !rows.isEmpty { _ = observe([.string("dropRows"), .list(rows.map { .int($0) })]) }
-    }
-
-    var rowHole: Int? {
-        var row = observe([.string("rowHole")])
-        return row?.count()
     }
 
     func tick(_ signs: [Value] = []) -> Bool {
