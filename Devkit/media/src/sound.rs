@@ -59,7 +59,9 @@ fn read_samples(mut output: impl Read, max_frames: usize) -> Option<Vec<f32>> {
 }
 
 pub(crate) fn finite(sample: f32) -> f32 {
-    if sample.is_finite() { sample } else { 0. }
+    let bits = sample.to_bits();
+    let ok = (bits & 0x7f80_0000) != 0x7f80_0000;
+    f32::from_bits(bits & u32::from(ok).wrapping_neg())
 }
 
 fn format(data: &[u8]) -> Option<(&'static str, &'static str)> {
@@ -132,11 +134,31 @@ impl<'a> Wave<'a> {
 
     fn samples(&self) -> Option<Vec<f32>> {
         match self.width {
-            1 => self.sides(|&[a]| (f32::from(a) - 128.) / 128.),
-            2 => self.sides(|&bytes| f32::from(i16::from_le_bytes(bytes)) / 32_768.),
-            3 => self.sides(|&[a, b, c]| i32::from_le_bytes([0, a, b, c]) as f32 / 2_147_483_648.),
+            1 => self.sides(|&[a]| (f32::from(a) - 128.) * (1. / 128.)),
+            2 => self.sides(|&bytes| f32::from(i16::from_le_bytes(bytes)) * (1. / 32_768.)),
+            3 if self.rate == SOUND_RATE && self.channels == 1 => {
+                let samples = self.data.as_chunks::<3>().0;
+                if samples.is_empty() || samples.len() > MAX_FRAMES {
+                    return None;
+                }
+                let bytes = &self.data[..samples.len() * 3];
+                let (chunks, rem) = bytes.as_chunks::<12>();
+                let mut out = Vec::with_capacity(samples.len() * 2);
+                out.extend(chunks.iter().flat_map(|chunk| {
+                    let [s0, s1, s2, s3] =
+                        i24x4(chunk).map(|sample| sample as f32 * (1. / 2_147_483_648.));
+                    [s0, s0, s1, s1, s2, s2, s3, s3]
+                }));
+                out.extend(rem.as_chunks::<3>().0.iter().flat_map(|&[a, b, c]| {
+                    [i32::from_le_bytes([0, a, b, c]) as f32 * (1. / 2_147_483_648.); 2]
+                }));
+                Some(out)
+            }
+            3 => self.sides(|&[a, b, c]| {
+                i32::from_le_bytes([0, a, b, c]) as f32 * (1. / 2_147_483_648.)
+            }),
             _ if self.float => self.sides(|&bytes| finite(f32::from_le_bytes(bytes))),
-            _ => self.sides(|&bytes| i32::from_le_bytes(bytes) as f32 / 2_147_483_648.),
+            _ => self.sides(|&bytes| i32::from_le_bytes(bytes) as f32 * (1. / 2_147_483_648.)),
         }
     }
 
@@ -144,6 +166,12 @@ impl<'a> Wave<'a> {
         let samples = self.data.as_chunks().0;
         if self.channels == 1 {
             self.stretch(samples, |sample| [level(sample); 2])
+        } else if self.rate == SOUND_RATE {
+            let count = samples.len() / 2;
+            if count == 0 || count > MAX_FRAMES {
+                return None;
+            }
+            Some(samples[..count * 2].iter().map(level).collect())
         } else {
             self.stretch(samples.as_chunks().0, |[left, right]| [level(left), level(right)])
         }
@@ -159,6 +187,18 @@ impl<'a> Wave<'a> {
         }
         Some(resample(self.rate, frames.len(), self.channels, count, |frame, side| read(&frames[frame])[side]))
     }
+}
+
+fn i24x4(chunk: &[u8; 12]) -> [i32; 4] {
+    let w0 = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    let w1 = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
+    let w2 = u32::from_le_bytes([chunk[8], chunk[9], chunk[10], chunk[11]]);
+    [
+        (w0 << 8) as i32,
+        (((w0 >> 16) & 0x0000_ff00) | (w1 << 16)) as i32,
+        (((w1 >> 8) & 0x00ff_ff00) | (w2 << 24)) as i32,
+        (w2 & 0xffff_ff00) as i32,
+    ]
 }
 
 #[cfg(test)]
