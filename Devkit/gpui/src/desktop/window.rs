@@ -130,6 +130,8 @@ thread_local! {
     static START: Instant = Instant::now();
     #[cfg(feature = "desktop")]
     pub(super) static RUST_PAGE: RefCell<stage::runtime_render::DesktopPages> = RefCell::default();
+    #[cfg(feature = "desktop")]
+    static IS_UNHEARD: Cell<bool> = const { Cell::new(false) };
     static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
     static NEXT: RefCell<Option<Shown>> = const { RefCell::new(None) };
     pub(super) static SYSTEM_LAYERS: Cell<bool> = const { Cell::new(false) };
@@ -462,7 +464,9 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
                 let refill = RUST_PAGE.with_borrow_mut(|page| page.refill(surface, time));
                 if let Some((handle, placing)) = refill {
                     frame_log::count(frame_log::Work::Placed);
-                    if show_rust_page(handle, |page| page.place(handle, surface, placing)).success {
+                    let is_refilled = show_rust_page(handle, |page| page.place(handle, surface, placing)).success;
+                    IS_UNHEARD.set(report_media(handle));
+                    if is_refilled && !IS_UNHEARD.get() {
                         #[cfg(feature = "redraw_log")]
                         redraw_log::set_way(Way::Refill);
                         if media::frame_pictures::is_asking() { loom_host_signal(); }
@@ -970,6 +974,16 @@ pub fn loom_host_page_chip(handle: u64, index: u32) -> LoomPresentedChip {
 }
 
 #[cfg(feature = "desktop")]
+fn report_media(handle: u64) -> bool {
+    let events = RUST_PAGE.with_borrow_mut(|pages| pages.take_media_events(handle));
+    let is_played = !events.is_empty();
+    for (page, instance, event) in events {
+        loom_bridge::media_played(page, instance, event);
+    }
+    is_played
+}
+
+#[cfg(feature = "desktop")]
 #[ffi_export]
 pub fn loom_host_page_place(
     handle: u64, width: f32, height: f32, scale: f32, x: f32, y: f32, zoom: f32, opacity: f64,
@@ -980,10 +994,7 @@ pub fn loom_host_page_place(
     frame_log::count(frame_log::Work::Placed);
     let mut placement = show_rust_page(handle, |page| page.place(handle, surface, stage::runtime_render::Placing { x, y, zoom, opacity, is_flat, background }));
     if placement.success {
-        for (page, instance, event) in RUST_PAGE.with_borrow_mut(|pages| pages.take_media_events(handle)) {
-            loom_bridge::media_played(page, instance, event);
-            placement.played = true;
-        }
+        placement.played = report_media(handle) | IS_UNHEARD.take();
     }
     if !tooltip.to_str().is_empty() { RUST_PAGE.with_borrow_mut(|page| page.cancel_refill()); }
     stage::runtime_render::queue_tooltip(handle, placement.success.then(|| tooltip.to_str()).unwrap_or(""),
@@ -4460,13 +4471,15 @@ pub(crate) mod tests {
         touches: &'static [i32],
         steps_when_touched: bool,
         is_hidden: bool,
+        fills: bool,
     }
 
-    const SHOWN: Shown = Shown { children: &[], every: 1001. / 120_000., alternate: None, renders_frames: false, scrolls: false, beside: None, x: 0., is_software: false, is_still: false, is_inactive: false, touches: &[], steps_when_touched: true, is_hidden: false };
+    const SHOWN: Shown = Shown { children: &[], every: 1001. / 120_000., alternate: None, renders_frames: false, scrolls: false, beside: None, x: 0., is_software: false, is_still: false, is_inactive: false, touches: &[], steps_when_touched: true, is_hidden: false, fills: false };
 
     thread_local! {
         static TRACK_HELD_PICTURES: Cell<bool> = const { Cell::new(false) };
         static PEAK_HELD_PICTURES: Cell<usize> = const { Cell::new(0) };
+        static VIEWS: Cell<usize> = const { Cell::new(0) };
     }
 
     pub(crate) fn open_page(document: &str, scale: f64, is_still: bool, is_inactive: bool) -> u64 {
@@ -4620,6 +4633,7 @@ pub(crate) mod tests {
             static IS_TOUCHED: Cell<bool> = const { Cell::new(false) };
         }
         extern "C" fn page_frame(_: f32, _: f32, scale: f32, _: f64) {
+            use loom_bridge::Input::{Bool, Double, Int, List, Text};
             PREPARED.set(PREPARED.get() + 1);
             let (pages, shown) = PAGES.with_borrow(Clone::clone);
             if shown.is_software {
@@ -4637,8 +4651,15 @@ pub(crate) mod tests {
                 assert!(loom_host_page_child(slot.as_c_str().into(), page, 0, false));
             }
             if shown.scrolls { contact::hold(std::time::Instant::now()); }
-            let (width, height) = if shown.beside.is_some() { (480., 320.) } else { (200., 100.) };
-            assert!(loom_host_page_place(pages[0], width, height, scale, shown.x, 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0).success);
+            let (width, height) = if shown.beside.is_some() || shown.fills { (480., 320.) } else { (200., 100.) };
+            let placed = loom_host_page_place(pages[0], width, height, scale, shown.x, 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0);
+            assert!(placed.success);
+            if placed.played {
+                for &page in &pages {
+                    loom_bridge::command_page(page, &[Text("send"), Double(now()), List(&[Int(14)]), Bool(false)]).unwrap();
+                }
+            }
+            VIEWS.set(loom_bridge::with_page_snapshot(pages[0], |page| page.session.instances().len()).unwrap());
             if let Some(pace) = shown.beside { pace_window(pace + EARLY, false); }
             if shown.scrolls { PREPARED.set(PREPARED.get() - PENDING.with_borrow(|p| u32::from(p.wake.is_none() && p.pace.is_none()))); }
         }
@@ -4698,6 +4719,39 @@ pub(crate) mod tests {
         let pages = PAGES.with_borrow_mut(|pages| std::mem::take(&mut pages.0));
         assert!(pages.into_iter().all(|page| loom_bridge::loom_bridge_free(page)));
         (counts, light)
+    }
+
+    #[test]
+    fn a_page_hears_the_end_of_a_one_shot_picture() {
+        use crate::desktop::media::named_pictures::{HostPicture, loom_host_page_image_source};
+        use loom_compiler::{Options, Trust, libraries::Libraries};
+        use safer_ffi::prelude::char_p;
+        thread_local! { static READY: Cell<HostPicture> = Cell::default(); }
+        extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32, _: u64) -> HostPicture {
+            if READY.get().id == 0 {
+                let path = char_p::new(media::tests::fixture("sample.gif"));
+                let id = media::loom_image_open(path.as_ref());
+                media::tests::wait_until(|| media::loom_image_state(id) == 1);
+                READY.set(HostPicture { id, width: 64., height: 48., ..Default::default() });
+            }
+            READY.get()
+        }
+        let options = Options { trust: Trust::Untrusted, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false };
+        let source = r#"state ended = false
+            ZStack {
+                Media("gif:wave:once").frame(width: 64, height: 48).onChange { if newValue.event == "end" { ended = true } }
+                if ended { Rect().frame(width: 10, height: 10) }
+            }.fillWidth().fillHeight()"#;
+        let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+        let document = bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        loom_host_page_image_source(Some(answer));
+        frames_of_page(&document, Shown { fills: true, every: 0.01, ..SHOWN });
+        let playing = VIEWS.get();
+        READY.take();
+        let counts = frames_of_page(&document, Shown { fills: true, every: 0.25, ..SHOWN });
+        loom_host_page_image_source(None);
+        READY.take();
+        assert_eq!((counts, VIEWS.get()), ([0, 0, 0, 1, 0, 0, 0, 0], playing + 1));
     }
 
     fn effect_page(rate: &str) -> &'static str {
