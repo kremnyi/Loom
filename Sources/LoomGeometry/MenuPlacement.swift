@@ -8,7 +8,7 @@ extension LoomControlRect {
 
 package enum LoomMenuPlacement {
     package static let inset: CGFloat = 20, shadowInset: CGFloat = 40
-    package static let topPanelOverlap: CGFloat = 40, topPanelDrop: CGFloat = 25
+    package static let topPanelOverlap: CGFloat = 40
 
     package static func surfaceSize(content: CGSize) -> CGSize { CGSize(width: content.width + 2 * inset, height: content.height + 2 * inset) }
     package static func panelFrame(in surface: CGSize) -> CGRect {

@@ -271,18 +271,6 @@ final class MenuPanelChromeTests: XCTestCase {
         XCTAssertEqual(sibling.content.layer?.masksToBounds, true)
     }
 
-    func testTopPanelFrameAccountsForSurfaceInset() {
-        let menuFrame = NSRect(x: 100, y: 200, width: 240, height: 300)
-        let visibleMenuMaxX = menuFrame.maxX - LoomMenuSurface.inset
-        let topSize = NSSize(width: 260, height: 70)
-        let frame = LoomMenuPresenter.topPanelFrame(menu: menuFrame, size: topSize, extra: 40)
-        XCTAssertEqual(frame.maxX, visibleMenuMaxX + LoomMenuPresenter.topPanelOverlap)
-        let outer = LoomMenuPresenter.topPanelFrame(menu: menuFrame, size: topSize, extra: 40, alignsToOuterFrame: true)
-        XCTAssertEqual(outer, frame.offsetBy(dx: LoomMenuSurface.inset, dy: 0))
-        XCTAssertEqual(frame.minY, menuFrame.maxY - LoomMenuPresenter.topPanelDrop - 40)
-        XCTAssertEqual(frame.size, NSSize(width: 260, height: 110))
-    }
-
     @MainActor func testTopPanelExtraStripIsNotTopPanelEventAndClearsKeepOpen() async throws {
         let doc = try LoomCompiler.compile("state items = []\nText(\"Row\")")
         let window = RetinaTestWindow(frame: NSRect(x: 200, y: 200, width: 500, height: 400), style: [.titled])

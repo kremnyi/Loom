@@ -98,7 +98,7 @@ public final class LoomMenuPresenter {
         }
     }
 
-    public static let topPanelOverlap = LoomMenuPlacement.topPanelOverlap, topPanelDrop = LoomMenuPlacement.topPanelDrop
+    public static let topPanelOverlap = LoomMenuPlacement.topPanelOverlap
 
     public private(set) var style: Style
     public let appearMode: AppearMode
@@ -199,11 +199,6 @@ public final class LoomMenuPresenter {
     }
 
     private var hasSourceWindow: Bool { parentWindow != nil && parentView?.owningWindow === parentWindow }
-    public static func topPanelFrame(menu rect: CGRect, size: CGSize, extra: CGFloat, alignsToOuterFrame: Bool = false) -> CGRect {
-        var place = LoomMenuPlace(CGSize(width: rect.width - 2 * LoomMenuPlacement.inset, height: rect.height - 2 * LoomMenuPlacement.inset), shown: rect)
-        (place.panelWidth, place.panelHeight, place.extra, place.outer) = (size.width, size.height, extra, alignsToOuterFrame)
-        return place.placed.panel.tokenRect
-    }
 
     public func show(event: LoomInputEvent, from view: LoomHost) {
         LoomPlatformView.releaseActivePointerLock()
