@@ -31,19 +31,40 @@ enum FastOp {
     RsqrtF,
     AbsF,
     FloorF,
+    CeilF,
     FractF,
+    SaturateF,
+    SignF,
     ExpF,
     LogF,
     PowF,
     FmodF,
     ModF,
+    Select,
+    LtF,
+    LeF,
+    GtF,
+    GeF,
     AddI,
+    SubI,
     MulI,
+    BitAnd,
+    BitOr,
+    BitXor,
+    Shl,
+    ShrI,
     DivU,
     RemU,
+    FToI,
+    IToF,
     Dot2,
     Length2,
     Distance2,
+    Dot3,
+    Length3,
+    Distance3,
+    Normalize2,
+    Normalize3,
     Branch,
     Jump,
     Gate,
@@ -114,11 +135,18 @@ fn lower_simple(op: &Op, pc: usize) -> Fast {
         Op::Eval(k, dst, [a, b, c]) => {
             let fop = match k {
                 Kernel::Copy => FastOp::Copy1,
+                Kernel::Select => FastOp::Select,
                 Kernel::Unary(U::Negate, S::Float) => FastOp::NegF,
+                Kernel::Convert(S::Float, S::Int) => FastOp::FToI,
+                Kernel::Convert(S::Int, S::Float) => FastOp::IToF,
                 Kernel::Binary(B::Add, S::Float) => FastOp::AddF,
                 Kernel::Binary(B::Subtract, S::Float) => FastOp::SubF,
                 Kernel::Binary(B::Multiply, S::Float) => FastOp::MulF,
                 Kernel::Binary(B::Divide, S::Float) => FastOp::DivF,
+                Kernel::Binary(B::Less, S::Float) => FastOp::LtF,
+                Kernel::Binary(B::LessEqual, S::Float) => FastOp::LeF,
+                Kernel::Binary(B::Greater, S::Float) => FastOp::GtF,
+                Kernel::Binary(B::GreaterEqual, S::Float) => FastOp::GeF,
                 Kernel::Intrinsic(I::Min, S::Float) => FastOp::MinF,
                 Kernel::Intrinsic(I::Max, S::Float) => FastOp::MaxF,
                 Kernel::Intrinsic(I::Clamp, S::Float) => FastOp::ClampF,
@@ -132,14 +160,23 @@ fn lower_simple(op: &Op, pc: usize) -> Fast {
                 Kernel::Intrinsic(I::Rsqrt, S::Float) => FastOp::RsqrtF,
                 Kernel::Intrinsic(I::Abs, S::Float) => FastOp::AbsF,
                 Kernel::Intrinsic(I::Floor, S::Float) => FastOp::FloorF,
+                Kernel::Intrinsic(I::Ceil, S::Float) => FastOp::CeilF,
                 Kernel::Intrinsic(I::Fract, S::Float) => FastOp::FractF,
+                Kernel::Intrinsic(I::Saturate, S::Float) => FastOp::SaturateF,
+                Kernel::Intrinsic(I::Sign, S::Float) => FastOp::SignF,
                 Kernel::Intrinsic(I::Exp, S::Float) => FastOp::ExpF,
                 Kernel::Intrinsic(I::Log, S::Float) => FastOp::LogF,
                 Kernel::Intrinsic(I::Pow, S::Float) => FastOp::PowF,
                 Kernel::Intrinsic(I::Fmod, S::Float) => FastOp::FmodF,
                 Kernel::Intrinsic(I::Mod, S::Float) => FastOp::ModF,
                 Kernel::Binary(B::Add, S::Int | S::Uint) => FastOp::AddI,
+                Kernel::Binary(B::Subtract, S::Int | S::Uint) => FastOp::SubI,
                 Kernel::Binary(B::Multiply, S::Int | S::Uint) => FastOp::MulI,
+                Kernel::Binary(B::BitAnd, _) => FastOp::BitAnd,
+                Kernel::Binary(B::BitOr, _) => FastOp::BitOr,
+                Kernel::Binary(B::BitXor, _) => FastOp::BitXor,
+                Kernel::Binary(B::ShiftLeft, _) => FastOp::Shl,
+                Kernel::Binary(B::ShiftRight, S::Int) => FastOp::ShrI,
                 Kernel::Binary(B::Divide, S::Uint) => FastOp::DivU,
                 Kernel::Binary(B::Remainder, S::Uint) => FastOp::RemU,
                 _ => return fallback,
@@ -169,19 +206,28 @@ fn input_count(op: FastOp) -> usize {
     match op {
         FastOp::Copy1
         | FastOp::NegF
+        | FastOp::FToI
+        | FastOp::IToF
         | FastOp::SinF
         | FastOp::CosF
         | FastOp::SqrtF
         | FastOp::RsqrtF
         | FastOp::AbsF
         | FastOp::FloorF
+        | FastOp::CeilF
         | FastOp::FractF
+        | FastOp::SaturateF
+        | FastOp::SignF
         | FastOp::ExpF
         | FastOp::LogF => 1,
         FastOp::AddF
         | FastOp::SubF
         | FastOp::MulF
         | FastOp::DivF
+        | FastOp::LtF
+        | FastOp::LeF
+        | FastOp::GtF
+        | FastOp::GeF
         | FastOp::MinF
         | FastOp::MaxF
         | FastOp::StepF
@@ -189,11 +235,17 @@ fn input_count(op: FastOp) -> usize {
         | FastOp::FmodF
         | FastOp::ModF
         | FastOp::AddI
+        | FastOp::SubI
         | FastOp::MulI
+        | FastOp::BitAnd
+        | FastOp::BitOr
+        | FastOp::BitXor
+        | FastOp::Shl
+        | FastOp::ShrI
         | FastOp::DivU
         | FastOp::RemU
         | FastOp::Length2 => 2,
-        FastOp::ClampF | FastOp::MixF | FastOp::SmoothstepF | FastOp::FmaF => 3,
+        FastOp::Select | FastOp::ClampF | FastOp::MixF | FastOp::SmoothstepF | FastOp::FmaF => 3,
         FastOp::Dot2 | FastOp::Distance2 => 4,
         _ => 0,
     }
@@ -600,6 +652,21 @@ pub(super) fn compile(code: &[Op], frames: &[Frame], registers: usize, is_entry:
             match code[step.a as usize] {
                 Op::Sample(..) => step.op = FastOp::Sample,
                 Op::Eval(..) => step.op = FastOp::Eval,
+                Op::Geometry(I::Dot, dst, [a, b, _], 3) => {
+                    *step = Fast { op: FastOp::Dot3, dst: dst as u16, a: a as u16, b: b as u16, c: 0, d: 0 };
+                }
+                Op::Geometry(I::Length, dst, [a, _, _], 3) => {
+                    *step = Fast { op: FastOp::Length3, dst: dst as u16, a: a as u16, b: 0, c: 0, d: 0 };
+                }
+                Op::Geometry(I::Distance, dst, [a, b, _], 3) => {
+                    *step = Fast { op: FastOp::Distance3, dst: dst as u16, a: a as u16, b: b as u16, c: 0, d: 0 };
+                }
+                Op::Geometry(I::Normalize, dst, [a, _, _], 2) => {
+                    *step = Fast { op: FastOp::Normalize2, dst: dst as u16, a: a as u16, b: 0, c: 0, d: 0 };
+                }
+                Op::Geometry(I::Normalize, dst, [a, _, _], 3) => {
+                    *step = Fast { op: FastOp::Normalize3, dst: dst as u16, a: a as u16, b: 0, c: 0, d: 0 };
+                }
                 _ => {}
             }
         }
@@ -627,6 +694,44 @@ fn run_fallback<const N: usize>(
         run(code, code, after..code.len(), frames, r, flow, sample);
     }
     false
+}
+
+#[cold]
+#[inline(never)]
+fn run_eval<const N: usize>(code: &[Op], pc: usize, r: &mut [Lanes<N>], active: u32) {
+    if let Op::Eval(k, dst, args) = code[pc] {
+        k.run(r, dst, args);
+        if active != u32::MAX >> (32 - N) {
+            k.masked(r, dst, args, active)
+        }
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn run_select_masked<const N: usize>(r: &mut [Lanes<N>], dst: usize, a: usize, b: usize, c: usize, active: u32) {
+    let (x, y, z) = (r[a], r[b], r[c]);
+    let taken = flags(x) & active;
+    r[dst] = if taken == 0 {
+        z
+    } else if taken == active {
+        y
+    } else {
+        std::array::from_fn(|i| if x[i] != 0. { y[i] } else { z[i] })
+    };
+}
+
+#[cold]
+#[inline(never)]
+fn run_ftoi_masked<const N: usize>(r: &mut [Lanes<N>], dst: usize, a: usize, active: u32) {
+    let x = r[a];
+    r[dst] = std::array::from_fn(|i| {
+        if active & (1 << i) != 0 {
+            f32::from_bits((if x[i] > 2147483520. { 2147483520 } else { x[i] as i32 }) as u32)
+        } else {
+            0.
+        }
+    });
 }
 
 #[inline(never)]
@@ -755,9 +860,21 @@ pub(super) fn run_fast<const N: usize>(
                 let x = r[a];
                 r[dst] = std::array::from_fn(|i| math::floor(x[i]));
             }
+            FastOp::CeilF => {
+                let x = r[a];
+                r[dst] = std::array::from_fn(|i| x[i].ceil());
+            }
             FastOp::FractF => {
                 let x = r[a];
                 r[dst] = std::array::from_fn(|i| x[i] - math::floor(x[i]));
+            }
+            FastOp::SaturateF => {
+                let x = r[a];
+                r[dst] = std::array::from_fn(|i| clamp(x[i], 0., 1.));
+            }
+            FastOp::SignF => {
+                let x = r[a];
+                r[dst] = std::array::from_fn(|i| if x[i] > 0. { 1. } else if x[i] < 0. { -1. } else { 0. });
             }
             FastOp::ExpF => {
                 let x = r[a];
@@ -779,13 +896,61 @@ pub(super) fn run_fast<const N: usize>(
                 let (x, y) = (r[a], r[b]);
                 r[dst] = std::array::from_fn(|i| x[i] - y[i] * math::floor(x[i] / y[i]));
             }
+            FastOp::Select => {
+                if active != u32::MAX >> (32 - N) {
+                    run_select_masked(r, dst, a, b, c, active);
+                } else {
+                    let (x, y, z) = (r[a], r[b], r[c]);
+                    r[dst] = std::array::from_fn(|i| if x[i] != 0. { y[i] } else { z[i] });
+                }
+            }
+            FastOp::LtF => {
+                let (x, y) = (r[a], r[b]);
+                r[dst] = std::array::from_fn(|i| if x[i] < y[i] { 1. } else { 0. });
+            }
+            FastOp::LeF => {
+                let (x, y) = (r[a], r[b]);
+                r[dst] = std::array::from_fn(|i| if x[i] <= y[i] { 1. } else { 0. });
+            }
+            FastOp::GtF => {
+                let (x, y) = (r[a], r[b]);
+                r[dst] = std::array::from_fn(|i| if x[i] > y[i] { 1. } else { 0. });
+            }
+            FastOp::GeF => {
+                let (x, y) = (r[a], r[b]);
+                r[dst] = std::array::from_fn(|i| if x[i] >= y[i] { 1. } else { 0. });
+            }
             FastOp::AddI => {
                 let (x, y) = (r[a].map(f32::to_bits), r[b].map(f32::to_bits));
                 r[dst] = std::array::from_fn(|i| f32::from_bits(x[i].wrapping_add(y[i])));
             }
+            FastOp::SubI => {
+                let (x, y) = (r[a].map(f32::to_bits), r[b].map(f32::to_bits));
+                r[dst] = std::array::from_fn(|i| f32::from_bits(x[i].wrapping_sub(y[i])));
+            }
             FastOp::MulI => {
                 let (x, y) = (r[a].map(f32::to_bits), r[b].map(f32::to_bits));
                 r[dst] = std::array::from_fn(|i| f32::from_bits(x[i].wrapping_mul(y[i])));
+            }
+            FastOp::BitAnd => {
+                let (x, y) = (r[a].map(f32::to_bits), r[b].map(f32::to_bits));
+                r[dst] = std::array::from_fn(|i| f32::from_bits(x[i] & y[i]));
+            }
+            FastOp::BitOr => {
+                let (x, y) = (r[a].map(f32::to_bits), r[b].map(f32::to_bits));
+                r[dst] = std::array::from_fn(|i| f32::from_bits(x[i] | y[i]));
+            }
+            FastOp::BitXor => {
+                let (x, y) = (r[a].map(f32::to_bits), r[b].map(f32::to_bits));
+                r[dst] = std::array::from_fn(|i| f32::from_bits(x[i] ^ y[i]));
+            }
+            FastOp::Shl => {
+                let (x, y) = (r[a].map(f32::to_bits), r[b].map(f32::to_bits));
+                r[dst] = std::array::from_fn(|i| f32::from_bits(x[i].wrapping_shl(y[i])));
+            }
+            FastOp::ShrI => {
+                let (x, y) = (r[a].map(f32::to_bits), r[b].map(f32::to_bits));
+                r[dst] = std::array::from_fn(|i| f32::from_bits((x[i] as i32).wrapping_shr(y[i]) as u32));
             }
             FastOp::DivU => {
                 let (x, y) = (r[a].map(f32::to_bits), r[b].map(f32::to_bits));
@@ -794,6 +959,54 @@ pub(super) fn run_fast<const N: usize>(
             FastOp::RemU => {
                 let (x, y) = (r[a].map(f32::to_bits), r[b].map(f32::to_bits));
                 r[dst] = std::array::from_fn(|i| f32::from_bits(x[i].checked_rem(y[i]).unwrap_or(0)));
+            }
+            FastOp::FToI => {
+                if active != u32::MAX >> (32 - N) {
+                    run_ftoi_masked(r, dst, a, active);
+                } else {
+                    let x = r[a];
+                    r[dst] = std::array::from_fn(|i| {
+                        f32::from_bits((if x[i] > 2147483520. { 2147483520 } else { x[i] as i32 }) as u32)
+                    });
+                }
+            }
+            FastOp::IToF => {
+                let x = r[a];
+                r[dst] = std::array::from_fn(|i| (x[i].to_bits() as i32) as f32);
+            }
+            FastOp::Dot3 => {
+                let (ax, ay, az) = (r[a], r[a + 1], r[a + 2]);
+                let (bx, by, bz) = (r[b], r[b + 1], r[b + 2]);
+                r[dst] = std::array::from_fn(|i| ((0. + ax[i] * bx[i]) + ay[i] * by[i]) + az[i] * bz[i]);
+            }
+            FastOp::Length3 => {
+                let (ax, ay, az) = (r[a], r[a + 1], r[a + 2]);
+                r[dst] = std::array::from_fn(|i| (((0. + ax[i] * ax[i]) + ay[i] * ay[i]) + az[i] * az[i]).sqrt());
+            }
+            FastOp::Distance3 => {
+                let (ax, ay, az) = (r[a], r[a + 1], r[a + 2]);
+                let (bx, by, bz) = (r[b], r[b + 1], r[b + 2]);
+                r[dst] = std::array::from_fn(|i| {
+                    let dx = ax[i] - bx[i];
+                    let dy = ay[i] - by[i];
+                    let dz = az[i] - bz[i];
+                    (((0. + dx * dx) + dy * dy) + dz * dz).sqrt()
+                });
+            }
+            FastOp::Normalize2 => {
+                let (ax, ay) = (r[a], r[a + 1]);
+                let inv: Lanes<N> = std::array::from_fn(|i| 1. / ((0. + ax[i] * ax[i]) + ay[i] * ay[i]).sqrt());
+                r[dst] = std::array::from_fn(|i| ax[i] * inv[i]);
+                r[dst + 1] = std::array::from_fn(|i| ay[i] * inv[i]);
+            }
+            FastOp::Normalize3 => {
+                let (ax, ay, az) = (r[a], r[a + 1], r[a + 2]);
+                let inv: Lanes<N> = std::array::from_fn(|i| {
+                    1. / (((0. + ax[i] * ax[i]) + ay[i] * ay[i]) + az[i] * az[i]).sqrt()
+                });
+                r[dst] = std::array::from_fn(|i| ax[i] * inv[i]);
+                r[dst + 1] = std::array::from_fn(|i| ay[i] * inv[i]);
+                r[dst + 2] = std::array::from_fn(|i| az[i] * inv[i]);
             }
             FastOp::Dot2 => {
                 let (ax, ay, bx, by) = (r[a], r[b], r[c], r[s.d as usize]);
@@ -840,14 +1053,7 @@ pub(super) fn run_fast<const N: usize>(
                 pc = dst
             }
             FastOp::Clear => r[dst..a].fill([0.; N]),
-            FastOp::Eval => {
-                if let Op::Eval(k, dst, args) = code[a] {
-                    k.run(r, dst, args);
-                    if active != u32::MAX >> (32 - N) {
-                        k.masked(r, dst, args, active)
-                    }
-                }
-            }
+            FastOp::Eval => run_eval(code, a, r, active),
             FastOp::Fallback => {
                 if !run_fallback(code, a..b, frames, r, flow, sample) {
                     return;
