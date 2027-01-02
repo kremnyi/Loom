@@ -113,16 +113,21 @@ impl Elements {
             }
             Ok(found.is_none())
         })?;
-        let Some(group) = found.filter(|&i| !self.nodes[i as usize].hidden) else {
+        let Some(group) = found else {
             return Ok(false);
         };
-        self.group = Some(group);
-        self.locked = self.nodes[group as usize].locked;
+        let mut locked = self.nodes[group as usize].locked;
         let mut above = Some(group);
         while let Some(at) = above {
-            self.locked |= self.nodes[at as usize].busy;
+            let node = &self.nodes[at as usize];
+            if node.hidden {
+                return Ok(false);
+            }
+            locked |= node.busy;
             above = instances[at as usize].parent;
         }
+        self.group = Some(group);
+        self.locked = locked;
         walk(&self.nodes, &mut self.stack, group, |i, n| {
             self.has_segments |= n.segments;
             if self.container.is_none() && id(n)?.strip_prefix(name) == Some(".items") {

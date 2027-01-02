@@ -453,6 +453,31 @@ fn disabled_busy_and_hidden_groups_let_presses_through_and_end_a_drag() {
 }
 
 #[test]
+fn hiding_a_parent_ends_a_tab_press_even_if_it_returns_before_release() {
+    let bar = swapped(&BAR.replace(".busy(waiting)", ""), ".fillHeight()", ".fillHeight().hidden(waiting)");
+    for (drag, cancelled) in [(false, "p2a;p-1;"), (true, "p0a;p2;p-1;")] {
+        let mut screen = flat(&bar, wide());
+        screen.down(item(if drag { 0 } else { 2 }), 34.);
+        if drag {
+            screen.drag_to(item(2), 34.);
+        }
+        screen.set("waiting", Input::Bool(true));
+        screen.frame_at(0.1);
+        screen.set("waiting", Input::Bool(false));
+        screen.frame_at(0.2);
+        screen.up(item(2), 34.);
+        assert_eq!(screen.told_log(), cancelled);
+        screen.tap_tab(2);
+        assert_eq!(screen.told_log(), format!("{cancelled}p2a;s2;p-1a;"));
+    }
+    let mut hidden = flat(&bar, wide());
+    hidden.set("waiting", Input::Bool(true));
+    hidden.frame();
+    hidden.tap_tab(2);
+    assert_eq!(hidden.told_log(), "");
+}
+
+#[test]
 fn a_tab_that_joins_during_a_press_leaves_no_tab_marked() {
     let rect = "Rect().frame(width: 98, height: 40).margin(leading: 4 + i * 98, top: 4)";
     let image = "ZStack(alignment: .topLeading) { Image(tabs[i]).frame(width: 40, height: i == (preview >= 0 ? preview : group.selected) ? 30 : 20) }.frame(width: 78, height: 40).margin(leading: 4 + i * 78, top: 4)";
