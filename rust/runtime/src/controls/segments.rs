@@ -359,6 +359,7 @@ pub struct Segments {
     pub tracking: Option<Press>,
     pub pressed_slots: Vec<Frame>,
     pub options: Option<u64>,
+    items: Vec<(u64, bool)>,
 }
 
 impl Default for Segments {
@@ -375,6 +376,7 @@ impl Default for Segments {
             tracking: None,
             pressed_slots: Vec::new(),
             options: None,
+            items: Vec::new(),
         }
     }
 }
@@ -428,6 +430,22 @@ impl Segments {
             press.title_count = count;
         }
         (false, Change::None)
+    }
+
+    pub fn keep(&mut self, items: &[(u64, bool)]) -> Change {
+        let replaced = self.tracking.as_ref().is_some_and(|press| {
+            let before = self.items.get(press.index);
+            before.zip(items.get(press.index)).is_some_and(|(&(old, named), &(new, _))| {
+                old != new && (named || items.iter().any(|&(item, _)| item == old))
+            })
+        });
+        self.items.clear();
+        self.items.extend_from_slice(items);
+        if !replaced {
+            return Change::None;
+        }
+        self.choice.followed_position = None;
+        self.cancel()
     }
 
     pub fn apply(

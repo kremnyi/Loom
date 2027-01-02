@@ -560,6 +560,46 @@ fn a_release_picks_nothing_when_the_control_is_gone_or_disabled() {
 }
 
 #[test]
+fn a_held_segment_never_opens_the_item_that_took_its_place() {
+    let named = |ids: &str| format!(r#"map({ids}, n => ["id": str(n), "title": "Gift"])"#);
+    let cases = [
+        (named("[1, 2, 3]"), named("[1, 3, 2]"), &[][..], 0.),
+        (named("[1, 2, 3]"), named("[1, 4, 3]"), &[], 0.),
+        (named("[1, 2, 3]"), named("[3, 2, 1]"), &["2"], 1.),
+        (r#"["A", "B", "C"]"#.into(), r#"["Z", "A", "B", "C"]"#.into(), &[], 0.),
+        (r#"["A", "B", "C"]"#.into(), r#"["A", "B 2", "C"]"#.into(), &["B 2"], 1.),
+    ];
+    for options in ["", ", compact: true"] {
+        for (titles, updated, expected, rests) in &cases {
+            let source = format!(
+                r#"
+                state shown = []
+                on appear() {{ shown = {titles} }}
+                state tab = 0
+                on refresh() {{ shown = {updated} }}
+                ZStack {{
+                    Segments(titles: shown, selected: tab{options})
+                        .onChange {{ tab = newValue; emit("open", shown[newValue]["id"] ?? shown[newValue]) }}
+                }}"#
+            );
+            let mut screen = show(&source);
+            screen.call("appear", &[]);
+            screen.pill_at(0.5);
+            let x = screen.middle(1);
+            screen.down(x, 30.);
+            screen.pill_at(1.);
+            screen.call("refresh", &[]);
+            screen.pill_at(2.);
+            screen.up(x, 30.);
+            let opened: Vec<String> = expected.iter().map(|id| format!("open {id}")).collect();
+            assert_eq!(screen.take(), opened, "{updated}{options}");
+            screen.pill_at(4.);
+            assert_eq!(screen.pill_at(5.), *rests, "{updated}{options}");
+        }
+    }
+}
+
+#[test]
 fn a_press_outlives_new_titles_unless_a_segment_goes_away() {
     let renamed = r#"["One", "Two", "Three new"]"#;
     let cases = [

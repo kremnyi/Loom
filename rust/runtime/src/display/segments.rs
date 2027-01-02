@@ -23,6 +23,7 @@ pub(crate) const DISABLED_OPACITY: f64 = 0.45;
 pub struct SegmentTitles {
     pub labels: Vec<String>,
     pub keys: Vec<Option<crate::model::StringId>>,
+    pub(crate) items: Vec<(u64, bool)>,
     pub glass: Option<String>,
     pub glass_key: u64,
     pub icons: Vec<Vec<String>>,
@@ -53,6 +54,7 @@ impl SegmentTitles {
                 65 => {
                     output.labels.clear();
                     output.keys.clear();
+                    output.items.clear();
                     output.icons.clear();
                     if let Value::List(range) = p.value {
                         for &record in values.list(range)? {
@@ -85,7 +87,16 @@ impl SegmentTitles {
                                 Value::String(id) => Some(id),
                                 _ => None,
                             });
-                            output.labels.push(values.text(title)?);
+                            let label = values.text(title)?;
+                            let id = match key {
+                                Some(id @ Value::String(_)) => Some(values.text(id)?),
+                                _ => None,
+                            };
+                            let id = id.as_ref().unwrap_or(&label);
+                            let mut item = DefaultHasher::new();
+                            id.hash(&mut item);
+                            output.items.push((item.finish(), *id != label));
+                            output.labels.push(label);
                             output.icons.push(icons);
                         }
                     }
@@ -540,6 +551,8 @@ impl Strip {
             options.finish()
         });
         let (resets, change) = self.state.follow(options, overlaps, index, count);
+        self.perform(change, time);
+        let change = self.state.keep(&titles.items);
         self.perform(change, time);
         self.state.layout.style.overlapping = overlaps;
         let moves = self.move_icons(

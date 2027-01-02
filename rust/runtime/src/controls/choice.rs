@@ -36,6 +36,7 @@ enum Shape {
         style: Style,
         widths: Vec<f64>,
         labels: u64,
+        items: Vec<(u64, bool)>,
         offset: f64,
         limit: Option<f64>,
         glass: Option<Box<GlassTitles>>,
@@ -82,6 +83,7 @@ impl ChoiceInput {
                 style: titles.style(area, rtl),
                 widths: widths.clone(),
                 labels,
+                items: titles.items.clone(),
                 offset: 0.,
                 limit: None,
                 glass: None,
@@ -161,6 +163,7 @@ impl ChoiceInput {
             style,
             widths,
             labels,
+            items,
             ..
         } = &self.shape
         else {
@@ -169,6 +172,7 @@ impl ChoiceInput {
         let overlaps = style.overlapping;
         let index = SegmentSelection::index(self.current, widths.len(), overlaps);
         state.follow(Some(*labels), overlaps, index, widths.len());
+        state.keep(items);
         state.layout.set(*style, widths);
         let clears = SegmentSelection::allows_none(self.current, overlaps);
         state.apply(index, None, widths.len(), false, clears);
