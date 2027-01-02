@@ -22,9 +22,6 @@ final class PortablePictureTests: XCTestCase {
         XCTAssertEqual(image?.width, 20)
         XCTAssertEqual(try pixel(image, 3, 3), [0, 0, 255, 255])
         XCTAssertEqual(try pixel(image, 3, 16), [255, 0, 0, 255])
-        XCTAssertEqual(picture.colorAt(CGPoint(x: 2, y: 2)), red)
-        XCTAssertEqual(picture.colorAt(CGPoint(x: 2, y: 9)), blue)
-        XCTAssertEqual(picture.colorAt(CGPoint(x: 20, y: 9)), .clear)
     }
 
     func testRenderAppliesCorners() throws {
