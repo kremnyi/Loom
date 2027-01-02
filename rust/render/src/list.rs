@@ -325,6 +325,12 @@ fn opacity_ok(value: f32) -> bool {
 
 impl DisplayList<'_> {
     pub fn validate(&self) -> Result<(), Error> {
+        if let [Command::Picture(id)] = self.commands
+            && self.attached.is_empty()
+        {
+            let picture = self.pictures.get(*id as usize).ok_or(Error::Index)?;
+            return if picture.valid() { Ok(()) } else { Err(Error::Geometry) };
+        }
         self.validate_layers(0)
     }
 

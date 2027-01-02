@@ -226,3 +226,29 @@ fn blend_names_choose_display_or_linear_space() {
     }
     assert!(Layer::blend("unsupported", Frame::default()).is_none());
 }
+
+#[test]
+fn one_picture_checks_its_index_geometry_and_attachments() {
+    let frame = Frame { x: 2., y: 1., width: 10., height: 6. };
+    let picture = Picture {
+        handle: 1,
+        time: 0.,
+        shape: BoxShape { frame, ..Default::default() },
+        image: frame,
+        tint: None,
+        opacity: 1.,
+        grows: 0.,
+    };
+    let pictures = [Picture { time: f64::NAN, ..picture }, picture];
+    let list = DisplayList {
+        commands: &[Command::Picture(1)],
+        pictures: &pictures,
+        ..Default::default()
+    };
+    assert_eq!(list.validate(), Ok(()));
+    assert_eq!(DisplayList { commands: &[Command::Picture(0)], ..list }.validate(), Err(Error::Geometry));
+    assert_eq!(DisplayList { commands: &[Command::Picture(2)], ..list }.validate(), Err(Error::Index));
+    assert_eq!(DisplayList { attached: &[(2, frame)], ..list }.validate(), Err(Error::Index));
+    let empty = Frame { width: 0., ..frame };
+    assert_eq!(DisplayList { attached: &[(1, empty)], ..list }.validate(), Err(Error::Geometry));
+}
