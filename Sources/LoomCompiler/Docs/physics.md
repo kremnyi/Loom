@@ -119,4 +119,3 @@ Without that budget (panels, modals, side panels) the same container runs one-sh
   The next user action resumes it. A paused world keeps its bodies where they are. The document can't wake a paused world by itself.
 - At most 64 dynamic or kinematic bodies and 256 static ones (all containers together), 60 frames per second, a 60 Hz solver with at most 4 substeps and 2 steps per frame, `timeScale` at most 1, `on tick` at most 30 times a second.
 - `on tick(dt)`, `on fixedTick(dt)`, `camera:`, `world:`, `timeScale:` and `tickHz:` work in a continuous container. Prefer `p2d.steer`, `p2d.glide`, `p2d.velocity` and sprite clips to a per-frame integrator in `on tick`: the engine moves the layers without re-rendering the document.
-- `LoomPhysicsStats` reports `continuous`, `pause` (`""`, `"idle"`, `"cpu"` or `"focus"`), `cpuMillisecondsLastSecond`, `movingBodies`, `refusedBodies` and `worlds`.
