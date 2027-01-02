@@ -5,6 +5,7 @@ use crate::{
 use loom_compiler::{PropKey, Value};
 use loom_runtime::{
     layout::tree::Kind,
+    model::Trust,
     session::ListOp,
 };
 
@@ -749,4 +750,310 @@ fn replacement_rows_have_heights_before_they_are_shown() {
     assert_eq!(view.facts().heights[541], 86.);
     assert_eq!(view.geometry().offsets[541], 34060.);
     assert!(!view.rows(0).contains(&541));
+}
+
+impl Random {
+    fn pick(&mut self, limit: usize) -> usize {
+        self.below(1);
+        (self.0 % limit as u64) as usize
+    }
+
+    fn chance(&mut self, percent: usize) -> bool {
+        self.pick(100) < percent
+    }
+}
+
+#[track_caller]
+fn check_opened(kept: &mut View, source: &str, slot: &str, step: usize) {
+    let value = kept.value(slot);
+    let mut fresh = View::new(source, &[(slot, value)], Opening { size: kept.size, trust: Trust::Untrusted, ..CHAT });
+    let offset = kept.offset(kept.first(Kind::Scroll));
+    assert!((0. ..=kept.furthest(kept.first(Kind::Scroll))).contains(&offset[1]), "{step} {offset:?}");
+    fresh.scroll_to(offset[1]);
+    assert_eq!(kept.geometry().count(), fresh.geometry().count(), "{step}");
+    assert!((kept.geometry().total - fresh.geometry().total).abs() <= 0.5, "{step} {} {}", kept.geometry().total, fresh.geometry().total);
+    assert_eq!(kept.visible(kept.first(Kind::Scroll)), fresh.visible(fresh.first(Kind::Scroll)), "{step}");
+    let (kept, fresh) = (kept.facts(), fresh.facts());
+    assert_eq!((&kept.sticky, &kept.sections), (&fresh.sticky, &fresh.sections), "{step}");
+}
+
+#[track_caller]
+fn check_stacked(view: &View, rows: &[Value], spacing: f64, step: usize) {
+    let places = view.visible(view.first(Kind::Scroll));
+    let ids: Vec<_> = rows.iter().map(|row| field(row, "id").text()).collect();
+    let place = |at: usize| places.get(&ids[at]).filter(|_| ids.iter().filter(|id| **id == ids[at]).count() == 1);
+    let pinned = |at: usize| field(&rows[at], "sticky") == true.into();
+    assert!(!places.is_empty(), "{step}");
+    for at in 0..rows.len() {
+        let Some(frame) = place(at) else { continue };
+        assert_eq!(frame[3], field(&rows[at], "height").as_double().unwrap(), "{step} {at}");
+        let Some(below) = place((at + 1).min(rows.len() - 1)) else { continue };
+        if at + 1 < rows.len() && !pinned(at) && !pinned(at + 1) {
+            assert!((frame[1] + frame[3] + spacing - below[1]).abs() < 0.001, "{step} {at} {frame:?} {below:?}");
+        }
+    }
+}
+
+fn wheel(random: &mut Random, view: &mut View, range: usize, back: f64) {
+    let scroll = view.first(Kind::Scroll);
+    let y = view.offset(scroll)[1] + random.pick(range) as f64 - back;
+    view.scroll(scroll, [0., y.clamp(0., view.furthest(scroll))], false);
+}
+
+#[test]
+fn whole_lists_of_any_shape_stand_row_under_row_with_their_headers() {
+    for (anchor, spacing) in [("", 0), ("", 4), ("bottom", 0)] {
+        let source = include_str!("../../../../Tests/Fixtures/list-ops-anchored.loom")
+            .replace("__anchorMod__", if anchor.is_empty() { "" } else { ".anchor(.bottom)" })
+            .replace("__spacing__", &spacing.to_string());
+        let mut random = Random(0xBEEF_0001 ^ (spacing * 31 + anchor.len() * 7) as u64);
+        let mut next_id = 0;
+        let mut make = |random: &mut Random| {
+            next_id += 1;
+            random.pick(1000);
+            let badge = if random.chance(40) { random.pick(30).to_string() } else { String::new() };
+            record([
+                ("id", format!("k{next_id}").as_str().into()),
+                ("title", format!("R{next_id}").as_str().into()),
+                ("badge", badge.as_str().into()),
+                ("height", [34., 44., 62., 84.][random.pick(4)].into()),
+                ("sticky", (anchor.is_empty() && random.chance(10)).into()),
+                ("next", "".into()),
+            ])
+        };
+        let mut rows: Vec<_> = (0..60).map(|_| make(&mut random)).collect();
+        let mut view = View::new(&source, &[("items", Value::list(vec![]))], Opening { size: [400., 600.], trust: Trust::Untrusted, ..CHAT });
+        view.change("items", Value::list(rows.clone()));
+        for step in 0..140 {
+            if random.chance(35) {
+                wheel(&mut random, &mut view, 500, 220.);
+            }
+            let count = rows.len();
+            let mut shown = None;
+            match random.pick(10) {
+                0 => {
+                    let row = make(&mut random);
+                    rows.insert(random.pick(count + 1), row);
+                }
+                1 if count > 0 => drop(rows.remove(random.pick(count))),
+                2 if count > 0 => {
+                    let at = random.pick(count);
+                    let badge = if random.chance(50) { random.pick(99).to_string() } else { String::new() };
+                    rows[at] = changed(&rows[at], "badge", badge.as_str().into());
+                    if random.chance(35) {
+                        rows[at] = changed(&rows[at], "height", [36., 52., 90.][random.pick(3)].into());
+                    }
+                    if anchor.is_empty() && random.chance(25) {
+                        rows[at] = changed(&rows[at], "sticky", (field(&rows[at], "sticky") != true.into()).into());
+                    }
+                }
+                3 if count > 2 => {
+                    let (from, to) = (random.pick(count), random.pick(count));
+                    let row = rows.remove(from);
+                    rows.insert(to, changed(&row, "title", format!("M{step}").as_str().into()));
+                }
+                4 => {
+                    for _ in 0..count.min(4) {
+                        rows.remove(random.pick(rows.len()));
+                    }
+                    for _ in 0..3 {
+                        let row = make(&mut random);
+                        rows.insert(random.pick(rows.len() + 1), row);
+                    }
+                }
+                5 => {}
+                6 if count > 4 => rows = (0..count.max(8)).map(|_| make(&mut random)).collect(),
+                7 if count == 0 => rows = (0..25).map(|_| make(&mut random)).collect(),
+                7 => rows.clear(),
+                8 if count > 0 => {
+                    let at = random.pick(count);
+                    let mut other = rows.clone();
+                    other[at] = changed(&rows[at], "extraShapeField", (step as i64).into());
+                    shown = Some(other);
+                }
+                _ if count >= 2 => {
+                    let mut other = rows.clone();
+                    other[0] = rows[1].clone();
+                    shown = Some(other);
+                }
+                _ => {}
+            }
+            let is_reset = shown.is_some();
+            let published = shown.unwrap_or_else(|| rows.clone());
+            view.change("items", Value::list(published.clone()));
+            if random.chance(20) {
+                wheel(&mut random, &mut view, 400, 200.);
+            }
+            assert_eq!(view.value("items"), Value::list(published.clone()), "{step}");
+            let sticky: Vec<_> = (0..published.len()).filter(|&at| field(&published[at], "sticky") == true.into()).collect();
+            if !published.is_empty() {
+                assert_eq!(view.facts().sticky, sticky, "{anchor} {spacing} {step}");
+                check_stacked(&view, &published, spacing as f64, step);
+            }
+            if is_reset {
+                rows = (0..40).map(|_| make(&mut random)).collect();
+                view.change("items", Value::list(rows.clone()));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_repeated_sticky_row_is_a_header_twice() {
+    let source = r#"
+        state rows = []
+        ScrollView {
+            List {
+                for row in rows key row.id {
+                    Text(row.id).frame(height: 40).fillWidth().sticky(row.sticky)
+                }
+            }
+        }.fillHeight()
+    "#;
+    let row = |id: &str, is_sticky: bool| record([("id", id.into()), ("sticky", is_sticky.into())]);
+    let mut view = View::new(source, &[], Opening { size: [400., 600.], trust: Trust::Untrusted, ..CHAT });
+    let mut rows = vec![row("a", false), row("b", true), row("c", false), row("d", true)];
+    view.change("rows", Value::list(rows.clone()));
+    assert_eq!(view.facts().sticky, [1, 3]);
+    rows[0] = rows[1].clone();
+    view.change("rows", Value::list(rows));
+    assert_eq!(view.facts().sticky, [0, 1, 3]);
+}
+
+#[test]
+fn a_grid_inside_a_record_shows_the_cells_of_a_page_opened_with_it() {
+    let source = include_str!("../../../../Tests/Fixtures/list-ops-off-main-grid.loom");
+    let mut random = Random(0xFACE_9876);
+    let mut next_id = 1;
+    let mut make = |random: &mut Random, header: Option<bool>| {
+        let id = format!("g{next_id}");
+        next_id += 1;
+        let title = format!("Cell {next_id}");
+        let header = header.unwrap_or_else(|| random.chance(15));
+        record([("meta", record([("id", id.as_str().into())])), ("title", title.as_str().into()), ("header", header.into())])
+    };
+    let toggled = |cell: &Value| changed(cell, "header", (field(cell, "header") != true.into()).into());
+    let mut header = "H0".to_owned();
+    let mut editing = false;
+    let mut cells: Vec<_> = (0..45).map(|at| make(&mut random, Some(at % 10 == 0))).collect();
+    let pack = |header: &str, editing: bool, cells: &[Value], extra: bool| {
+        let data = record([("header", header.into()), ("editing", editing.into()), ("items", Value::list(cells.to_vec()))]);
+        if extra { changed(&data, "extra", true.into()) } else { data }
+    };
+    let mut view = View::new(source, &[("data", pack(&header, editing, &cells, false))], Opening { size: [400., 600.], trust: Trust::Untrusted, ..CHAT });
+    for step in 0..120 {
+        if random.chance(35) {
+            wheel(&mut random, &mut view, 400, 180.);
+        }
+        let mut extra = false;
+        let count = cells.len();
+        match random.pick(8) {
+            0 => {
+                header = format!("H{step}");
+                editing = !editing;
+            }
+            1 => {
+                let cell = make(&mut random, None);
+                cells.insert(random.pick(count + 1), cell);
+                if random.chance(40) {
+                    header = format!("H{step}");
+                }
+            }
+            2 if count > 0 => drop(cells.remove(random.pick(count))),
+            3 if count > 0 => {
+                let at = random.pick(count);
+                cells[at] = changed(&cells[at], "title", format!("U{step}").as_str().into());
+                if random.chance(45) {
+                    cells[at] = toggled(&cells[at]);
+                }
+            }
+            4 if count > 2 => {
+                let (from, to) = (random.pick(count), random.pick(count));
+                let cell = cells.remove(from);
+                cells.insert(to, cell);
+            }
+            5 => cells = (0..30).map(|at| make(&mut random, Some(at % 7 == 0))).collect(),
+            6 => extra = true,
+            _ if count > 0 => {
+                let at = random.pick(count);
+                cells[at] = toggled(&cells[at]);
+                editing = !editing;
+            }
+            _ => {}
+        }
+        let data = pack(&header, editing, &cells, extra);
+        view.change("data", data.clone());
+        assert_eq!(view.value("data"), data, "{step}");
+        let sections: Vec<_> = (0..cells.len()).filter(|&at| field(&cells[at], "header") == true.into()).collect();
+        assert_eq!(view.facts().sections, sections, "{step}");
+        check_opened(&mut view, source, "data", step);
+    }
+}
+
+#[test]
+fn rows_with_a_joined_key_follow_every_whole_list() {
+    let source = r#"
+        state rows = []
+        ScrollView {
+            List(spacing: 0) {
+                for row in rows key row.kind + ":" + row.id {
+                    Text(row.title).frame(height: 40).fillWidth().id(row.kind + ":" + row.id)
+                }
+            }
+        }.fillHeight()
+    "#;
+    let row = |kind: &str, id: usize, title: &str| record([("kind", kind.into()), ("id", id.to_string().as_str().into()), ("title", title.into())]);
+    let initial: Vec<_> = (0..20).map(|id| row(if id % 2 == 0 { "a" } else { "b" }, id, &format!("T{id}"))).collect();
+    let mut edited = initial.clone();
+    edited[2] = row("a", 2, "Edited2");
+    let mut inserted = edited.clone();
+    inserted.insert(1, row("c", 99, "Inserted"));
+    let mut removed = inserted.clone();
+    removed.remove(5);
+    let mut renamed = removed.clone();
+    renamed[0] = row("a", 0, "DisabledOpsEdit");
+    let mut renamed_again = renamed.clone();
+    renamed_again[1] = row("c", 99, "ReEnabledOpsEdit");
+    let mut view = View::new(source, &[("rows", Value::list(initial))], Opening { size: [400., 600.], trust: Trust::Untrusted, ..CHAT });
+    view.set("rows", Value::list(edited));
+    view.set("rows", Value::list(inserted));
+    for (step, rows) in [vec![row("m", 1, "Main1"), row("m", 2, "Main2")], removed, renamed, renamed_again].into_iter().enumerate() {
+        view.change("rows", Value::list(rows.clone()));
+        assert_eq!(view.value("rows"), Value::list(rows.clone()));
+        for row in rows.iter().take(14) {
+            let id = format!("{}:{}", field(row, "kind").text(), field(row, "id").text());
+            assert_eq!(view.property_of(&id), field(row, "title").text(), "{step}");
+        }
+        check_opened(&mut view, source, "rows", step);
+    }
+}
+
+#[test]
+fn one_changed_row_of_a_whole_long_list_is_read_alone() {
+    let source = r#"
+        state data = ["ready": false, "items": []]
+        ScrollView {
+            List(spacing: 0) {
+                for row in data.items key row.id {
+                    HStack(spacing: 4) {
+                        Text(row.title)
+                        Text(row.badge)
+                    }.frame(height: 50).fillWidth().id(row.id)
+                }
+            }
+        }.fillHeight()
+    "#;
+    let pack = |rows: &[Value]| record([("ready", true.into()), ("items", Value::list(rows.to_vec()))]);
+    let mut rows: Vec<_> = (0..5_000).map(|id| titled(&format!("r{id}"), &format!("Row {id}"), "")).collect();
+    let mut view = View::new(source, &[], Opening { size: [400., 600.], trust: Trust::Untrusted, ..CHAT });
+    view.change("data", pack(&rows));
+    rows[1] = titled("r1", "Row 1", "99");
+    let before = view.session().evaluations();
+    view.change("data", pack(&rows));
+    let evaluated = view.session().evaluations() - before;
+    assert!(evaluated <= 6, "{evaluated}");
+    assert_eq!(view.value("data"), pack(&rows));
+    let layout = view.page.snapshot().unwrap().layout;
+    let words = view.children(view.named("r1")).into_iter().map(|text| view.property(layout.instance(text).unwrap() as usize, PropKey::Text).unwrap().text());
+    assert_eq!(words.collect::<Vec<_>>(), ["Row 1", "99"]);
 }

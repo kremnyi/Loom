@@ -183,6 +183,48 @@ fn a_drag_and_a_press_follow_their_row_of_a_long_grid() {
 }
 
 #[test]
+fn moves_and_one_end_reach_an_item_that_was_built_again_with_the_same_key() {
+    let mut view = Screen::open(r#"
+        state items = map(range(0, 300), i => ["id": i, "v": 0])
+        state moves = []
+        state ends = []
+        state pressUps = []
+        state pressDowns = 0
+        ScrollView {
+            LazyGrid(columns: 3, spacing: 2, cellHeight: 60) {
+                for it in items key it.id {
+                    Rect().fillWidth().frame(height: 60)
+                        .onPress { if pressed { pressDowns += 1 } else { pressUps = pressUps + [it.v] } }
+                        .onDrag { if ended { ends = ends + [[it.v, dx, dy]] } else { moves = moves + [it.v] } }
+                }
+            }
+        }.frame(width: 300, height: 300)
+    "#, surface(300., 300.));
+    let start = at(20., 20.);
+    assert!(view.press_handler(start));
+    view.begin_drag(start);
+    assert!(view.drags_to(at(40., 20.), 0));
+    let first = |view: &Screen| view.page.session().instances().iter().find(|row| row.row_key == Some(Value::Int(0))).map(|row| row.identity);
+    let held = first(&view);
+    view.set("items", Input::List(&[]));
+    view.frame();
+    assert_eq!(first(&view), None);
+    let fields: Vec<_> = (0..300).map(|i| [("id", Input::Int(i)), ("v", Input::Int(1))]).collect();
+    let items: Vec<_> = fields.iter().map(|fields| Input::Record(fields)).collect();
+    view.set("items", Input::List(&items));
+    view.frame();
+    assert!(first(&view).is_some() && first(&view) != held);
+    assert!(view.drags_to(at(60., 30.), 0));
+    assert!(view.drags_to(at(80., 40.), 0));
+    assert!(view.drops_at(at(80., 40.), 0));
+    view.changes_after(Touch::PressHandlerEnd { point: Some(at(80., 40.)) });
+    assert_eq!(view.items("moves"), [0, 1, 1].map(Value::Int));
+    assert_eq!(view.rows("ends"), [[Value::Int(1), Value::Double(60.), Value::Double(20.)]]);
+    assert_eq!(view.items("pressUps"), [Value::Int(1)]);
+    assert_eq!(view.value("pressDowns"), Value::Int(1));
+}
+
+#[test]
 fn a_drag_finishes_on_its_own_row_when_the_key_is_gone() {
     let mut view = Screen::open(r#"
         state items = [["id": 1, "v": 1], ["id": 2, "v": 2], ["id": 3, "v": 3]]

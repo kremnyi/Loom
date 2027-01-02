@@ -1,8 +1,11 @@
+use std::collections::BTreeMap;
 use super::{motion_tests::test_document, sticky_neighbour::Screen};
+use loom_compiler::{NodeKind as Kind, PropKey};
 use loom_runtime::{
     layout::box_model::Size,
     model::{SlotId, Trust},
     session::{
+        Instance,
         Input::{self, Bool, Double, List, Record, Text},
         ListOp,
     },
@@ -43,6 +46,32 @@ fn render(view: &mut Screen) {
     view.0.surface.now += 0.01;
     let surface = view.0.surface;
     view.0.page.step(&[], &[], surface, &mut super::pointer_tests::Host).unwrap();
+}
+
+type Row = Vec<(u8, String, [i64; 4])>;
+
+fn shown(view: &Screen) -> BTreeMap<i64, Row> {
+    let page = view.0.page.snapshot().unwrap();
+    let values = page.session.values();
+    let text = |node: &Instance| {
+        let properties = node.properties.slice(page.session.properties()).unwrap();
+        let text = properties.iter().find(|property| property.key == PropKey::Text as u16);
+        text.map_or(String::new(), |property| values.text(property.value).unwrap())
+    };
+    let mut rows = BTreeMap::<i64, Row>::new();
+    let mut top = None;
+    for (index, node) in page.session.instances().iter().enumerate() {
+        let Some(element) = page.layout.element(index) else { continue };
+        let frame = page.layout.layout.tree.nodes[element as usize].frame;
+        let places = [frame.x, frame.y, frame.width, frame.height].map(|value| value.round() as i64);
+        if node.kind == Kind::Hstack as u8 {
+            top = Some(places[1]);
+        }
+        if let Some(top) = top {
+            rows.entry(top).or_default().push((node.kind, text(node), places));
+        }
+    }
+    rows
 }
 
 #[test]
@@ -234,6 +263,12 @@ fn list_ops_and_a_replaced_list_agree_on_heights_offsets_and_headers() {
                 (a - b).abs() <= 0.5,
                 "{anchor} spacing {spacing} step {step} total height {a} vs {b}"
             );
+            let (a, b) = (shown(&edited), shown(&replaced));
+            let both: Vec<_> = a.keys().filter(|top| b.contains_key(top)).collect();
+            assert!(both.len() * 92 >= 600, "{anchor} spacing {spacing} step {step} {both:?}");
+            for top in both {
+                assert_eq!(a[top], b[top], "{anchor} spacing {spacing} step {step}");
+            }
             items = next;
         }
     }

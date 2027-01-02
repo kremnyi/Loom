@@ -582,6 +582,20 @@ fn check_leaving_row(name: &str, (key, to): (i64, i64), start: f64, anchored: f6
             }
         }
     }
+    if (name, key, to, scroll_by) == ("clear", 12, 2, 0.) && !second_move {
+        let shown = page.snapshot().unwrap();
+        let tree = &shown.layout.layout.tree;
+        let row = |key: i64| {
+            let at = shown.session.instances().iter().position(|row| row.row_key == Some(Value::Int(key))).unwrap();
+            let mut part = shown.layout.element(at).unwrap();
+            while tree.n(part).kind.transparent() {
+                part = tree.children(part)[0];
+            }
+            tree.n(part).frame
+        };
+        let place = 20. * key as f64 - start;
+        assert_eq!([row(11).y + row(11).height - anchored, row(13).y - anchored], [place, place]);
+    }
     play(&mut page, "wait 0.1", &mut surface);
     if second_move {
         let remaining = leaving(&page);

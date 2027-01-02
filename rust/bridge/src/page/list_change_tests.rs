@@ -342,6 +342,13 @@ fn sticky_rows_and_height_hints_follow_separated_snapshot_edits() {
         };
         let mut items: Vec<_> = (0..100).map(|i| cell(i, false)).collect();
         update(&items, &[], 42);
+        let mut twice = items.clone();
+        twice[3] = cell(3, true);
+        twice[9] = cell(9, true);
+        update(&twice, &[3, 9], 42);
+        twice[2] = twice[3].clone();
+        update(&twice, &[2, 3, 9], 42);
+        update(&items, &[], 42);
         items[0] = cell(0, true);
         items[5] = cell(5, true);
         update(&items, &[0, 5], 42);
