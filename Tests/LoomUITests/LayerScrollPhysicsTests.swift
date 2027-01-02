@@ -5,6 +5,7 @@ import XCTest
 @testable import LoomUI
 
 final class LayerScrollPhysicsTests: VisibleWindowTestCase {
+    override func invokeTest() { for _ in 0..<10 { super.invokeTest() } }
     private let frame = 1.0 / 120
     private var clock = 1000.0
 

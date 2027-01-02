@@ -27,7 +27,7 @@ private final class SearchInput: EmptyControl {
 }
 
 final class RustPageChangeTests: XCTestCase {
-    override func invokeTest() { withRustUI { super.invokeTest() } }
+    override func invokeTest() { for _ in 0..<10 { withRustUI { super.invokeTest() } } }
 
     private var windows: [NSWindow] = []
     private var sample = 0
