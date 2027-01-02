@@ -154,14 +154,6 @@ final class DesktopMotionTests: LoomUITestCase {
         }
     }
 
-    func testUnfoldStartsAtTheFarCornerWhenThePointerIsThere() throws {
-        LoomMenuPanel.motion = LoomMenuMotion(show: 0.2, hide: nil)
-        let panel = menuPanel(at: CGPoint(x: 196, y: 6))
-        let unfold = try XCTUnwrap((panel.content.layer?.mask as? CAShapeLayer)?.animation(forKey: "unfold") as? CAKeyframeAnimation)
-        let first = try XCTUnwrap((unfold.values as? [CGPath])?.first).boundingBox
-        XCTAssertEqual([first.maxX, first.maxY, first.width, first.height].map { Double($0) }, [200, 100, 100, 30], accuracy: 0.001)
-    }
-
     func testUnfoldFromAPointerAboveTheMenuOpensDownwardAndEndsCoveringThePanelBeforeItsLayersAreAttached() throws {
         let panel = menuPanel()
         let surface = LoomMenuSurface(panel: panel)

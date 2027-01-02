@@ -37,40 +37,6 @@ final class IconSetTests: XCTestCase {
         })
     }
 
-    func testCompileKeepsValidIconsAndReportsEachBrokenOne() throws {
-        let tall = #"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="400" viewBox="0 0 20 400"><path d="M0 0h20v20H0z"/></svg>"#
-        let path = "M0 0" + String(repeating: "L1 1", count: 9_000)
-        let busy = #"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><path d=""# + path + #""/></svg>"#
-        let result = try LoomSkinIcons.compile([layer(["good": square, "broken": "<svg", "tall": tall, "busy": busy, "html": "<html/>"])])
-        XCTAssertEqual(result.names, ["good"])
-        XCTAssertEqual(Set(result.failures.keys), ["icon.broken", "icon.tall", "icon.busy", "icon.html"])
-        XCTAssertTrue(result.failures["icon.tall"]?.contains("1 to 128 points") == true)
-        let table = try LoomVectorTable(bytes: try XCTUnwrap(result.table), limits: .skinIcon)
-        XCTAssertEqual(table.names, ["good"])
-    }
-
-    func testCompileRefusesPackagesOverTheLimits() throws {
-        let many = Dictionary(uniqueKeysWithValues: (0...LoomSkinIcons.imported.count).map { ("icon\($0)", square) })
-        XCTAssertThrowsError(try LoomSkinIcons.compile([layer(many)]))
-        XCTAssertNoThrow(try LoomSkinIcons.compile([layer(many, official: true)]))
-        XCTAssertThrowsError(try LoomSkinIcons.compile([layer(["../escape": square])]))
-        let large = square.replacingOccurrences(of: "<path", with: String(repeating: " ", count: 40 << 10) + "<path")
-        XCTAssertEqual(try LoomSkinIcons.compile([layer(["large": large])]).failures.keys.sorted(), ["icon.large"])
-        XCTAssertNil(try LoomSkinIcons.compile([layer([:])]).table)
-    }
-
-    func testChildIconsReplaceTheParentsAndABrokenChildKeepsTheParentIcon() throws {
-        let result = try LoomSkinIcons.compile([
-            LoomSkinIcons.Layer(id: "base", official: true, icons: ["search": corner, "gear": corner]),
-            LoomSkinIcons.Layer(id: "child", official: false, icons: ["search": square, "gear": "<svg/>"]),
-        ])
-        let table = try LoomVectorTable(bytes: try XCTUnwrap(result.table), limits: .skinIcon)
-        XCTAssertEqual(table.names, ["gear", "search"])
-        XCTAssertEqual(table.vector(named: "search"), try LoomSkinIcons.vector(square))
-        XCTAssertEqual(table.vector(named: "gear"), try LoomSkinIcons.vector(corner))
-        XCTAssertEqual(Array(result.failures.keys), ["icon.gear"])
-    }
-
     func testIconSetCachesImagesAndEachSetHasItsOwnIdentity() throws {
         let first = try set(["search": square])
         let second = try set(["search": square])

@@ -622,6 +622,8 @@ fn a_ranked_search_finds_sections_by_meaning_and_reads_them_in_bounded_parts() {
         "{first}"
     );
     assert!(found("metrics 2").contains("part 2 of"));
+    assert!(found("libraries 1").contains("loom docs libraries 2"));
+    assert!(found("libraries 2").starts_with("libraries: part 2 of"));
 }
 
 #[test]

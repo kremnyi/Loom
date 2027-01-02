@@ -295,6 +295,9 @@ fn magnified(by: f64) -> Picture {
 fn the_picture_is_centered_at_whole_pixels() {
     let mut picture = Picture::new([101.3, 79.7]);
     assert_eq!(picture.body, [70., 40., 101., 79.5]);
+    picture.add(0.33, MIDDLE);
+    assert!((picture.body[2] - 134.5).abs() < 1e-6 && (picture.body[3] - 106.).abs() < 1e-6, "{:?}", picture.body);
+    picture.reset();
     picture.scale = 0.;
     assert_eq!(picture.reset(), [70., 41., 101., 79.]);
     assert_eq!(Picture::new([0., 0.]).body, [120., 80., 0., 0.]);

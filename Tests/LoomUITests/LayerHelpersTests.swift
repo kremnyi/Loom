@@ -30,18 +30,6 @@ final class LayerHelpersTests: XCTestCase {
         XCTAssertTrue(layer.delegate === LoomActionlessDelegate.shared)
     }
 
-    func testMagnifyViewFloorsMagnifiedSizeToBackingPixels() {
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
-        let magnify = LoomMagnifyView(content, contentSize: NSSize(width: 101.3, height: 79.7))
-        magnify.frame = NSRect(x: 0, y: 0, width: 200, height: 200)
-        magnify.add(magnify: 0.33, for: NSPoint(x: 100, y: 100), animated: false)
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
-        let expectedWidth = floor(101.3 * 1.33 * scale) / scale
-        let expectedHeight = floor(79.7 * 1.33 * scale) / scale
-        XCTAssertEqual(content.frame.width, expectedWidth, accuracy: 1e-6)
-        XCTAssertEqual(content.frame.height, expectedHeight, accuracy: 1e-6)
-    }
-
     func testANewPictureFadesInForAFifthOfASecond() throws {
         let layer = CALayer()
         layer.animateContents()

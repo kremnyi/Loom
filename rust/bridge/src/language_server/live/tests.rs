@@ -12,6 +12,7 @@ struct Host {
     observed: BTreeSet<String>,
     documents: BTreeMap<String, Option<Vec<u8>>>,
     heard: Vec<String>,
+    published: usize,
     errors: Vec<String>,
 }
 
@@ -39,6 +40,7 @@ impl Host {
             observed: BTreeSet::new(),
             documents: BTreeMap::new(),
             heard: Vec::new(),
+            published: 0,
             errors: Vec::new(),
         };
         host.declare(&[], &[]);
@@ -135,9 +137,11 @@ impl Host {
             [] => {}
             [0, message @ ..] => self.errors.push(String::from_utf8(message.to_vec()).unwrap()),
             [1] => {
+                self.published += 1;
                 self.documents.insert(id.into(), None);
             }
             [2, document @ ..] => {
+                self.published += 1;
                 self.documents.insert(id.into(), Some(document.to_vec()));
             }
             other => panic!("{other:?}"),
@@ -235,12 +239,19 @@ fn unchanged_source_is_not_compiled_again_and_a_change_publishes_once() {
     host.register("home", "");
     assert_eq!(host.compilations("home"), 1);
     assert_eq!(host.shows("home"), Some(&*built("Text(\"one\")")));
+    host.write("home", "Text(\"one\")");
     host.deliver(std::slice::from_ref(&file), false);
     host.deliver(&[], true);
-    assert_eq!(host.compilations("home"), 1);
+    assert_eq!((host.compilations("home"), host.published), (1, 1));
+    let copies = "packages/App/.build/debug/App_App.bundle/Loom";
+    fs::create_dir_all(host.path(copies)).unwrap();
+    let copy = host.path(&format!("{copies}/home.loom"));
+    fs::write(&copy, "Text(\"copy\")").unwrap();
+    host.deliver(&[copy], false);
+    assert_eq!((host.compilations("home"), host.published), (1, 1));
     host.write("home", "Text(\"two\")");
     host.deliver(&[file], false);
-    assert_eq!(host.compilations("home"), 2);
+    assert_eq!((host.compilations("home"), host.published), (2, 2));
     assert_eq!(host.shows("home"), Some(&*built("Text(\"two\")")));
     assert_eq!(host.errors, [""; 0]);
 }
@@ -273,9 +284,13 @@ fn a_module_change_recompiles_the_screens_that_import_it() {
     host.register("home", "");
     assert_eq!(host.compilations("home"), 1);
     assert_eq!(host.shows("home"), Some(&*built("Text(\"one\")")));
+    host.write("words", "let word = \"one\"");
+    let other = host.write("other", "Text(\"unrelated\")");
+    host.deliver(&[words.clone(), other], false);
+    assert_eq!((host.compilations("home"), host.published), (1, 1));
     host.write("words", "let word = \"two\"");
     host.deliver(&[words], false);
-    assert_eq!(host.compilations("home"), 2);
+    assert_eq!((host.compilations("home"), host.published), (2, 2));
     assert_eq!(host.shows("home"), Some(&*built("Text(\"two\")")));
 }
 
@@ -287,9 +302,15 @@ fn a_missing_module_is_named_and_its_arrival_compiles_the_screen() {
     host.register("home", "");
     assert_eq!(host.shows("home"), None);
     assert!(host.errors[0].contains("parts.loom"), "{}", host.errors[0]);
+    assert_eq!(host.published, 0);
+    assert!(host.compilations("home") >= 1);
     let parts = host.write("parts", "let label = \"late\"");
-    host.deliver(&[parts], false);
+    host.deliver(std::slice::from_ref(&parts), false);
     assert_eq!(host.shows("home"), Some(&*built("Text(\"late\")")));
+    let compiled = host.compilations("home");
+    host.write("parts", "let label = \"late\"");
+    host.deliver(&[parts], false);
+    assert_eq!((host.compilations("home"), host.published), (compiled, 1));
 }
 
 #[test]
@@ -310,18 +331,21 @@ fn modules_stay_inside_the_folder_of_the_screen() {
 #[test]
 fn a_document_like_the_bundled_one_is_left_alone_until_a_module_changes() {
     let mut host = Host::new("");
-    let source = "import \"./parts.loom\"\nText(label)";
+    let source = "import parts from \"./parts.loom\"\nText(parts.label)";
+    let parts = "import \"./words.loom\"\nlet label = word";
     host.write("home", source);
-    let parts = host.write("parts", "let label = \"one\"");
-    fs::write(host.path("bundle/parts.loom"), "let label = \"one\"").unwrap();
+    host.write("parts", parts);
+    let words = host.write("words", "let word = \"one\"");
+    fs::write(host.path("bundle/parts.loom"), parts).unwrap();
+    fs::write(host.path("bundle/words.loom"), "let word = \"one\"").unwrap();
     host.index();
     host.register("home", source);
     assert_eq!((host.compilations("home"), host.shows("home")), (0, None));
-    host.write("parts", "let label = \"two\"");
-    host.deliver(std::slice::from_ref(&parts), false);
+    host.write("words", "let word = \"two\"");
+    host.deliver(std::slice::from_ref(&words), false);
     assert_eq!(host.shows("home"), Some(&*built("Text(\"two\")")));
-    host.write("parts", "let label = \"one\"");
-    host.deliver(&[parts], false);
+    host.write("words", "let word = \"one\"");
+    host.deliver(&[words], false);
     assert_eq!((host.compilations("home"), host.shows("home")), (1, None));
 }
 

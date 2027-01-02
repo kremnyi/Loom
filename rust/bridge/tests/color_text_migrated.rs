@@ -417,3 +417,12 @@ fn mixed_rejects_wrapped_mix_operands_that_cannot_round_trip() {
         );
     }
 }
+
+#[test]
+fn mixed_color_text_reads_back_and_needs_a_fraction() {
+    for text in ["mix(background,text,0.5)", "mix(accent@0.5,#ff0000ff,0.3)@0.5", "mix(#ff0000ff,text,0.3)|mix(#00ff00ff,text,0.3)"] {
+        assert_eq!(color_string(&Color::parse(text).unwrap()), text);
+    }
+    assert!(Color::parse("mix(background,text)").is_none());
+    assert!(Color::parse("mix(background,text,x)").is_none());
+}

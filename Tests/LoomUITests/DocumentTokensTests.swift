@@ -35,14 +35,6 @@ final class DocumentTokensTests: XCTestCase {
         XCTAssertEqual(view.theme.colors["accent"], LoomTheme.dark.colors["accent"])
     }
 
-    func testValuesResolveAgainstTheHostThemeNotEachOther() throws {
-        let view = try view("""
-        meta tokens = ["secondary": "red", "listGray": "secondary"]
-        Rect().frame(width: 20, height: 20).fill(.listGray).id("gray")
-        """, theme: .light)
-        XCTAssertEqual(try fill(view, "gray"), LoomTheme.light.colorOrNil(.token("secondary")))
-    }
-
     func testDocumentsWithoutTokensKeepTheHostTheme() throws {
         let view = try view("Rect().frame(width: 20, height: 20).fill(.accent).id(\"accent\")", theme: .light)
         XCTAssertEqual(try fill(view, "accent"), LoomTheme.light.colorOrNil(.token("accent")))

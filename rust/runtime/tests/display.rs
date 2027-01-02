@@ -68,6 +68,13 @@ fn shades_and_mixes_use_the_shared_color_math() {
     ] {
         close(&mut day, name, hex(rgb, alpha), 0.01);
     }
+    let [light, dark] = [&mut day, &mut Theme::standard(true)].map(|theme| {
+        let ink = theme.ink("mix(background,text,0.5)", false);
+        theme.color(ink, "mix(background,text,0.5)")
+    });
+    assert_ne!(light, dark);
+    let faded = day.ink("mix(#000000,#ffffff,0.5)@0.5", false);
+    assert!((day.color(faded, "faded mix")[3] - 0.5).abs() <= 0.01);
     for name in ["mix(nope,text,0.25)", "mixhsb(text,nope,0.25)", "text+nope~0.25"] {
         assert_eq!(day.ink(name, false), Ink::UNKNOWN, "{name}");
     }

@@ -4572,3 +4572,21 @@ fn tap_coordinates_follow_the_point_and_respect_state_names_at_each_trust_level(
         assert_eq!(report.summary(), "3 passed, 0 failed");
     }
 }
+
+#[test]
+fn a_public_action_passes_a_developer_test_at_every_trust_level() {
+    use std::process::ExitCode;
+    let dir = document_cases(&[
+        ("open.loom", "import host\nButton(\"Ping\") { host.ping() }.id(\"ping\")\n"),
+        ("open.test.loom", "test \"pings\" { tap(\"ping\"); expectCall(\"host.ping\") }\n"),
+        (
+            "host.json",
+            r#"{"name":"host","summary":"Host actions","functions":[{"name":"host.ping","parameters":[],"optional":0,"kind":"action","access":"public","summary":"Any document"}]}"#,
+        ),
+    ]);
+    for trust in ["untrusted", "user", "app"] {
+        let [page, library] = ["open.loom", "host.json"].map(|name| dir.join(name).to_str().unwrap().to_owned());
+        let args = ["test", &page, "--library", &library, "--trust", trust].map(str::to_owned);
+        assert_eq!(loom_tools::run(&args), ExitCode::SUCCESS, "{trust}");
+    }
+}

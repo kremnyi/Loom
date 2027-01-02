@@ -244,7 +244,7 @@ mod tests {
     #[test]
     fn a_menu_unfolds_from_the_nearest_corner_and_fades_in_before_it_ends() {
         for (x, y, left, top) in
-            [(10., 140., 10., 20.), (110., 90., 10., 20.), (110.1, 90., 110., 20.), (110., 89.9, 10., 90.)]
+            [(10., 140., 10., 20.), (110., 90., 10., 20.), (110.1, 90., 110., 20.), (110., 89.9, 10., 90.), (200., 10., 110., 90.)]
         {
             let (grown, frames) = Growth { anchor: Point { x, y }, ..growth() }.frames(&Plan::default());
             assert_eq!(grown, Grown { count: 31, seconds: 0.25, unfolds: true, ..Grown::default() });

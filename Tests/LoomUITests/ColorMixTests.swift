@@ -43,17 +43,4 @@ final class ColorMixTests: XCTestCase {
             }
         }
     }
-
-    func testMixSyntaxSurvivesTheColourStringAndFollowsLightAndDark() throws {
-        for text in ["mix(background,text,0.5)", "mix(accent@0.5,#ff0000ff,0.3)@0.5", "mix(#ff0000ff,text,0.3)|mix(#00ff00ff,text,0.3)"] {
-            XCTAssertEqual(ColorRef(string: text)?.string, text)
-        }
-        XCTAssertNil(ColorRef(string: "mix(background,text)"))
-        XCTAssertNil(ColorRef(string: "mix(background,text,x)"))
-        let light = try XCTUnwrap(LoomTheme.light.colorOrNil(ColorRef(string: "mix(background,text,0.5)")))
-        let dark = try XCTUnwrap(LoomTheme.dark.colorOrNil(ColorRef(string: "mix(background,text,0.5)")))
-        XCTAssertNotEqual(components(light), components(dark))
-        let half = try XCTUnwrap(LoomTheme.light.colorOrNil(ColorRef(string: "mix(#000000,#ffffff,0.5)@0.5")))
-        XCTAssertEqual(components(half)[3], 0.5, accuracy: 0.01)
-    }
 }

@@ -126,16 +126,6 @@ final class LiveRegistryTests: XCTestCase {
         withExtendedLifetime(subscription) {}
     }
 
-    func testUnchangedSourceIsNotRecompiledOrPublished() throws {
-        let (registry, publishes) = try start("screen", source: "Text(\"checkout\")")
-        try write("Text(\"checkout\")", "screen.loom")
-        registry.deliver([checkoutPath(registry, "packages/Demo/Sources/Demo/Loom/screen.loom")], rescan: false)
-        registry.deliver([], rescan: true)
-        settle(publishes)
-        XCTAssertEqual(publishes.total, 1)
-        XCTAssertEqual(registry.compilations(of: "screen"), 1)
-    }
-
     func testRealChangePublishesOnce() throws {
         let (registry, publishes) = try start("screen", source: "Text(\"checkout\")")
         try next(publishes) { try write("Text(\"changed\")", "screen.loom") }
@@ -159,68 +149,6 @@ final class LiveRegistryTests: XCTestCase {
         XCTAssertEqual(publishes.total, 2)
         XCTAssertEqual(registry.compilations(of: "screen"), 2)
         XCTAssertEqual(document(registry, "screen"), try expected(registry, "Text(\"step 9\")", "screen"))
-    }
-
-    func testDependentsRecompileOnlyWhenAnImportedModuleChanges() throws {
-        try write("let label = \"one\"", "parts.loom")
-        let source = """
-        import parts from "./parts.loom"
-        Text(parts.label)
-        """
-        let (registry, publishes) = try start("screen", source: source)
-        try write("let label = \"one\"", "parts.loom")
-        try write("Text(\"unrelated\")", "other.loom")
-        settle(publishes)
-        XCTAssertEqual(publishes.total, 1)
-        XCTAssertEqual(registry.compilations(of: "screen"), 1)
-
-        try next(publishes) { try write("let label = \"two\"", "parts.loom") }
-        settle(publishes)
-        XCTAssertEqual(publishes.total, 2)
-        XCTAssertEqual(registry.compilations(of: "screen"), 2)
-        XCTAssertEqual(document(registry, "screen"), try expected(registry, source, "screen"))
-    }
-
-    func testADocumentWhoseModulesMatchTheBundleIsLeftAloneUntilOneChanges() throws {
-        let source = "import parts from \"./parts.loom\"\nText(parts.label)", parts = "import \"./words.loom\"\nlet label = word"
-        for folder in [nil, bundled] {
-            for (name, text) in [("screen", source), ("parts", parts), ("words", "let word = \"one\"")] {
-                try write(text, "\(name).loom", in: folder)
-            }
-        }
-        let (registry, publishes) = watch("screen")
-        registry.register(id: "screen", bundledSource: bundled.appendingPathComponent("screen.loom"))
-        settle(publishes)
-        XCTAssertEqual(registry.compilations(of: "screen"), 0)
-        XCTAssertNil(document(registry, "screen"))
-
-        try next(publishes) { try write("let word = \"two\"", "words.loom") }
-        XCTAssertEqual(document(registry, "screen"), try expected(registry, source, "screen"))
-        try next(publishes) { try write("let word = \"one\"", "words.loom") }
-        XCTAssertNil(document(registry, "screen"))
-        XCTAssertEqual(registry.compilations(of: "screen"), 1)
-    }
-
-    func testFailedCompileRetriesWhenAMissingModuleAppears() throws {
-        let source = """
-        import parts from "./parts.loom"
-        Text(parts.label)
-        """
-        try write(source, "screen.loom")
-        try write("Text(\"bundled\")", "screen.loom", in: bundled)
-        let (registry, publishes) = watch("screen")
-        registry.register(id: "screen", bundledSource: bundled.appendingPathComponent("screen.loom"))
-        settle(publishes, seconds: 1)
-        XCTAssertEqual(publishes.total, 0)
-        XCTAssertGreaterThanOrEqual(registry.compilations(of: "screen"), 1)
-
-        try next(publishes) { try write("let label = \"late\"", "parts.loom") }
-        XCTAssertEqual(document(registry, "screen"), try expected(registry, source, "screen"))
-        let compiled = registry.compilations(of: "screen")
-        try write("let label = \"late\"", "parts.loom")
-        settle(publishes)
-        XCTAssertEqual(publishes.total, 1)
-        XCTAssertEqual(registry.compilations(of: "screen"), compiled)
     }
 
     func testAPreludeFamilyEditReloadsThePreludeAndIsNoScreen() throws {
@@ -290,17 +218,6 @@ final class LiveRegistryTests: XCTestCase {
         let source = "import \"late:kit\"\nText(word)"
         try next(publishes) { try write(source, "screen.loom") }
         XCTAssertEqual(document(registry, "screen"), try expected(registry, "Text(\"late\")", "screen"))
-    }
-
-    func testBuildProductsAreIgnored() throws {
-        let (registry, publishes) = try start("screen", source: "Text(\"checkout\")")
-        let build = root.appendingPathComponent("packages/Demo/.build/debug/Demo_Demo.bundle/Loom")
-        try FileManager.default.createDirectory(at: build, withIntermediateDirectories: true)
-        try write("Text(\"copy\")", "screen.loom", in: build)
-        registry.deliver([checkoutPath(registry, "packages/Demo/.build/debug/Demo_Demo.bundle/Loom/screen.loom")], rescan: false)
-        settle(publishes)
-        XCTAssertEqual(publishes.total, 1)
-        XCTAssertEqual(registry.compilations(of: "screen"), 1)
     }
 }
 #endif

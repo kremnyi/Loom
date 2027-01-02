@@ -41,32 +41,6 @@ final class LoomDeveloperToolsTests: XCTestCase {
         }
     }
 
-    func testVirtualDeliveriesKeepDeadlineAndInsertionOrderWhenTimersRepeatOrCancel() throws {
-        let session = LoomMockSession()
-        var delivered: [String] = []
-        _ = session.scheduleTimer(.after, seconds: 0.020) {
-            delivered.append("first")
-            _ = session.scheduleTimer(.after, seconds: 0) { delivered.append("nested") }
-        }
-        let cancelRepeating = try XCTUnwrap(session.scheduleTimer(.every, seconds: 0.010) {
-            delivered.append("repeat")
-        })
-        _ = session.scheduleTimer(.after, seconds: 0.020) { delivered.append("second") }
-        let cancelPending = try XCTUnwrap(session.scheduleTimer(.after, seconds: 0.015) {
-            delivered.append("cancelled")
-        })
-        _ = session.scheduleTimer(.after, seconds: 0.005) { delivered.append("early") }
-        cancelPending()
-
-        try session.advance(19, settle: {})
-        XCTAssertEqual(delivered, ["early", "repeat"])
-        try session.advance(1, settle: {})
-        XCTAssertEqual(delivered, ["early", "repeat", "first", "second", "repeat", "nested"])
-        cancelRepeating()
-        try session.advance(100, settle: {})
-        XCTAssertEqual(delivered, ["early", "repeat", "first", "second", "repeat", "nested"])
-    }
-
     func testDiagnosticsRecordOnlyChangedRecordPatchesWithTheirPreviousValue() throws {
         let folder = try temporaryFolder()
         let screen = try write("record.loom", """
@@ -116,11 +90,6 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertNil(diagnostics)
     }
 
-    func testLibraryDocsNameTheNextPart() throws {
-        XCTAssertTrue(try XCTUnwrap(LoomDocs.lookup("libraries 1")).contains("loom docs libraries 2"))
-        XCTAssertTrue(try XCTUnwrap(LoomDocs.lookup("libraries 2")).hasPrefix("libraries: part 2 of"))
-    }
-
     func testNumberedReferenceKeepsTheRequestingHostsComponents() throws {
         let folder = try temporaryFolder()
         let source = (0..<200).map { "component Card\($0) { Text(\"Card \($0)\") }" }.joined(separator: "\n")
@@ -132,22 +101,6 @@ final class LoomDeveloperToolsTests: XCTestCase {
         let second = try XCTUnwrap(tools.call("loom_docs", ["topic": "reference 2"])["text"] as? String)
         XCTAssertTrue(second.hasPrefix("reference: part 2 of"), second)
         XCTAssertTrue(second.contains("Card199"))
-    }
-
-    func testATestUsesTheRequestedTrust() throws {
-        let folder = try temporaryFolder()
-        _ = try write("host.json", """
-        {"name": "host", "summary": "Host actions", "functions": [
-          {"name": "host.ping", "parameters": [], "optional": 0, "kind": "action", "access": "public", "summary": "Any document"}
-        ]}
-        """, to: folder)
-        _ = try write("open.loom", "import host\nButton(\"Ping\") { host.ping() }.id(\"ping\")\n", to: folder)
-        _ = try write("open.test.loom", "test \"pings\" { tap(\"ping\"); expectCall(\"host.ping\") }\n", to: folder)
-        let host = try LoomLibraryManifest.load(folder.appendingPathComponent("host.json"))
-        for trust in [LoomTrust.untrusted, .user, .app] {
-            let tested = try LoomDeveloperTools(libraries: [host], trust: trust).test(folder.appendingPathComponent("open.test.loom"))
-            XCTAssertEqual(tested.passed, 1, tested.summary)
-        }
     }
 
     func testScenarioFilesAndThemeExportRoundTrip() throws {

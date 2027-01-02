@@ -286,6 +286,37 @@ mod tests {
     }
 
     #[test]
+    fn a_layer_keeps_its_valid_icons_and_reports_each_broken_one() {
+        let layer = |icons| Layer { id: "pack", official: false, icons };
+        let tall = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="400" viewBox="0 0 20 400"><path d="M0 0h20v20H0z"/></svg>"#;
+        let busy = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><path d="M0 0{}"/></svg>"#, "L1 1".repeat(9_000));
+        let result = compile_layers(&[layer(vec![("good", SQUARE), ("broken", "<svg"), ("tall", tall), ("busy", &busy), ("html", "<html/>")])]).unwrap();
+        assert_eq!(result.names, ["good"]);
+        assert_eq!(result.failures.keys().collect::<Vec<_>>(), ["icon.broken", "icon.busy", "icon.html", "icon.tall"]);
+        assert!(result.failures["icon.tall"].contains("1 to 128 points"));
+        let good = compile_icon(SQUARE).unwrap();
+        assert_eq!(result.table, Some(table::encode(&[Entry { name: "good", picture: &good, scaling: Scaling::Vector }]).unwrap()));
+        assert!(compile_layers(&[layer(vec![("../escape", SQUARE)])]).is_err());
+        let large = SQUARE.replace("<rect", &format!("{}<rect", " ".repeat(40 << 10)));
+        let result = compile_layers(&[layer(vec![("large", &large)])]).unwrap();
+        assert_eq!(result.failures.keys().collect::<Vec<_>>(), ["icon.large"]);
+    }
+
+    #[test]
+    fn a_child_icon_replaces_the_parents_and_a_broken_one_keeps_it() {
+        let result = compile_layers(&[
+            Layer { id: "base", official: true, icons: vec![("search", WIDE), ("gear", WIDE)] },
+            Layer { id: "child", official: false, icons: vec![("search", SQUARE), ("gear", "<svg/>")] },
+        ])
+        .unwrap();
+        assert_eq!(result.names, ["gear", "search"]);
+        assert_eq!(result.failures.keys().collect::<Vec<_>>(), ["icon.gear"]);
+        let [gear, search] = [WIDE, SQUARE].map(|icon| compile_icon(icon).unwrap());
+        let entries = [("gear", &gear), ("search", &search)].map(|(name, picture)| Entry { name, picture, scaling: Scaling::Vector });
+        assert_eq!(result.table, Some(table::encode(&entries).unwrap()));
+    }
+
+    #[test]
     fn skin_icons_enforce_layer_and_combined_limits_and_side_bounds() {
         let many_names: Vec<_> = (0..=IMPORTED_COUNT).map(|i| format!("icon{i}")).collect();
         let many: Vec<_> = many_names.iter().map(|n| (n.as_str(), SQUARE)).collect();
