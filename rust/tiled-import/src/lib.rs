@@ -270,6 +270,12 @@ impl Parser {
     }
     fn map_object(&mut self, o: &Object<'_>, offset: [f32; 2]) -> Result<MapObject> {
         let id = o.int("id", 0, i32::MAX as usize, false)?.unwrap_or(0);
+        if let Some(template) = o.text("template")? {
+            let file: String = tiles::last(template).chars().take(256).collect();
+            return Err(format!(
+                "object {id} uses the template {file}; detach it from the template in Tiled"
+            ));
+        }
         let name = o.text("name")?.unwrap_or("").into();
         let mut kind = o.kind()?.unwrap_or("");
         let mut x = o.float("x", 0.0)?;

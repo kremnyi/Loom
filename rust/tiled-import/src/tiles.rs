@@ -59,7 +59,7 @@ pub(super) fn resolve(path: &str, document: &str) -> Result<String> {
     }
     Ok(result)
 }
-fn last(path: &str) -> &str {
+pub(super) fn last(path: &str) -> &str {
     path.rsplit(['/', '\\'])
         .find(|s| !s.is_empty())
         .filter(|s| !matches!(*s, "." | ".."))

@@ -204,3 +204,13 @@ fn concave_polygon_shrinking_below_three_vertices_decomposes_cleanly() {
     assert!(shapes[0].len() >= 3);
     assert!(shapes[0].iter().flatten().all(|v| (0.0..=1.0).contains(v)));
 }
+
+#[test]
+fn an_object_made_from_a_template_is_named_instead_of_losing_its_fields() {
+    let map = br#"{"width":1,"height":1,"tilewidth":16,"tileheight":16,"layers":[{"type":"objectgroup",
+      "objects":[{"id":7,"template":"../templates/coin.tx","x":8,"y":8}]}]}"#;
+    assert_eq!(
+        parse(map).unwrap_err(),
+        "object 7 uses the template coin.tx; detach it from the template in Tiled"
+    );
+}
