@@ -94,35 +94,6 @@ final class HorizontalScrollViewTests: XCTestCase {
         XCTAssertEqual(fill("t1"), highlight)
     }
 
-    func testScrollingUnderAStationaryPointerMovesTheHoverToTheRowThatArrives() throws {
-        hold(LoomMacPageView.primaryButtonDown, { false }) { LoomMacPageView.primaryButtonDown = $0 }
-        let view = try rendered("""
-        state events = ""
-        ScrollView {
-            List(spacing: 0) {
-                for i in range(60) key i {
-                    Rect().frame(height: 40).fillWidth().hoverColor(.accent).onHover { events += hovering ? "+\\(i)" : "-\\(i)" }.id("r\\(i)")
-                }
-            }
-        }
-        """, width: 200, height: 400)
-        let point = CGPoint(x: 40, y: 100)
-        send(.mouseMoved, to: view, point, at: 1)
-        XCTAssertEqual(view.runtime.value(of: "events"), .string("+2"))
-        func fill(_ id: String) -> CGColor? { (view.attachmentLayer(id: id))?.backgroundColor }
-        let highlight = try XCTUnwrap(fill("r2"))
-        view.scrollWheel(with: wheel(dy: -5, lines: true), at: point)
-        XCTAssertEqual(view.firstScroll()?.scrollOffset.y, 120)
-        XCTAssertEqual(view.runtime.value(of: "events"), .string("+2-2+5"))
-        XCTAssertNotEqual(fill("r2"), highlight)
-        XCTAssertEqual(fill("r5"), highlight)
-        view.scrollWheel(with: wheel(phase: .began), at: point)
-        view.scrollWheel(with: wheel(dy: -40, phase: .changed), at: point)
-        XCTAssertEqual(view.runtime.value(of: "events"), .string("+2-2+5-5+6"))
-        view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: 0, animated: false)
-        XCTAssertEqual(view.runtime.value(of: "events"), .string("+2-2+5-5+6"), "a scroll from the document leaves the hover to the pointer")
-    }
-
     func testAGestureStaysWithTheViewItBeganOver() throws {
         let (view, page, strip) = try make()
         view.scrollWheel(with: wheel(dy: -10, phase: .began), at: offStrip)

@@ -53,18 +53,6 @@ final class GlassPullTests: LoomUITestCase {
         }
     }
 
-    func testOnlyThePressedBlockOfAGroupMoves() throws {
-        let blocks = ["title", "call", "strip"], size = CGSize(width: 60, height: 40)
-        let content = blocks.enumerated().map { button($1, size, at: CGPoint(x: 20 + 80 * $0, y: 20)) }.joined(separator: "\n")
-        for (index, pressed) in blocks.enumerated() {
-            let view = try open("ZStack(alignment: .topLeading) {\n\(content)\n}.frame(width: 400, height: 300).glassGroup(spacing: 5)")
-            let start = CGPoint(x: 50 + 80 * index, y: 40)
-            sendPress(.leftMouseDown, start, to: view)
-            sendPress(.leftMouseDragged, CGPoint(x: start.x + 20, y: start.y), to: view)
-            XCTAssertEqual(try blocks.filter { try layer(view, $0).pressTransform != nil }, [pressed])
-        }
-    }
-
     func testReducedMotionKeepsTheGlassStill() throws {
         LoomAccessibilityDisplay.reduceMotion = { true }
         let view = try open(button("glass", CGSize(width: 40, height: 40), at: CGPoint(x: 100, y: 120)))
@@ -77,5 +65,4 @@ final class GlassPullTests: LoomUITestCase {
         XCTAssertTrue(view.reducedMotion)
         XCTAssertTrue(CATransform3DEqualToTransform(glass.transform, resting))
     }
-
 }

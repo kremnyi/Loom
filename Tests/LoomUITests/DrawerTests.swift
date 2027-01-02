@@ -238,21 +238,6 @@ final class DrawerTests: LoomUITestCase {
         XCTAssertEqual(dismissed, 1)
     }
 
-    func testEscapeDismissesOtherKeysAreSwallowedAndCommandKeysPass() throws {
-        LoomDrawer.reducesMotion = { true }
-        let parent = makeParent()
-        let drawer = LoomDrawer(content: try page())
-        drawer.present(in: parent)
-        func key(_ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
-            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: parent.window?.windowNumber ?? 0, context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
-        }
-        XCTAssertTrue(drawer.consumesKey(key(0, "a")))
-        XCTAssertFalse(drawer.consumesKey(key(12, "q", .command)))
-        XCTAssertNotNil(drawer.view.superview)
-        XCTAssertTrue(drawer.consumesKey(key(53, "\u{1b}")))
-        XCTAssertNil(drawer.view.superview)
-    }
-
     func testAClickOutsideThePanelDismissesAndInsideDoesNot() throws {
         LoomDrawer.reducesMotion = { true }
         let parent = makeParent()

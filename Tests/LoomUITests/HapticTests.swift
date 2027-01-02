@@ -58,39 +58,6 @@ final class HapticTests: XCTestCase {
         for (_, run) in work { run() }
     }
 
-    func testTapsPlayTheirKindOnlyFromAUserAction() throws {
-        let view = try make()
-        view.handle("tap", [.string("levelChange")])
-        XCTAssertTrue(performer.played.isEmpty, "an untrusted document gets no haptic without a click, key or command")
-        view.session.handle("tap", [.string("levelChange")], directInput: true)
-        view.session.handle("tap", [.string("alignment")], directInput: true)
-        view.session.handle("tap", [.string("unknown")], directInput: true)
-        view.session.handle("tap", [.null], directInput: true)
-        XCTAssertEqual(performer.kinds, [.levelChange, .alignment, .generic, .generic])
-        XCTAssertTrue(performer.played.allSatisfy { $0.1 == .now })
-        view.dispatch("drawn", directInput: true)
-        XCTAssertEqual(performer.played.last?.0, .alignment)
-        XCTAssertEqual(performer.played.last?.1, .drawCompleted)
-    }
-
-    func testAFollowUpEventInsideTheWindowIsAdmitted() throws {
-        let view = try make()
-        view.session.handle("tap", [.string("generic")], directInput: true)
-        view.handle("tap", [.string("levelChange")])
-        XCTAssertEqual(performer.kinds, [.generic, .levelChange], "a reply or arrive event right after the click still counts as its result")
-    }
-
-    func testCallsPerActionAndTapsPerSecondAreCapped() throws {
-        let view = try make()
-        view.session.handle("burst", [.int(10)], directInput: true)
-        XCTAssertEqual(performer.played.count, LoomHapticBudget.plugin.callsPerAction)
-        var taps = performer.played.count
-        for _ in 0..<6 { view.session.handle("tap", [.string("generic")], directInput: true) }
-        taps += 6
-        XCTAssertEqual(performer.played.count, min(taps, LoomHapticBudget.plugin.tapsPerSecond))
-        XCTAssertEqual(view.hapticState?.refusedTaps, taps - LoomHapticBudget.plugin.tapsPerSecond)
-    }
-
     func testAppDocumentsNeedNoUserAction() throws {
         let view = try make(trust: .app)
         view.handle("burst", [.int(40)])
@@ -127,23 +94,5 @@ final class HapticTests: XCTestCase {
         view.session.handle("rhythm", [.list([.string("generic"), .int(40), .string("generic")])], directInput: true)
         XCTAssertTrue(performer.played.isEmpty, "a view outside a window or an inactive app plays nothing")
         XCTAssertTrue(scheduled.isEmpty)
-    }
-
-    func testPatternsAreSpacedCappedAndReplaced() throws {
-        let view = try make()
-        view.session.handle("rhythm", [.list([.string("generic"), .int(40), .string("alignment"), .string("levelChange")])], directInput: true)
-        XCTAssertEqual(performer.kinds, [.generic])
-        XCTAssertEqual(scheduled.map(\.0).map { ($0 * 1000).rounded() }, [40, 60])
-        runScheduled()
-        XCTAssertEqual(performer.kinds, [.generic, .alignment, .levelChange])
-
-        view.session.handle("rhythm", [.list([.int(30), .string("generic"), .int(500), .string("generic")])], directInput: true)
-        let stale = scheduled
-        scheduled = []
-        view.session.handle("rhythm", [.list([.int(10), .string("alignment")])], directInput: true)
-        for (_, run) in stale { run() }
-        XCTAssertEqual(performer.kinds, [.generic, .alignment, .levelChange], "a new pattern drops the steps of the one it replaces")
-        runScheduled()
-        XCTAssertEqual(performer.kinds.last, .alignment)
     }
 }

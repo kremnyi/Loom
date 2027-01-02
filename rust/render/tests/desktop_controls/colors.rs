@@ -339,3 +339,60 @@ fn a_padded_picker_picks_as_one_with_a_margin() {
         assert_eq!(padded, picked(".frame(width: 350, height: 122).margin(leading: 40, top: 10)"), "{right_to_left}");
     }
 }
+
+#[test]
+fn a_blocked_picker_takes_nothing_and_a_block_during_a_drag_of_the_bar_keeps_the_colour() {
+    let mut screen = open(BLUE);
+    let bar = [(70., 97.), (270., 97.)];
+    let first = screen.color().brightness;
+    for block in ["locked", "saving"] {
+        screen.set(block, Input::Bool(true));
+        screen.frame();
+        screen.gesture(&bar);
+        assert!(screen.take().is_empty(), "{block}");
+        assert_eq!((screen.hex().as_str(), screen.color().brightness), (BLUE, first));
+        screen.set(block, Input::Bool(false));
+        screen.frame();
+    }
+    for block in ["locked", "saving"] {
+        screen.sweep(&bar[..1]);
+        let told = screen.colors();
+        assert_eq!(told.len(), 1, "{block}");
+        let marker = screen.color().brightness;
+        for on in [true, false] {
+            screen.set(block, Input::Bool(on));
+            screen.frame();
+        }
+        screen.drag_to(270., 97.);
+        screen.up(270., 97.);
+        assert!(screen.take().is_empty(), "{block}");
+        screen.frame();
+        assert_eq!((screen.hex(), screen.color().brightness), (told[0].clone(), marker));
+        let color = screen.value("color");
+        assert_eq!(screen.page.session().values().text(color).unwrap(), told[0]);
+    }
+    screen.gesture(&bar);
+    assert_eq!(screen.colors().len(), 3);
+}
+
+#[test]
+fn pickers_that_share_a_colour_move_together() {
+    let source = r##"state color = "#2481cc"
+        VStack(spacing: 0, alignment: .leading) {
+            ColorPicker(color: color).frame(width: 350, height: 122).id("a").onChange { color = newValue }
+            ColorPicker(color: color).frame(width: 350, height: 122).id("b")
+        }"##;
+    let mut screen = Screen::open(source, surface(350., 244.));
+    let knobs = |screen: &Screen| {
+        let [(first, a), (left, b), (second, c), (right, d)] = screen.fills()[..] else { panic!("two pickers") };
+        [(first, a, left, b), (second, c, right, d)].map(|(bar, gray, disc, color)| (bar.frame.x, gray, disc.frame.x, disc.frame.y % 122., color))
+    };
+    let before = knobs(&screen);
+    assert_eq!(before[0], before[1]);
+    screen.gesture(&[(175., 41.)]);
+    let color = screen.value("color");
+    assert_eq!(screen.page.session().values().text(color).unwrap(), "#66cccc");
+    let after = knobs(&screen);
+    assert_eq!(after[0], after[1]);
+    assert_ne!(after[1], before[1]);
+}

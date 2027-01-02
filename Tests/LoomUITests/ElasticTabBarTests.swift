@@ -28,8 +28,6 @@ final class ElasticTabBarTests: LoomUITestCase {
 
     private func spin() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2)) }
 
-    private func element(_ view: LoomMacPageView, id: String) -> Element? { view.tree.descendant(id: id) }
-
     private func bytes(_ contents: Any?) throws -> (width: Int, height: Int, data: [UInt8]) {
         let object = try XCTUnwrap(contents as AnyObject?)
         let image: CGImage
@@ -235,30 +233,6 @@ final class ElasticTabBarTests: LoomUITestCase {
         XCTAssertEqual(view.renderPasses, counters)
     }
 
-    func testAPressThatTurnsTheLensOnLiftsItLikeEveryOtherPress() throws {
-        var frames: [CGRect] = [], springs: [[Double]?] = []
-        for enabled in [true, false] {
-            LoomTabGroup.lensEnabled = { enabled }
-            let view = try elasticTabs(), tabs = mounted(view)
-            LoomTabGroup.lensEnabled = { true }
-            view.needsLayout = true
-            spin()
-            let clock = view.frameClock
-            clock.useManualTime(period: 1.0 / 60)
-            view.mouseDown(with: try mouse(view, .leftMouseDown, 151))
-            springs.append(tabs.spring)
-            view.mouseDragged(with: try mouse(view, .leftMouseDragged, 151))
-            clock.advanceManual(to: clock.frameTarget + 3)
-            view.updateNow()
-            XCTAssertTrue(tabs.isHeld)
-            frames.append(try XCTUnwrap(tabs.marker))
-            view.dropPress()
-        }
-        let lift = LoomGlassPressSpringParameters.barLiftOn
-        XCTAssertEqual(frames[0], frames[1])
-        XCTAssertEqual(springs, [[lift.mass, lift.stiffness, lift.damping].map { Double($0) }, [lift.mass, lift.stiffness, lift.damping].map { Double($0) }])
-    }
-
     func testTheHighlightIsNotDrawnTwiceWhenThePressStarts() throws {
         for (from, to) in [(53.0, 53.0), (53.0, 347.0)] {
             let view = try elasticTabs()
@@ -348,5 +322,4 @@ final class ElasticTabBarTests: LoomUITestCase {
             view.removeFromSuperview()
         }
     }
-
 }

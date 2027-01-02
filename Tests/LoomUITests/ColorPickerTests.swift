@@ -5,18 +5,6 @@ import XCTest
 @testable import LoomUI
 
 final class ColorPickerTests: XCTestCase {
-    static let legacyBehaviour = [
-        "the hue/saturation plane fills the width and height - 40; hue runs left to right, saturation from 1 at the top to 0 at the bottom: testIsALayerWithTheLegacyLayout, pressing_the_plane_sets_hue_and_saturation_and_reports_both_events",
-        "the brightness bar is 42 pt in from both sides, 29 pt tall, 40 pt from the bottom; brightness runs from 1 at its left to 0 at its right: page_pointer_color_picker_keeps_the_bound_hue_across_black_and_a_render",
-        "the 45 pt knob centres on the colour, kept inside the plane; the 12x42 pointer sits at the brightness, 46 pt from the bottom: testIsALayerWithTheLegacyLayout",
-        "a press on the bar or the pointer drags brightness, anywhere else drags the colour, for the whole gesture: page_pointer_color_picker_keeps_the_bound_hue_across_black_and_a_render, testAGestureStaysOnThePartItStartedOn",
-        "drags clamp to the plane and the bar; a drag's x never goes below 1 pt: testDragsClampToThePlane",
-        "every press, changed drag step and release reports the colour (onChange, #rrggbb): testPressDragAndReleaseReportTheColour",
-        "the screen's colour sets the picker; a colour equal to the picker's own (8-bit hex) keeps its hue and saturation, as at brightness 0: testTheScreensColourSetsThePickerButItsOwnEchoDoesNot",
-        "no animations, no work at rest: testNoAnimationsAndNothingRedrawsAtRest",
-        "the picker is drawn by the document's layer tree but takes the pointer like the native it replaced: a press anywhere on it is the picker's even under other elements, never moves keyboard focus and doesn't accept the first mouse of an inactive window: testAPressKeepsFocusAndSkipsTheFirstMouse, page_pointer_color_picker_takes_a_press_over_a_later_tappable_sibling",
-    ]
-
     func make(_ color: String = "#2481cc", keep: Bool = true, width: CGFloat = 350, height: CGFloat = 122) throws -> (NSWindow, LoomMacPageView) {
         let source = try Self.fixture("color-picker-gesture")
             .replacingOccurrences(of: "__color__", with: color)
@@ -124,62 +112,6 @@ final class ColorPickerTests: XCTestCase {
         view.mouseUp(with: mouse(.leftMouseUp, view, CGPoint(x: 0, y: 30)))
     }
 
-    func testBlockingThePickerEndsTheCurrentGesture() throws {
-        let doc = try LoomCompiler.compile("""
-        state color = "#2481cc"
-        state locked = true
-        state saving = false
-        state seen = []
-        VStack {
-            ColorPicker(color: color).frame(width: 350, height: 122).id("p").disabled(locked).onChange {
-                color = newValue
-                seen = seen + [newValue]
-            }
-        }.busy(saving)
-        """)
-        let frame = NSRect(x: 0, y: 0, width: 350, height: 122)
-        let view = openPage(document: doc, frame: frame)
-        let window = RetinaTestWindow(view)
-        defer { window.close() }
-        view.updateNow()
-        let initialPointer = try pointer(view)
-        let start = CGPoint(x: 70, y: 97)
-        let end = CGPoint(x: 270, y: 97)
-        gesture(view, [start, end])
-        XCTAssertTrue(seen(view).isEmpty)
-        XCTAssertEqual(view.runtime.value(of: "color")?.asString, "#2481cc")
-        XCTAssertEqual(try pointer(view), initialPointer)
-
-        view.runtime.set("locked", .bool(false))
-        view.runtime.set("saving", .bool(true))
-        view.updateNow()
-        gesture(view, [start, end])
-        XCTAssertTrue(seen(view).isEmpty)
-        view.runtime.set("saving", .bool(false))
-        view.updateNow()
-        for key in ["locked", "saving"] {
-            let count = seen(view).count
-            gesture(view, [start], release: false)
-            view.updateNow()
-            XCTAssertEqual(seen(view).count, count + 1)
-            let color = try XCTUnwrap(seen(view).last)
-            let marker = try pointer(view)
-            view.runtime.set(key, .bool(true))
-            view.updateNow()
-            view.runtime.set(key, .bool(false))
-            view.updateNow()
-            view.mouseDragged(with: mouse(.leftMouseDragged, view, end))
-            view.mouseUp(with: mouse(.leftMouseUp, view, end))
-            XCTAssertEqual(seen(view).count, count + 1)
-            view.updateNow()
-            XCTAssertEqual(try pointer(view), marker)
-            XCTAssertEqual(view.runtime.value(of: "color")?.asString, color)
-        }
-        let count = seen(view).count
-        gesture(view, [start, end])
-        XCTAssertEqual(seen(view).count, count + 3)
-    }
-
     func testTheScreensColourSetsThePickerButItsOwnEchoDoesNot() throws {
         let (w, view) = try make("#2481cc", keep: false)
         defer { w.close() }
@@ -233,31 +165,6 @@ final class ColorPickerTests: XCTestCase {
         XCTAssertTrue(w.firstResponder === responder)
         XCTAssertEqual(seen(view).count, 2)
         w.close()
-    }
-
-    func testPickersSharingAColourRedrawAtTheNextLayoutPass() throws {
-        let doc = try LoomCompiler.compile("""
-        state color = "#2481cc"
-        VStack(spacing: 0, alignment: .leading) {
-            ColorPicker(color: color).frame(width: 350, height: 122).id("a").onChange { color = newValue }
-            ColorPicker(color: color).frame(width: 350, height: 122).id("b")
-        }
-        """)
-        let view = openPage(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 350, height: 244), trust: .app)
-        let window = RetinaTestWindow(view)
-        view.updateNow()
-        func position(_ id: String) throws -> CGRect {
-            let disc = try knob(view, id: id)
-            let frame = try XCTUnwrap(view.pageRect(id: id, skipHidden: true))
-            return disc.convert(disc.bounds, to: view.layer).offsetBy(dx: -frame.minX, dy: -frame.minY)
-        }
-        let before = try position("b")
-        gesture(view, [CGPoint(x: 175, y: 41)])
-        view.updateNow()
-        XCTAssertEqual(view.runtime.value(of: "color")?.asString, "#66cccc")
-        XCTAssertNotEqual(try position("b"), before)
-        XCTAssertEqual(try position("b"), try position("a"))
-        window.close()
     }
 
     func testHexMatchesNSColor() {

@@ -1,4 +1,5 @@
 use super::stage::{Stage, ease, eased, near, numbers, within};
+use loom_motion::{Curve, CurveKind};
 use loom_runtime::session::Input::{Bool, Double, Int, List, Text};
 
 const BLUE: [f64; 4] = [0., 0., 1., 1.];
@@ -554,4 +555,35 @@ fn renderer_titled_button_defaults_yield_to_explicit_modifiers() {
     assert_eq!(stage.look("off").opacity, 0.5);
     stage.draw(1., &[("off", Bool(false))]);
     assert_eq!(stage.look("off").opacity, 1.);
+}
+
+#[test]
+fn only_the_next_change_moves_its_siblings_with_the_curve_that_was_asked() {
+    let spring = Curve { kind: CurveKind::Spring { mass: 1., stiffness: 555.027, damping: 47.118, spring_duration: 0.5 }, ..ease(0.5) };
+    for (curve, between) in [(ease(0.3), 0.15), (spring, 0.04)] {
+        let mut stage = Stage::open(r#"
+            state first = 80
+            ScrollView {
+                VStack(spacing: 0) {
+                    Rect().fill(.accent).frame(height: first).fillWidth().id("first")
+                    Rect().fill(.accent).frame(width: 100, height: 40).id("second")
+                }
+            }"#);
+        stage.size = [300., 400.];
+        stage.draw(0., &[("first", Int(40))]);
+        assert_eq!(stage.look("second").frame.y, 40.);
+        stage.draw(1., &[("first", Int(80))]);
+        assert_eq!(stage.look("second").frame.y, 80.);
+        let end = curve.duration;
+        stage.animate(curve);
+        stage.draw(2., &[("first", Int(120))]);
+        assert_eq!(stage.look("second").frame.y, 80.);
+        stage.draw(2. + between, &[]);
+        let middle = stage.look("second").frame.y;
+        assert!(middle > 80. && middle < 120., "{middle}");
+        stage.draw(2.001 + end, &[]);
+        assert_eq!(stage.look("second").frame.y, 120.);
+        stage.draw(2.002 + end, &[("first", Int(40))]);
+        assert_eq!(stage.look("second").frame.y, 40.);
+    }
 }

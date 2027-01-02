@@ -359,3 +359,11 @@ fn replacing_a_held_title_cancels_the_press_even_when_its_width_stays_the_same()
         assert!(!moves(&screen));
     }
 }
+
+#[test]
+fn the_first_title_is_picked_when_nothing_is_selected() {
+    let mut screen = opened(&SOURCE.replace("tab = 0", "tab = -1"), false);
+    press(&mut screen, MIDDLES[0]);
+    release(&mut screen, MIDDLES[0]);
+    assert_eq!(screen.value("tab"), Value::Int(0));
+}

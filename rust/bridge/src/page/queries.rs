@@ -5012,6 +5012,59 @@ VStack(spacing: 0) {
     }
 
     #[test]
+    fn a_popover_points_at_the_visible_part_of_a_scrolled_anchor_and_ends_with_it() {
+        use crate::page::stage::{Reply, Stage};
+        use Input::{Bool, Int, List, Null, Text};
+        let mut stage = Stage::open(r#"
+            state shown = true
+            state y = 150
+            ZStack(alignment: .topLeading) {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Rect().frame(width: 20, height: 20).id("target")
+                        Rect().frame(width: 20, height: 240)
+                    }
+                }.frame(width: 100, height: 80).offset(x: 60, y: 80).id("list")
+                if shown { Rect().fill(.accent).frame(width: 20, height: 20).offset(x: 10, y: y).id("moving") }
+            }.fillWidth().fillHeight()"#);
+        stage.draw(0., &[]);
+        let id = stage.id;
+        let told = |stage: &Stage| {
+            let revision = stage.page(|live| live.page.snapshot().unwrap().revision);
+            assert!(crate::page::page_presented(id, revision));
+        };
+        let anchor = |name, receipt| query(id, &[Text("popoverAnchor"), Text(name), Null, Int(0), receipt]);
+        let place = |answer: Option<Vec<u8>>| answer.map(|row| Reply(&row[16..]).numbers::<4>());
+        told(&stage);
+        assert_eq!(anchor("missing", Null), None);
+        let receipts = ["target", "moving"].map(|name| {
+            let first = anchor(name, Null).unwrap();
+            [Int(id as i64), Int(i64::from_le_bytes(first[8..16].try_into().unwrap()))]
+        });
+        let [target, moving] = [List(&receipts[0]), List(&receipts[1])];
+        for (offset, shown) in [(0., Some([60., 80., 20., 20.])), (10., Some([60., 80., 20., 10.])), (30., None), (0., Some([60., 80., 20., 20.]))] {
+            stage.scroll("list", offset);
+            stage.time += 1.;
+            stage.draw(stage.time, &[]);
+            told(&stage);
+            assert_eq!(place(anchor("target", target)), shown, "{offset}");
+            assert_eq!(place(anchor("target", Null)), shown, "{offset}");
+        }
+        for (values, shown) in [
+            (&[][..], Some([10., 150., 20., 20.])),
+            (&[("y", Int(10))], Some([10., 10., 20., 20.])),
+            (&[("shown", Bool(false))], None),
+            (&[("shown", Bool(true))], None),
+        ] {
+            stage.time += 1.;
+            stage.draw(stage.time, values);
+            told(&stage);
+            assert_eq!(place(anchor("moving", moving)), shown, "{values:?}");
+        }
+        assert!(anchor("moving", Null).is_some());
+    }
+
+    #[test]
     fn popover_anchor_follows_the_visible_slice_during_scroll() {
         use crate::page::stage::Reply;
         let id = test_page(r#"ScrollView {
@@ -6075,6 +6128,10 @@ VStack { Rect().frame(width: 40, height: 30).id("row").disabled(locked) }.disabl
         assert_eq!(route(0, COMMAND, false, true), (vec![9, 7, 0], "a".into()));
         assert_eq!(route(48, 0, false, false), (vec![10], "tab".into()));
         assert_eq!(route(53, 0, false, false), (vec![8, 12, 0], "escape".into()));
+        for (code, name) in [(124, "right"), (116, "pageUp"), (121, "pageDown"), (115, "home"), (119, "end"), (126, "up"), (125, "down")] {
+            let (steps, told) = route(code, 0, false, false);
+            assert!(told == name && steps.contains(&7), "{told} {steps:?}");
+        }
         assert!(crate::free(id));
     }
 

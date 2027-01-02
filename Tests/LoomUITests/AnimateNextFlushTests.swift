@@ -26,43 +26,6 @@ final class AnimateNextFlushTests: LoomUITestCase {
         return view
     }
 
-    func testTheNextFlushAnimatesWithTheGivenDurationOnly() throws {
-        let view = try make()
-        set(view, "first", .int(80))
-        func top() throws -> CGFloat { try XCTUnwrap(view.pageRect(id: "second")).minY }
-        XCTAssertEqual(try top(), 80)
-        view.session.animateNextFlush(0.3)
-        set(view, "first", .int(120))
-        let start = Date().timeIntervalSince1970
-        _ = view.display.advance(to: start + 0.15)
-        let halfway = try top()
-        XCTAssertGreaterThan(halfway, 80)
-        XCTAssertLessThan(halfway, 120)
-        _ = view.display.advance(to: start + 0.301)
-        XCTAssertEqual(try top(), 120)
-        set(view, "first", .int(40))
-        _ = view.display.advance(to: start + 0.502)
-        XCTAssertEqual(try top(), 40)
-    }
-
-    func testTheNextFlushSlidesSiblingsOnTheGivenSpring() throws {
-        let view = try make()
-        view.session.animateNextFlush(0.5, curve: spring)
-        set(view, "first", .int(120))
-        func top() throws -> CGFloat { try XCTUnwrap(view.pageRect(id: "second")).minY }
-        XCTAssertEqual(try top(), 40, accuracy: 1)
-        let start = Date().timeIntervalSince1970
-        _ = view.display.advance(to: start + 0.04)
-        let midway = try top()
-        XCTAssertGreaterThan(midway, 40)
-        XCTAssertLessThan(midway, 120)
-        _ = view.display.advance(to: start + 0.501)
-        XCTAssertEqual(try top(), 120)
-        set(view, "first", .int(40))
-        _ = view.display.advance(to: start + 0.502)
-        XCTAssertEqual(try top(), 40)
-    }
-
     func testTheNextFlushMovesHostedViewsOnTheGivenSpring() throws {
         let probe = EmptyControl(layerBacked: true, followsMotion: true)
         let view = try make(probe)

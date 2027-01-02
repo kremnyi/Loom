@@ -12,7 +12,7 @@ use loom_runtime::{
         typing::{Rows, Segmented, Typed},
     },
     layout::{box_model::Size, tree::Kind},
-    model::Frame,
+    model::{Frame, Value},
     page::Surface,
     session::{Event, Input},
 };
@@ -805,4 +805,70 @@ fn a_pending_blur_is_dropped_when_the_field_leaves_during_layout() {
     assert_eq!(screen.press(&["tab"]), Vec::<String>::new());
     assert!(screen.focused_instance().is_none());
     assert!(screen.screen.page.named_instance("first").is_none());
+}
+
+#[test]
+fn a_focused_slider_keeps_horizontal_arrows_and_lets_up_through() {
+    let stepped = r#"StepSlider(value: v, steps: ["A", "B", "C"]).fillWidth().onChange { v = newValue }"#;
+    for (start, control, keys, expected) in [
+        ("0.5", "Slider(value: $v).frame(width: 200)", &["tab", "right"][..], None),
+        ("0", stepped, &["tab", "right"], Some(Value::Int(1))),
+        ("0", stepped, &["tab", "right", "left"], Some(Value::Int(0))),
+    ] {
+        let source = format!("state v = {start}\nVStack {{ {control}.id(\"slider\") }}\non key(name) {{ emit(\"key\", name) }}");
+        let mut screen = FocusScreen::open(&source, false);
+        assert!(screen.press(keys).is_empty(), "{control}");
+        assert_eq!(screen.press(&["up"]), ["key up"], "{control}");
+        match (screen.screen.value("v"), expected) {
+            (Value::Double(value), None) => assert!(value > 0.5, "{value}"),
+            (value, expected) => assert_eq!(Some(value), expected, "{control}"),
+        }
+    }
+}
+
+#[test]
+fn a_new_width_releases_the_focus_only_when_another_alternative_fits() {
+    let mut screen = FocusScreen::open(
+        r#"
+        ViewThatFits {
+            Group {
+                HStack { Button("Wide") { emit("wide") } }.frame(minWidth: 480)
+                Button("Narrow") { emit("narrow") }
+            }
+        }
+        on key(name) { emit("key", name) }
+        "#,
+        false,
+    );
+    let resize = |screen: &mut FocusScreen, width: f64| {
+        screen.screen.surface.viewport = Size { width, height: 600. };
+        screen.screen.frame();
+    };
+    resize(&mut screen, 600.);
+    screen.press(&["tab"]);
+    resize(&mut screen, 520.);
+    assert_eq!(screen.press(&["return"]), ["wide"]);
+    resize(&mut screen, 400.);
+    assert_eq!(screen.focused_instance(), None);
+    assert_eq!(screen.press(&["return", "tab", "space"]), ["key return", "narrow"]);
+}
+
+#[test]
+fn a_button_that_dismisses_itself_gives_the_keys_back_to_the_document() {
+    let mut screen = FocusScreen::open(
+        r#"
+        state shown = true
+        VStack {
+            if shown {
+                HStack { Button("Dismiss") { emit("dismiss"); shown = false } }
+            }
+            Button("Next") { emit("next") }
+        }
+        on key(name) { emit("key", name) }
+        "#,
+        false,
+    );
+    assert_eq!(screen.press(&["tab", "space"]), ["dismiss"]);
+    assert_eq!(screen.focused_instance(), None);
+    assert_eq!(screen.press(&["return", "tab", "space"]), ["key return", "next"]);
 }

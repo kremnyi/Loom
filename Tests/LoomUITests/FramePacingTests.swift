@@ -58,37 +58,4 @@ final class FramePacingTests: LoomUITestCase {
         clock.refresh()
         XCTAssertEqual(clock.rateDivisor, 1)
     }
-
-    private func scrollView() throws -> (LoomMacPageView, Element) {
-        let view = try makeView(source: #"""
-        ScrollView {
-            VStack(spacing: 0) {
-                for r in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] key r {
-                    Rect().frame(height: 100).fillWidth()
-                }
-            }
-        }
-        """#)
-        return (view, try XCTUnwrap(view.firstScroll()))
-    }
-
-    func testScrolledDistanceDoesNotDependOnTheTickRate() throws {
-        guard #available(macOS 14.0, *) else { return }
-        var distances: [CGFloat] = []
-        for ticksPerEvents in [1, 2] {
-            let (view, e) = try scrollView()
-            var clock = Date().timeIntervalSince1970
-            view.onUnconsumedScrollWheel = { _ in XCTFail("the list did not take the event"); return true }
-            view.scrollWheel(with: try continuousWheel(phase: 1), at: .zero)
-            for i in 0..<24 {
-                view.scrollWheel(with: try continuousWheel(phase: 2, y: -12), at: .zero)
-                clock += 1.0 / 120
-                if (i + 1) % ticksPerEvents == 0 { _ = view.display.advance(to: clock) }
-            }
-            _ = view.display.advance(to: clock + 1.0 / 120)
-            distances.append(e.scrollOffset.y)
-            view.scrollWheel(with: try continuousWheel(phase: 4), at: .zero)
-        }
-        XCTAssertEqual(distances, [288, 288])
-    }
 }

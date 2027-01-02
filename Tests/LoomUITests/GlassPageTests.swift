@@ -118,22 +118,6 @@ final class GlassPageTests: LoomUITestCase {
         }
     }
 
-    func testTheFirstTitleOfGlassSegmentsWithoutASelectionCanBePicked() throws {
-        let view = try hostedPage("""
-        state tab = -1
-        ZStack(alignment: .topLeading) {
-            Segments(titles: ["One", "Two", "Three"], binding: $tab, glassSize: "xl").offset(x: 100, y: 40).id("seg")
-        }.frame(width: 400, height: 300)
-        """)
-        var segments = try XCTUnwrap(view.session.handle?.observe([.string("segmentSlots"), .string("seg")]))
-        _ = try XCTUnwrap(segments.rect())
-        let slot = try XCTUnwrap(segments.items(minimum: 32) { $0.rect() }?.first)
-        let p = CGPoint(x: 100 + slot.midX, y: 58)
-        view.mouseDown(with: event(view, .leftMouseDown, p, at: CACurrentMediaTime()))
-        view.mouseUp(with: event(view, .leftMouseUp, p, pressure: 0, at: CACurrentMediaTime()))
-        XCTAssertEqual(view.runtime.value(of: "tab"), .int(0))
-    }
-
     private static let segments = """
     state tab = 0
     state over = false

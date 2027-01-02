@@ -256,4 +256,59 @@ mod tests {
         assert!(!gate.play(first, 3.1));
         assert!(gate.play(gate.pattern, 3.1));
     }
+    fn plugin() -> Gate {
+        Gate { budget: Some(PLUGIN), ..Default::default() }
+    }
+
+    #[test]
+    fn taps_play_their_kind_only_from_a_user_action() {
+        let mut gate = plugin();
+        gate.call(false, 0, 0., 0., false, &[Text("levelChange")], |_| panic!());
+        let mut played = vec![];
+        for (at, kind) in [Text("levelChange"), Text("alignment"), Text("unknown"), Null].into_iter().enumerate() {
+            gate.call(true, at as u64 + 1, 0., 0., false, &[kind], |tap| played.push(tap));
+        }
+        assert_eq!(played, [2, 1, 0, 0].map(|kind| Tap { kind, delay: 0., after_draw: false }));
+        gate.call(true, 5, 0., 0., false, &[Text("alignment"), Text("drawCompleted")], |tap| played.push(tap));
+        assert_eq!(played.last(), Some(&Tap { kind: 1, delay: 0., after_draw: true }));
+        let mut gate = plugin();
+        let mut played = vec![];
+        gate.call(true, 1, 0., 0., false, &[Text("generic")], |tap| played.push(tap.kind));
+        gate.call(false, 1, 0., 0., false, &[Text("levelChange")], |tap| played.push(tap.kind));
+        assert_eq!(played, [0, 2]);
+    }
+
+    #[test]
+    fn ten_taps_of_one_action_play_four_and_six_more_actions_fill_the_second() {
+        let mut gate = plugin();
+        let mut played = 0;
+        for _ in 0..10 {
+            gate.call(true, 1, 0., 0., false, &[Text("generic")], |_| played += 1);
+        }
+        assert_eq!((played, gate.refused_calls), (4, 6));
+        for action in 2..8 {
+            gate.call(true, action, 0., 0., false, &[Text("generic")], |_| played += 1);
+        }
+        assert_eq!((played, gate.refused_taps), (8, 2));
+    }
+
+    #[test]
+    fn a_pattern_is_spaced_and_a_new_one_drops_the_steps_of_the_one_it_replaces() {
+        let mut gate = plugin();
+        let pattern = |gate: &mut Gate, action: u64, steps: &[Input<'_>]| {
+            let mut told = vec![];
+            gate.call(true, action, 0., 0., true, &[List(steps)], |tap| told.push((tap.kind, (tap.delay * 1000.).round() as i64)));
+            (gate.pattern, told)
+        };
+        let (first, told) = pattern(&mut gate, 1, &[Text("generic"), Int(40), Text("alignment"), Text("levelChange")]);
+        assert_eq!((told, gate.performed), (vec![(0, 0), (1, 40), (2, 60)], 1));
+        assert!(gate.play(first, 0.) && gate.play(first, 0.));
+        let (replaced, told) = pattern(&mut gate, 2, &[Int(30), Text("generic"), Int(500), Text("generic")]);
+        assert_eq!(told, [(0, 30), (0, 530)]);
+        let (last, told) = pattern(&mut gate, 3, &[Int(10), Text("alignment")]);
+        assert_eq!(told, [(1, 10)]);
+        assert!(!gate.play(replaced, 0.) && !gate.play(replaced, 0.));
+        assert_eq!(gate.performed, 3);
+        assert!(gate.play(last, 0.));
+    }
 }

@@ -327,6 +327,7 @@ fn keys_and_presses() {
     assert!(!drawer.typed(53, false, false));
     assert!(!drawer.typed(12, true, true));
     assert!(drawer.typed(12, false, true));
+    assert!(drawer.typed(0, false, true));
     drawer.call("press", &[Input::Double(100.)]);
     assert!(!drawer.flag("closing"));
     drawer.call("press", &[Input::Double(304.)]);
@@ -335,6 +336,9 @@ fn keys_and_presses() {
     assert!(!drawer.typed(53, false, true));
     drawer.open();
     assert!(drawer.typed(53, true, true));
+    assert!(drawer.flag("closing"));
+    drawer.open();
+    assert!(drawer.typed(53, false, true));
     assert!(drawer.flag("closing"));
     drawer.set("rtl", Input::Bool(true));
     drawer.open();

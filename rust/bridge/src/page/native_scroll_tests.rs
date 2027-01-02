@@ -756,6 +756,23 @@ fn a_change_of_limits_moves_the_running_glide() {
 }
 
 #[test]
+fn the_scrolled_distance_does_not_depend_on_the_rate_of_the_frames() {
+    for events_of_a_frame in [1, 2] {
+        let mut host = list(200);
+        host.can_defer = true;
+        assert!(host.wheel(0., BEGAN));
+        for event in 0..24 {
+            assert!(host.wheel(-12., CHANGED));
+            if (event + 1) % events_of_a_frame == 0 {
+                host.advance();
+            }
+        }
+        host.advance();
+        assert_eq!(host.offset(), 288.);
+    }
+}
+
+#[test]
 fn a_coarse_wheel_moves_24_points_a_line_once_a_frame() {
     let mut host = list(200);
     host.coarse(-1.);

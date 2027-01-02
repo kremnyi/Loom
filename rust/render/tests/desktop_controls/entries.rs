@@ -139,13 +139,13 @@ fn a_drag_reports_points_until_the_release() {
     let press = |x, y| Press { point: at(x, y), clicks: 2, extends: false };
     screen.give(Typed::Focus(None, Some(press(30., 50.))));
     screen.take();
-    for (x, y) in [(90., 50.), (260., 10.)] {
+    for (x, y) in [(60., 50.), (260., 10.)] {
         screen.drag_to(x, y);
         screen.give(Typed::Drag(press(x, y)));
     }
     screen.up(260., 10.);
     screen.input(&[Touch::Hover { point: at(90., 50.), leave_local: None, content_changed: false }]);
-    assert_eq!(screen.take(), ["edit drag 90 10 2", "edit drag 260 -30 2"]);
+    assert_eq!(screen.take(), ["edit drag 60 10 2", "edit drag 260 -30 2"]);
 }
 
 #[test]

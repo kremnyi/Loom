@@ -393,3 +393,19 @@ fn tabs_may_overlap() {
         assert_eq!(screen.lens_now().map(|look| look.frame), wish.then_some(place));
     }
 }
+
+#[test]
+fn an_elastic_bar_lifts_its_lens_alike_whenever_the_lens_was_turned_on() {
+    let lifted = |is_late: bool| {
+        let mut screen = open(&elastic(BAR), !is_late);
+        screen.lens(true);
+        screen.press_tab(1, 0.);
+        let curve = screen.page.snapshot().unwrap().layout.tab_stretch_curve();
+        let held = screen.play(3.);
+        assert_eq!([held.optics, held.lift], [1., 1.]);
+        (held.frame, curve)
+    };
+    let early = lifted(false);
+    assert_eq!(early, lifted(true));
+    assert_eq!(early.1, Some(Spring::BarLift.curve()));
+}

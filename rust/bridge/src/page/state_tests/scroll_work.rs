@@ -599,3 +599,46 @@ fn direct_pager_respects_overlays_and_their_bounds() {
         assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), int(1), "{source}");
     }
 }
+
+impl View {
+    fn roll(&mut self, dy: f64, phase: usize) {
+        self.now += 0.5;
+        self.page.send_at(3, [100., 100.], &[num(0.), num(dy), int(phase), int(0), vec![2], int(0), vec![2], num(0.), num(dy), int(1), num(self.now)], self.now);
+        self.render();
+    }
+}
+
+#[test]
+fn rows_that_arrive_under_a_resting_pointer_are_hovered_by_a_wheel_and_not_by_the_document() {
+    let source = r#"
+        state rows = []
+        state over = ""
+        state told = ""
+        ScrollView {
+            List(spacing: 0) {
+                for i in range(60) key i {
+                    Rect().frame(height: 40).fillWidth().hoverColor(.accent).onHover { told = told + (hovering ? "+\(i)" : "-\(i)") }.id("r\(i)")
+                }
+            }
+        }
+    "#;
+    let mut view = View::open(source, 980);
+    view.hover(100.);
+    assert_eq!(view.told(), "+2");
+    view.roll(-120., 0);
+    assert_eq!((view.offset(), view.told().as_str()), (120., "+2-2+5"));
+    assert_eq!(view.hovered()[1], "r5");
+    view.roll(0., 1);
+    view.roll(-40., 2);
+    assert_eq!(view.told(), "+2-2+5-5+6");
+    let scroll = crate::with_page_snapshot(view.page.0, |s| s.session.instances().iter().position(|i| i.kind == Kind::Scroll as u8)).unwrap().unwrap();
+    {
+        let page = crate::find::<PageHandle>(view.page.0).unwrap();
+        let mut page = page.lock().unwrap();
+        let live = page.as_mut().unwrap();
+        let owner = live.page.session().instances()[scroll].identity;
+        live.page.scroll_by_key(owner, -160., false).unwrap();
+    }
+    view.render();
+    assert_eq!((view.offset(), view.told().as_str()), (0., "+2-2+5-5+6"));
+}
