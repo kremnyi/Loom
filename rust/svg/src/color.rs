@@ -347,6 +347,7 @@ fn function(name: &str, body: &str) -> Option<u32> {
 fn hsl(h: f64, s: f64, l: f64) -> (f64, f64, f64) {
     let turn = (h % 360.0 + 360.0) % 360.0 / 360.0;
     let s = max(0.0, s);
+    let l = max(0.0, min(1.0, l));
     let q = if l < 0.5 {
         l * (1.0 + s)
     } else {

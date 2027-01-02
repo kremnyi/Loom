@@ -45,3 +45,11 @@ fn opacity_rejects_trailing_decimal_point() {
     }
     assert_eq!(rect("rect{opacity:.5;opacity:1.}", "").opacity, 0.5);
 }
+
+#[test]
+fn hsl_clamps_lightness_to_unit_interval() {
+    for value in ["hsl(0, 200%, -20%)", "hsl(120, 200%, -20%)"] {
+        assert_eq!(rect(&format!("rect{{fill:{value}}}"), "").fill, Color(0x0000_00ff), "{value}");
+    }
+    assert_eq!(rect("rect{fill:hsl(0, 200%, 120%)}", "").fill, Color(0xffff_ffff));
+}
