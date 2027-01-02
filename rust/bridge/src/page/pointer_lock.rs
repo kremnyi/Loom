@@ -927,4 +927,62 @@ mod tests {
         let narrow_values: Vec<f64> = narrow.chunks_exact(8).map(read_f64).collect();
         assert_eq!(narrow_values, vec![8.0, 10.0, 44.0, 25.0, -28.0, 5.0, 100.0, 15.0]);
     }
+
+    #[test]
+    fn captured_page_releases_when_target_is_disabled_hidden_or_removed() {
+        use super::super::{queries::query, stage::Stage};
+        use Input::{Bool, Int, Null, Text};
+        let _guard = TEST_GUARD.lock().unwrap_or_else(PoisonError::into_inner);
+        clear_active();
+        let mut stage = Stage::open(r##"
+            state gone = false
+            state off = false
+            state hidden = false
+            ZStack(alignment: .topLeading) {
+                if !gone {
+                    Rect().frame(width: 300, height: 200).fill("#333333")
+                        .onLook { emit("look", locked) }
+                        .disabled(off)
+                        .hidden(hidden)
+                }
+            }
+        "##);
+        stage.size = [300., 200.];
+        stage.draw(0., &[]);
+        let lock = |stage: &Stage| {
+            let target = read_u64(&query(stage.id, &[Text("lookTarget"), Int(150), Int(120)]).unwrap());
+            let start = send(&[
+                Text("begin"), Int(stage.id as i64), Int(0), Int(150), Int(120), Int(0), Int(1),
+                Bool(false), Bool(true), Int(target as i64),
+            ]);
+            assert_eq!(start[0], 1);
+            (read_u64(&start[1..]), target)
+        };
+        let probe = |stage: &Stage, id: u64, kind: Input<'_>, dx: i64, dy: i64| {
+            query(stage.id, &[
+                Text("lookState"), Int(id as i64), kind, Int(dx), Int(dy), Bool(true),
+                Int(0), Int(0), Int(300), Int(200),
+            ])
+        };
+        let mut now = 0.;
+        for field in ["off", "hidden"] {
+            let (id, target) = lock(&stage);
+            now += 1.;
+            stage.draw(now, &[(field, Bool(true))]);
+            let ended = probe(&stage, id, Int(9), 1, 1).unwrap();
+            assert_eq!(ended[0], 1, "{field}");
+            assert_eq!(read_u64(&ended[1..9]), target, "{field}");
+            assert_eq!(ended[25], 0, "{field}");
+            assert!(probe(&stage, id, Null, 0, 0).is_none(), "{field}");
+            now += 1.;
+            stage.draw(now, &[(field, Bool(false))]);
+        }
+        let (id, _) = lock(&stage);
+        assert_eq!(probe(&stage, id, Int(9), 4, 0).unwrap(), [2]);
+        now += 1.;
+        stage.draw(now, &[("gone", Bool(true))]);
+        let removed = probe(&stage, id, Null, 0, 0).unwrap();
+        assert_eq!(removed, [1]);
+        assert!(probe(&stage, id, Null, 0, 0).is_none());
+    }
 }

@@ -2726,3 +2726,67 @@ fn a_pointer_held_over_a_bar_that_covers_the_list_scrolls_it_by_its_distance_up_
         assert_eq!(stage.offset(name), to.unwrap_or(from), "{name} {y} {limit}");
     }
 }
+
+#[test]
+fn tooltip_regions_cover_visible_rows_scroll_hide_remove_and_sparse_updates() {
+    let clip = Frame { x: 0., y: 0., width: 300., height: 400. };
+    let find = |view: &mut Pointer, text: &str| {
+        view.page.tooltip_regions(clip).unwrap().into_iter().find(|r| r.text == text).map(|r| r.rect)
+    };
+    for source in [fixture!("tooltip-stack"), fixture!("tooltip-list")] {
+        let mut view = Pointer::sized(source, 300., 400.);
+        view.write_rows(&[("rows", 1..41)]);
+        let regions = view.page.tooltip_regions(clip).unwrap();
+        assert_eq!(regions.len(), 8);
+        assert_eq!(find(&mut view, "row 3"), Some(Frame { x: 0., y: 100., width: 300., height: 50. }));
+        assert_eq!(find(&mut view, "row 20"), None);
+        assert!(regions.iter().all(|r| r.rect.x >= 0. && r.rect.y >= 0. && r.rect.x + r.rect.width <= 300. && r.rect.y + r.rect.height <= 400.));
+
+        let scroll = first_scroll(&view);
+        view.step(&[], &[Scroll { instance: scroll, distance: 120. }]);
+        assert_eq!(find(&mut view, "row 3"), Some(Frame { x: 0., y: 0., width: 300., height: 30. }));
+        assert_eq!(find(&mut view, "row 4"), Some(Frame { x: 0., y: 30., width: 300., height: 50. }));
+        assert_eq!(find(&mut view, "row 2"), None);
+        assert!(find(&mut view, "row 10").is_some());
+
+        view.step(&[], &[Scroll { instance: scroll, distance: -120. }]);
+        view.write(&[("hide", Input::Int(2))]);
+        assert_eq!(find(&mut view, "row 2"), None);
+        view.write(&[("rows", Input::List(&[Input::Int(1), Input::Int(3)]))]);
+        let mut texts: Vec<_> = view.page.tooltip_regions(clip).unwrap().into_iter().map(|r| r.text).collect();
+        texts.sort();
+        assert_eq!(texts, ["row 1", "row 3"]);
+        view.write(&[("rows", Input::List(&[]))]);
+        assert!(view.page.tooltip_regions(clip).unwrap().is_empty());
+    }
+
+    let mut huge = Pointer::sized(fixture!("tooltip-list"), 300., 400.);
+    huge.write_rows(&[("rows", 1..10_001)]);
+    let scroll = first_scroll(&huge);
+    huge.step(&[], &[Scroll { instance: scroll, distance: 120. }]);
+    let before_revisions = huge.page.snapshot().unwrap().revision;
+    let previous = find(&mut huge, "row 4").unwrap();
+    let shifted = huge.page.slid_tooltip_regions(clip, Some((scroll, 1.))).unwrap();
+    let after = shifted.into_iter().find(|r| r.text == "row 4").unwrap().rect;
+    assert_eq!(huge.page.snapshot().unwrap().revision, before_revisions);
+    assert_eq!(after, Frame { y: previous.y - 1., ..previous });
+
+    let sparse_source = format!(
+        "state active = 1\n{}",
+        fixture!("tooltip-list").replace(r#".tooltip("row \(r)")"#, r#".tooltip(r == active ? "active" : "")"#)
+    );
+    let mut sparse = Pointer::sized(&sparse_source, 300., 400.);
+    sparse.write_rows(&[("rows", 1..1_001)]);
+    let scroll = first_scroll(&sparse);
+    let texts = |view: &mut Pointer| view.page.tooltip_regions(clip).unwrap().into_iter().map(|r| r.text).collect::<Vec<_>>();
+    assert_eq!(texts(&mut sparse), ["active"]);
+    sparse.step(&[], &[Scroll { instance: scroll, distance: 20_000. }]);
+    assert!(texts(&mut sparse).is_empty());
+    sparse.step(&[], &[Scroll { instance: scroll, distance: -20_000. }]);
+    assert_eq!(texts(&mut sparse), ["active"]);
+    sparse.write(&[("active", Input::Int(0))]);
+    assert!(texts(&mut sparse).is_empty());
+    sparse.write(&[("active", Input::Int(2))]);
+    assert_eq!(find(&mut sparse, "active").map(|r| r.y), Some(50.));
+    assert_eq!(texts(&mut sparse), ["active"]);
+}

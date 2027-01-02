@@ -526,15 +526,6 @@ extension PageDrawingTests {
         XCTAssertEqual(cut?.bounds.size, CGSize(width: 36, height: 36))
     }
 
-    func testScaledAncestorsDoNotReturnUnscaledControlBounds() throws {
-        let source = #"VStack { Rect().frame(width: 60, height: 20).id("child") }.scale(0.5)"#
-        let expected: CGRect = try swiftDrawing("scaled")
-        let page = try shown(openPage(source, width: 300, height: 240, trust: .app))
-
-        XCTAssertNil(page.pageRect(id: "child", skipHidden: false, layoutOnly: true))
-        XCTAssertEqual(page.pageRect(id: "child"), expected)
-    }
-
     func testTheHostHearsTheNewHeightOfAListThatRustLaidOut() throws {
         let view = try self.shown(openPage("state rows = []\nScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 30) } } }.id(\"list\")", width: 200, height: 60, trust: .app))
         var heights: [CGFloat] = []; view.onUpdate = { [unowned view] _ in heights.append(view.firstScroll()?.contentSize.height ?? -1) }

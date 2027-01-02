@@ -887,4 +887,81 @@ mod tests {
         row.wheel(-20., 0., CHANGED, 0);
         assert_eq!(*row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]).last().unwrap(), 0);
     }
+
+    #[test]
+    fn edge_reveal_row_inside_pager_respects_edge_disabled_state_and_open_row() {
+        let make = |prefix: &str, edge: &str, extra: &str| {
+            let source = format!(
+                r##"{prefix}state page = 0
+Pager(selection: $page) {{
+    ScrollView {{
+        List(spacing: 0) {{
+            for i in range(12) {{
+                Rect().fill(.card).frame(height: 60).fillWidth()
+                    .reveal(leading: [["id": "read", "title": "Read", "color": "#8e8e93"]], trailing: [["id": "pin", "title": "Pin", "color": "#34c759"]]{edge}) {{ emit("reveal", i, action) }}{extra}
+            }}
+        }}
+    }}.fillWidth().fillHeight()
+    ScrollView {{ VStack(spacing: 0) {{ for i in range(12) {{ Text("b\(i)").frame(height: 60) }} }} }}.fillWidth().fillHeight()
+}}.fillWidth().fillHeight().id("pager")"##
+            );
+            let mut stage = Stage::open(&source);
+            stage.on_mac = true;
+            stage.size = [400., 330.];
+            stage.draw(3000., &[]);
+            stage
+        };
+        let swipe = |stage: &mut Stage, at: [f64; 2], finish: bool| {
+            let mut steps = vec![(-60., 1_i64, 0_u64), (-60., 4, 16), (-60., 4, 32)];
+            if finish {
+                steps.push((0., 8, 600));
+            }
+            let base = stage.time + 10.;
+            for (dx, phase, ms) in steps {
+                stage.time = base + ms as f64 / 1000.;
+                stage.touch(3, at, &[Double(dx), Double(0.), Int(phase), Int(0), Bool(true), Int(0), Bool(true)]);
+                stage.draw(stage.time, &[]);
+            }
+        };
+        let flags = |stage: &Stage| query(stage.id, &[Text("openRow")]).unwrap().first().copied().unwrap_or(0);
+        let active = |stage: &Stage| flags(stage) & 2 != 0;
+        let open = |stage: &Stage| flags(stage) & 4 != 0;
+        let middle = [200., 100.];
+        let near_trailing = [380., 100.];
+
+        let mut plain = make("", "", "");
+        swipe(&mut plain, middle, false);
+        assert!(active(&plain));
+        assert_eq!(plain.value("page"), "0");
+
+        let mut middle_edge = make("", ", edge: 60", "");
+        swipe(&mut middle_edge, middle, true);
+        assert!(!active(&middle_edge));
+        assert_eq!(middle_edge.value("page"), "1");
+
+        let mut trailing_edge = make("", ", edge: 60", "");
+        swipe(&mut trailing_edge, near_trailing, false);
+        assert!(active(&trailing_edge));
+        assert_eq!(trailing_edge.value("page"), "0");
+
+        let mut disabled = make("", "", ".disabled(true)");
+        swipe(&mut disabled, middle, true);
+        assert!(!active(&disabled));
+        assert_eq!(disabled.value("page"), "1");
+
+        let mut narrow_state = make("state w = 60\n", ", edge: w", "");
+        swipe(&mut narrow_state, middle, true);
+        assert_eq!(narrow_state.value("page"), "1");
+
+        let mut wide_state = make("state w = 250\n", ", edge: w", "");
+        swipe(&mut wide_state, middle, false);
+        assert!(active(&wide_state));
+        assert_eq!(wide_state.value("page"), "0");
+
+        let mut opened = make("", ", edge: 60", "");
+        swipe(&mut opened, near_trailing, true);
+        assert!(open(&opened) || active(&opened));
+        swipe(&mut opened, [200., 250.], true);
+        assert_eq!(opened.value("page"), "0");
+    }
 }

@@ -1258,3 +1258,95 @@ fn layer_scroll_rubber_bands_from_the_first_delta_on_each_drag() {
         assert_eq!(host.offset(), 0.);
     }
 }
+
+#[test]
+fn catching_a_variable_height_glide_keeps_rows_where_correction_put_them() {
+    use super::stage::{Reply, Stage};
+    use Input::{Bool, Double, Int, List, Null, Record, Text};
+    let source = r##"state rows = []
+ScrollView { List(spacing: 0) { for item in rows key item.id { Rect().fill("#3388cc").frame(height: item.height).fillWidth() } } }.fillWidth().fillHeight().id("list")"##;
+    let fields: Vec<_> = (0..900_i64)
+        .map(|i| {
+            let height = if i % 40 < 20 { 30 + i % 7 * 5 } else { 160 + i % 11 * 20 };
+            [("id", Int(i)), ("height", Int(height))]
+        })
+        .collect();
+    let items: Vec<_> = fields.iter().map(|r| Record(r)).collect();
+    let mut stage = Stage::open(source);
+    stage.size = [300., 400.];
+    stage.on_mac = true;
+    hosted(stage.id);
+    stage.draw(1000., &[("rows", List(&items))]);
+    assert!(crate::page_presented(stage.id, stage.page(|live| live.page.snapshot().unwrap().revision)));
+    let max_of = |stage: &Stage| {
+        stage.page(|live| {
+            let snap = live.page.snapshot().unwrap();
+            let e = snap.layout.element(live.page.named_instance("list").unwrap() as usize).unwrap();
+            snap.layout.layout.tree.max_offset(e)
+        })
+    };
+    let max_offset = max_of(&stage);
+    stage.scroll("list", max_offset * 0.6);
+    stage.draw(stage.time, &[]);
+    assert!(crate::page_presented(stage.id, stage.page(|live| live.page.snapshot().unwrap().revision)));
+
+    let first_visible = |stage: &Stage| {
+        let bytes = super::queries::query(stage.id, &[
+            Text("renderedRows"), Null, Null, Double(0.),
+            Double(0.), Double(0.), Double(300.), Double(400.), Double(0.),
+        ]).unwrap();
+        let mut r = Reply(&bytes);
+        let _node = r.count();
+        let index = r.count();
+        let _tag = r.byte();
+        let _key = r.number();
+        let rect = r.numbers::<4>();
+        (index, rect[1])
+    };
+    let wheel = |stage: &mut Stage, dy: f64, phase: i64| {
+        let event = [
+            Int(3), Double(100.), Double(100.), Double(0.), Double(dy), Int(phase), Int(0),
+            Bool(true), Int(0), Bool(false), Double(0.), Double(dy), Int(0), Double(stage.time),
+        ];
+        stage.ask(&[Text("pointer"), List(&event), Double(100.), Double(100.), Int(0), Double(stage.time), Bool(true), Int(3), Int(0)]);
+        stage.draw(stage.time, &[]);
+        assert!(crate::page_presented(stage.id, stage.page(|live| live.page.snapshot().unwrap().revision)));
+    };
+
+    let mut corrections = 0;
+    for _ in 0..60 {
+        if corrections >= 5 { break; }
+        let phases = [32_i64, 1, 4, 4, 4, 4, 4, 4, 4, 4, 4, 8];
+        for phase in phases {
+            stage.time += 1. / 120.;
+            let dy = if phase == 1 || phase == 4 { 25. } else { 0. };
+            wheel(&mut stage, dy, phase);
+            super::advance_display(stage.id, stage.time);
+        }
+        stage.time += 3. / 120.;
+        super::advance_display(stage.id, stage.time);
+        for _ in 0..40 {
+            let prev_max = max_of(&stage);
+            stage.time += 1. / 60.;
+            super::advance_display(stage.id, stage.time);
+            stage.draw(stage.time, &[]);
+            assert!(crate::page_presented(stage.id, stage.page(|live| live.page.snapshot().unwrap().revision)));
+            if stage.page(|live| live.page.running_glide()).is_none() { break; }
+            let now_max = max_of(&stage);
+            if (now_max - prev_max).abs() <= 2. { continue; }
+            let before = stage.offset("list");
+            let row = first_visible(&stage);
+            wheel(&mut stage, 0., 32);
+            stage.draw(stage.time, &[]);
+            assert!(crate::page_presented(stage.id, stage.page(|live| live.page.snapshot().unwrap().revision)));
+            assert!(stage.page(|live| live.page.running_glide()).is_none());
+            assert!((stage.offset("list") - before).abs() <= 0.01, "{} vs {before}", stage.offset("list"));
+            let after = first_visible(&stage);
+            assert_eq!(after.0, row.0);
+            assert!((after.1 - row.1).abs() <= 0.01, "{} vs {}", after.1, row.1);
+            corrections += 1;
+            break;
+        }
+    }
+    assert!(corrections > 0, "max_offset={max_offset} final_max={} offset={}", max_of(&stage), stage.offset("list"));
+}

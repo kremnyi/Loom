@@ -214,18 +214,6 @@ final class PageInputChangeTests: LoomUITestCase {
     }
     #endif
 
-    func testAButtonThatComesLaterIsFoundUnderThePointer() throws {
-        let source = "state shown = false\nstate n = 0\nZStack(alignment: .topLeading) {\n Text(\"title\").margin(leading: 90, top: 10)\n if shown { Button { Text(\"<\") }.frame(width: 30, height: 30).pressScale(1.03).id(\"late\").margin(leading: 10, top: 10).transition(\"fade|fade\").onTap { n += 1 } }\n}"
-        let view = try shown(openPage(source, width: 200, height: 60, trust: .app))
-        view.backgroundToken = "clear"
-        let point = CGPoint(x: 25, y: 25)
-        XCTAssertFalse(view.pageTakesClick(at: point)); XCTAssertNil(view.hitID(at: point) { _ in true })
-        view.publish("shown", .bool(true)); view.updateNow()
-        XCTAssertTrue(view.pageTakesClick(at: point)); XCTAssertEqual(view.hitID(at: point) { _ in true }, "late")
-        view.publish("shown", .bool(false)); view.updateNow()
-        XCTAssertFalse(view.pageTakesClick(at: point)); XCTAssertNil(view.hitID(at: point) { _ in true })
-    }
-
     func testDeferredSwiftLayoutSupportsClickAccessibilityAndText() throws {
         let items = Value.list((0 ..< 120).map { .record(["id": .int($0), "body": .string("row \($0) " + String(repeating: "word ", count: 1 + ($0 % 5) * 6))]) })
         func labels(_ items: [Any]) -> [String] { items.flatMap { ($0 as? NSAccessibilityElement).map { [$0.accessibilityLabel(), $0.accessibilityValue() as? String].compactMap { $0 } + labels($0.accessibilityChildren() ?? []) } ?? [] } }
@@ -266,33 +254,6 @@ final class PageInputChangeTests: LoomUITestCase {
         try key(view, 126, "\u{f700}")
         XCTAssertEqual(calls, ["pick", "shortcut"])
         XCTAssertEqual(view.value(of: "tab"), .int(1))
-        XCTAssertTrue(view.isLive)
-    }
-
-    func testBackTabAndDeletionDoNotChangeKeyRecipients() throws {
-        let source = #"""
-        state rows = [1, 2, 3]
-        VStack { for i in rows key i { Rect().frame(width: 80, height: 40).onTap { emit("pick", i) }.disabled(i == 2).id("same") } }
-        """#
-        let view = try shown(openPage(source, width: 160, height: 180, trust: .app))
-        let window = try XCTUnwrap(view.window)
-        var calls: [Value] = []
-        view.onEmit = { _, args in calls += args }
-        try key(view, 48, "\t")
-        var ring = view.session.handle?.observe([.string("tabRing")])
-        XCTAssertNotNil(ring?.count())
-        let first = try XCTUnwrap(ring?.rect())
-        try key(view, 48, "\t")
-        ring = view.session.handle?.observe([.string("tabRing")])
-        XCTAssertNotNil(ring?.count())
-        XCTAssertGreaterThan(try XCTUnwrap(ring?.rect()).minY, first.maxY)
-        try key(view, 48, "\t", flags: .shift)
-        window.setContentSize(CGSize(width: 180, height: 220)); view.updateNow()
-        try key(view, 36, "\r")
-        view.set("rows", .list([.int(2), .int(3)])); view.updateNow()
-        try key(view, 53, "\u{1b}")
-        XCTAssertNil(view.session.handle?.observe([.string("tabRing")]))
-        XCTAssertEqual(calls, [.int(1)])
         XCTAssertTrue(view.isLive)
     }
 

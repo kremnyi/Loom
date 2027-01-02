@@ -8883,3 +8883,70 @@ fn access_tree_keeps_its_rows_after_events_that_no_frame_follows() {
     assert_eq!(tree()[0..4], first[0..4]);
     assert!(crate::free(id));
 }
+
+#[test]
+fn scaled_ancestor_hides_layout_frame_and_keeps_drawn_rect() {
+    use super::stage::{Reply, Stage};
+    let mut stage = Stage::open(r#"VStack { Rect().frame(width: 60, height: 20).id("child") }.scale(0.5)"#);
+    stage.size = [300., 240.];
+    stage.draw(0., &[]);
+    assert!(query(stage.id, &[Input::Text("frame"), Input::Text("child"), Input::Bool(true)]).is_none());
+    let drawn = query(stage.id, &[Input::Text("rect"), Input::Text("child"), Input::Bool(false)]).unwrap();
+    assert_eq!(Reply(&drawn).numbers::<4>(), [135., 115., 30., 10.]);
+}
+
+#[test]
+fn late_button_takes_clicks_and_back_tab_and_row_deletion_keep_focus_consistent() {
+    use super::stage::{Reply, Stage};
+    let mut late = Stage::open(
+        "state shown = false\nstate n = 0\nZStack(alignment: .topLeading) {\n Text(\"title\").margin(leading: 90, top: 10)\n if shown { Button { Text(\"<\") }.frame(width: 30, height: 30).pressScale(1.03).id(\"late\").margin(leading: 10, top: 10).transition(\"fade|fade\").onTap { n += 1 } }\n}"
+    );
+    late.size = [200., 60.];
+    late.draw(0., &[]);
+    let takes_click = |stage: &Stage| query(stage.id, &[Input::Text("takesClick"), Input::Double(25.), Input::Double(25.)]).is_some_and(|b| b == [1]);
+    let hit_id = |stage: &Stage| {
+        let bytes = query(stage.id, &[Input::Text("hitIDs"), Input::Double(25.), Input::Double(25.)]).unwrap();
+        (!bytes.is_empty()).then(|| Reply(&bytes).text())
+    };
+    assert!(!takes_click(&late));
+    assert_eq!(hit_id(&late), None);
+    late.draw(1., &[("shown", Input::Bool(true))]);
+    assert!(takes_click(&late));
+    assert_eq!(hit_id(&late).as_deref(), Some("late"));
+    late.draw(2., &[("shown", Input::Bool(false))]);
+    assert!(!takes_click(&late));
+    assert_eq!(hit_id(&late), None);
+
+    let mut focus = Stage::open(
+        "state rows = [1, 2, 3]\nVStack { for i in rows key i { Rect().frame(width: 80, height: 40).onTap { emit(\"pick\", i) }.disabled(i == 2).id(\"same\") } }"
+    );
+    focus.size = [160., 180.];
+    focus.draw(0., &[]);
+    let tab_ring = |stage: &Stage| {
+        query(stage.id, &[Input::Text("tabRing")]).map(|bytes| {
+            let mut r = Reply(&bytes);
+            let _ = r.count();
+            r.numbers::<4>()
+        })
+    };
+    let send_key = |stage: &Stage, name: &'static str, forward: Option<bool>| {
+        if let Some(forward) = forward {
+            stage.events([0., 0.], &[&[Input::Int(5), Input::Bool(forward)]]).1
+        } else {
+            stage.events([0., 0.], &[&[Input::Int(4), Input::Text(name)]]).1
+        }
+    };
+    send_key(&focus, "tab", Some(true));
+    let first = tab_ring(&focus).unwrap();
+    send_key(&focus, "tab", Some(true));
+    let second = tab_ring(&focus).unwrap();
+    assert!(second[1] > first[1] + first[3]);
+    send_key(&focus, "tab", Some(false));
+    focus.size = [180., 220.];
+    focus.draw(1., &[]);
+    let picked = send_key(&focus, "return", None);
+    assert_eq!(picked, ["pick 1"]);
+    focus.draw(2., &[("rows", Input::List(&[Input::Int(2), Input::Int(3)]))]);
+    send_key(&focus, "escape", None);
+    assert!(tab_ring(&focus).is_none());
+}

@@ -470,58 +470,6 @@ final class PointerLockTests: LoomUITestCase {
         XCTAssertEqual(unlocks, 3)
     }
 
-    func testDirectPageFocusWindowHideElementAndSingleOwnerReleaseLock() throws {
-        let hiddenSource = """
-        state isLocked = false
-        state gone = false
-        state off = false
-        state hidden = false
-        ZStack(alignment: .topLeading) {
-            if !gone {
-                Rect().frame(width: 300, height: 200).fill("#333333")
-                    .onLook { isLocked = locked }
-                    .disabled(off)
-                    .hidden(hidden)
-            }
-        }
-        """
-        let (view, window) = try lockedDirectView(hiddenSource)
-
-        for field in ["off", "hidden"] {
-            view.session.set(field, .bool(true))
-            view.updateNow()
-            XCTAssertFalse(view.routeCapturedPointer(try move(1, 1)))
-            XCTAssertFalse(view.pointerLocked)
-            view.session.set(field, .bool(false))
-            view.updateNow()
-            try click(view)
-            XCTAssertTrue(view.pointerLocked)
-        }
-        _ = view.routeCapturedPointer(try move(4, 0))
-        view.session.set("gone", .bool(true))
-        view.updateNow()
-        view.lockFlushPointerLook()
-        XCTAssertFalse(view.pointerLocked)
-        view.session.set("gone", .bool(false))
-        view.updateNow()
-
-        try click(view)
-        let (other, _) = try lockedDirectView()
-        XCTAssertFalse(view.pointerLocked)
-        XCTAssertTrue(other.pointerLocked)
-
-        try click(view)
-        XCTAssertTrue(view.pointerLocked)
-        XCTAssertFalse(other.pointerLocked)
-
-        LoomPlatformView.releaseActivePointerLock()
-        XCTAssertFalse(view.pointerLocked)
-
-        try click(view)
-        window.contentView = nil
-        XCTAssertFalse(view.pointerLocked)
-    }
-
     func testDirectPageGesturesWhileLockedAndCaptureProbes() throws {
         let (view, _) = try lockedDirectView()
         XCTAssertTrue(view.capturesGesture(try gesture(-4, phase: 1)))
