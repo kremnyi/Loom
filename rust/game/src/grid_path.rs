@@ -265,7 +265,12 @@ impl GridPathfinder {
     ) -> bool {
         let searched = grid.searched::<PADDED>();
         let [start, mut current] = [from, to].map(|[x, y]| y as usize * searched.width + x as usize);
-        if !self.search::<PADDED>(grid, start, current, diagonal, limit) {
+        let found = if diagonal {
+            self.search::<PADDED, true>(grid, start, current, limit)
+        } else {
+            self.search::<PADDED, false>(grid, start, current, limit)
+        };
+        if !found {
             return false;
         }
         let offsets = searched.offsets();
@@ -291,16 +296,17 @@ impl GridPathfinder {
         self.stamp
     }
 
-    fn search<const PADDED: bool>(
+    fn search<const PADDED: bool, const DIAG: bool>(
         &mut self,
         grid: Grid,
         start: usize,
         goal: usize,
-        diagonal: bool,
         limit: i64,
     ) -> bool {
         let searched = grid.searched::<PADDED>();
-        let count = searched.width * searched.height;
+        let width = searched.width;
+        let height = searched.height;
+        let count = width * height;
         let stamp = self.next_stamp(count);
         let Self { records, queue, padded, padded_rows, rows, last_expanded, .. } = self;
         let records = &mut records[..count];
@@ -309,13 +315,13 @@ impl GridPathfinder {
             padded.resize(count.max(padded.len()), BLOCKED);
         }
         let offsets = searched.offsets();
-        if rows.columns() != searched.width {
-            *rows = Rows::new(searched.width);
+        if rows.columns() != width {
+            *rows = Rows::new(width);
         }
         let ([goal_x, goal_y], [start_x, start_y]) = (rows.split(goal as u32), rows.split(start as u32));
         let heuristic = |x: u32, y: u32| {
             let (dx, dy) = (x.abs_diff(goal_x), y.abs_diff(goal_y));
-            if diagonal { dx.max(dy) as f32 + (DIAGONAL - 1.0) * dx.min(dy) as f32 } else { (dx + dy) as f32 }
+            if DIAG { dx.max(dy) as f32 + (DIAGONAL - 1.0) * dx.min(dy) as f32 } else { (dx + dy) as f32 }
         };
         let score = heuristic(start_x, start_y);
         queue.start(score, PER_UNIT);
@@ -340,8 +346,66 @@ impl GridPathfinder {
                 grid.pad_around(y as usize, padded, padded_rows);
             }
             let cells = if PADDED { &padded[..count] } else { grid.cells };
-            let near = searched.neighbours::<_, PADDED>(cells, current, x, y, BLOCKED);
-            let known = searched.neighbours::<_, PADDED>(records, current, x, y, Record::default());
+            let interior = PADDED || (x > 0 && x as usize + 1 < width && y > 0 && y as usize + 1 < height);
+            if !DIAG {
+                let (near, known) = if interior {
+                    let up = current - width;
+                    let down = current + width;
+                    (
+                        [cells[up], cells[current - 1], cells[current + 1], cells[down]],
+                        [records[up], records[current - 1], records[current + 1], records[down]],
+                    )
+                } else {
+                    (
+                        [
+                            if y > 0 { cells[current - width] } else { BLOCKED },
+                            if x > 0 { cells[current - 1] } else { BLOCKED },
+                            if x as usize + 1 < width { cells[current + 1] } else { BLOCKED },
+                            if y as usize + 1 < height { cells[current + width] } else { BLOCKED },
+                        ],
+                        [
+                            if y > 0 { records[current - width] } else { Record::default() },
+                            if x > 0 { records[current - 1] } else { Record::default() },
+                            if x as usize + 1 < width { records[current + 1] } else { Record::default() },
+                            if y as usize + 1 < height { records[current + width] } else { Record::default() },
+                        ],
+                    )
+                };
+                const CARDINAL: [usize; 4] = [1, 3, 4, 6];
+                let mut costs = [0.0; 4];
+                let mut better = 0u32;
+                for lane in 0..4 {
+                    let cost = node_cost + (1.0 + f32::from(near[lane]) * 0.0625);
+                    costs[lane] = cost;
+                    let state = known[lane].state;
+                    let is_better = (state < stamp) | ((state & DONE == 0) & (cost < known[lane].cost));
+                    better |= u32::from((near[lane] != BLOCKED) & is_better) << lane;
+                }
+                while better != 0 {
+                    let lane = better.trailing_zeros() as usize;
+                    better &= better - 1;
+                    let direction = CARDINAL[lane];
+                    let (next, cost) = (current.wrapping_add(offsets[direction]), costs[lane]);
+                    let (nx, ny) =
+                        (x.wrapping_add_signed(MOVES[direction].0), y.wrapping_add_signed(MOVES[direction].1));
+                    records[next] = Record { cost, state: stamp | direction as u32 };
+                    queue.push(next as u32, cost + heuristic(nx, ny), cost, PER_UNIT);
+                }
+                continue;
+            }
+            let (near, known) = if interior {
+                let c = &cells[current - width - 1..][..2 * width + 3];
+                let r = &records[current - width - 1..][..2 * width + 3];
+                (
+                    [c[0], c[1], c[2], c[width], c[width + 2], c[2 * width], c[2 * width + 1], c[2 * width + 2]],
+                    [r[0], r[1], r[2], r[width], r[width + 2], r[2 * width], r[2 * width + 1], r[2 * width + 2]],
+                )
+            } else {
+                (
+                    searched.neighbours::<_, false>(cells, current, x, y, BLOCKED),
+                    searched.neighbours::<_, false>(records, current, x, y, Record::default()),
+                )
+            };
             let mut costs = [0.0; 8];
             for direction in 0..8 {
                 costs[direction] = node_cost + LENGTHS[direction] * (1.0 + f32::from(near[direction]) * 0.0625);
@@ -359,14 +423,15 @@ impl GridPathfinder {
             }
             let corner = |a: u32, b: u32, direction: u32| (open >> a & open >> b & 1) << direction;
             let corners = corner(1, 3, 0) | corner(1, 4, 2) | corner(6, 3, 5) | corner(6, 4, 7);
-            let mut better = open & improved & (SIDES | if diagonal { corners } else { 0 });
+            let mut better = open & improved & (SIDES | corners);
             while better != 0 {
                 let direction = better.trailing_zeros() as usize;
                 better &= better - 1;
                 let (next, cost) = (current.wrapping_add(offsets[direction]), costs[direction]);
-                let (x, y) = (x.wrapping_add_signed(MOVES[direction].0), y.wrapping_add_signed(MOVES[direction].1));
+                let (nx, ny) =
+                    (x.wrapping_add_signed(MOVES[direction].0), y.wrapping_add_signed(MOVES[direction].1));
                 records[next] = Record { cost, state: stamp | direction as u32 };
-                queue.push(next as u32, cost + heuristic(x, y), cost, PER_UNIT);
+                queue.push(next as u32, cost + heuristic(nx, ny), cost, PER_UNIT);
             }
         }
         false
