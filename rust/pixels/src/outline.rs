@@ -219,6 +219,8 @@ pub(crate) fn dashed(lines: Vec<Line>, pattern: &[f64], offset: f64, measured: &
                 left = lengths[index] * stretch;
             }
         }
+        let (first, started_on) = (result.len(), index % 2 == 0);
+        let mut ended_on = false;
         let mut dash = Vec::new();
         line.for_each_segment(|a, b| {
             let length = span(a, b);
@@ -233,6 +235,7 @@ pub(crate) fn dashed(lines: Vec<Line>, pattern: &[f64], offset: f64, measured: &
                 }
                 travelled += step;
                 left -= step;
+                ended_on = is_on;
                 if is_on {
                     let end = if step == 0.0 { travelled + DOT } else { travelled };
                     dash.push(between(a, b, end, length));
@@ -249,6 +252,18 @@ pub(crate) fn dashed(lines: Vec<Line>, pattern: &[f64], offset: f64, measured: &
         });
         if !dash.is_empty() {
             result.push(Line { points: dash, is_closed: false });
+        }
+        if line.is_closed && started_on && ended_on && result.len() > first {
+            if result.len() == first + 1 {
+                result[first].points.pop();
+                result[first].is_closed = true;
+            } else {
+                let head = result.remove(first);
+                if let Some(tail) = result.last_mut() {
+                    tail.points.pop();
+                    tail.points.extend(head.points);
+                }
+            }
         }
     }
     result

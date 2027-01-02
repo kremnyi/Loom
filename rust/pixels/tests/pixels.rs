@@ -325,3 +325,28 @@ fn software_blur_keeps_the_shader_and_bitmap_limits() {
     assert!(!floats_into(&rows[..8], 1, 2, 5, &mut pixels));
     assert!(!floats_into(&rows, 1, 2, usize::MAX, &mut pixels));
 }
+
+#[test]
+fn a_dash_that_runs_through_the_start_of_a_closed_path_turns_its_corner() {
+    use loom_pixels::{Cap, Element, Join, Pen, Place};
+
+    let place = Place { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 };
+    let square = [
+        Element::Move([20.0, 20.0]),
+        Element::Line([80.0, 20.0]),
+        Element::Line([80.0, 80.0]),
+        Element::Line([20.0, 80.0]),
+        Element::Close,
+    ];
+    let corner = |dash: &[f64]| {
+        let pen = Pen { width: 12.0, cap: Cap::Butt, join: Join::Miter, miter_limit: 4.0 };
+        let mut canvas = Canvas::new(0, 0, 100, 100).expect("canvas");
+        canvas.stroke_path(&square, [1.0; 4], &pen, 0.0..1.0, dash, &place, 1.0);
+        canvas.bytes()[(16 * 100 + 16) * 4 + 3]
+    };
+    assert_eq!(corner(&[]), 255);
+    assert_eq!(corner(&[45.0, 20.0]), 255, "the last dash goes on into the first");
+    assert_eq!(corner(&[100.0, 20.0, 150.0, 20.0]), 255);
+    assert_eq!(corner(&[300.0, 20.0]), 255, "one dash covers the whole outline");
+    assert_eq!(corner(&[30.0, 20.0]), 0, "no dash reaches the corner from behind");
+}

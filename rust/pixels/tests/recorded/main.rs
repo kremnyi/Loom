@@ -11,6 +11,7 @@ use replay::Log;
 const SWIFT: &[u8] = b"f908a8a1446dac951a1171b7e17982b76b4c2f50 35f92ad2140de9ab0581ab114be37ba9f1a8bdbd 36662d7480814d876247b3e0d0737ffe43b87ae7\n";
 const KINDS: [&str; 6] = ["box blur", "blur", "shapes", "picture", "layers", "ink"];
 const ROUND_JOINS_AT_FLAT_ENDS: [(&str, usize, u64); 2] = [("layers", 538, 0x8f61_2d90), ("ink", 119, 0xd9ca_bf0f)];
+const DASHES_THROUGH_THE_START: [(&str, usize, u64); 2] = [("ink", 219, 0x4496_aa33), ("ink", 639, 0xe8b4_f72a)];
 
 struct Words<'a>(&'a [u64]);
 
@@ -152,7 +153,7 @@ fn pictures_repeat_the_recorded_swift_answers() {
         };
         let name = KINDS[kind - 1];
         assert!(case.0.is_empty(), "{name} {index}");
-        let repaired = ROUND_JOINS_AT_FLAT_ENDS.iter().find(|case| (case.0, case.1) == (name, index));
+        let repaired = ROUND_JOINS_AT_FLAT_ENDS.iter().chain(&DASHES_THROUGH_THE_START).find(|case| (case.0, case.1) == (name, index));
         assert_eq!(hash(&pixels), repaired.map_or(expected as u64, |case| case.2), "{name} {index}");
         counts[kind - 1] += 1;
     }
