@@ -49,7 +49,6 @@ public protocol LoomViewSurface: AnyObject {
     func snapshot(scale: CGFloat, pixels: CGRect) -> LoomPixelImage?
     func nextPicture(scale: CGFloat) -> LoomPixelImage?
     func picture(of element: Element, scale: CGFloat) -> LoomPixelImage?
-    func tokenRect(_ element: Element, token id: Int64) -> CGRect?
     var controls: LoomSurfaceControls? { get }
     func elementInspector(in bounds: CGRect, isInteractive: @escaping (Element) -> Bool) -> LoomElementInspector?
     func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage?
@@ -188,7 +187,6 @@ public extension LoomViewSurface {
     func snapshot(scale: CGFloat, pixels: CGRect) -> LoomPixelImage? { snapshot(scale: scale)?.cropping(to: pixels) }
     func nextPicture(scale: CGFloat) -> LoomPixelImage? { snapshot(scale: scale) }
     func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { nil }
-    func tokenRect(_ element: Element, token id: Int64) -> CGRect? { nil }
     var controls: LoomSurfaceControls? { nil }
     func elementInspector(in bounds: CGRect, isInteractive: @escaping (Element) -> Bool) -> LoomElementInspector? { nil }
     func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? { nil }

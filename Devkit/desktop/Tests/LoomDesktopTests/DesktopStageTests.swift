@@ -7205,26 +7205,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertNil(screen.typing)
     }
 
-    func testAHostFindsATokenWhereAClickTakesIt() throws {
-        let people = (1...30).map { "[\"id\": \($0), \"title\": \"P\($0)\"]" }.joined(separator: ", ")
-        let source = "state query = \"\"\nVStack(spacing: 0, alignment: .leading) { Rect().frame(width: 40, height: 30) TokenField(\"To\", text: $query, tokens: [\(people)]).padding(6).frame(width: 180).id(\"people\") }"
-        let view = try shownView(source, CGRect(x: 0, y: 0, width: 200, height: 160))
-        let field = try XCTUnwrap(view.element(id: "people")), screen = try XCTUnwrap(view.surface as? Screen)
-        func selected() -> [String] { screen.accessNodes().filter { $0.role == .button && $0.selected == true }.map(\.label) }
-        for (id, wheel) in [(2, 0.0), (30, -400)] {
-            let at = view.convert(CGPoint(x: 60, y: 60), to: nil)
-            sendLed { loom_host_send_scroll(Float(at.x), Float(at.y), 0, Float(wheel)) }
-            settle()
-            let rect = try XCTUnwrap(view.tokenRect(field, token: Int64(id)))
-            try ledPress(view.convert(CGPoint(x: rect.minX + 4, y: rect.midY), to: nil))
-            XCTAssertEqual(selected(), ["P\(id)"])
-        }
-        screen.key("backspace", modifiers: 0)
-        XCTAssertNil(view.tokenRect(field, token: 30))
-        XCTAssertNil(view.tokenRect(field, token: 31))
-        XCTAssertNil(view.tokenRect(try XCTUnwrap(view.runtime.root.children.first), token: 2))
-    }
-
     func testASourceActionAndReplyBelongToTheirOwnView() throws {
         let libraries = LoomLibraries([LoomLibrary(name: "draft", summary: "", functions: [
             LoomFunction("title", [], kind: .source, access: .app, summary: ""),

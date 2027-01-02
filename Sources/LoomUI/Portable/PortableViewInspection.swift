@@ -226,13 +226,6 @@ public extension LoomView {
         return LoomElementPicturePlan.fits(rect.size, scale: scale) ? surface.picture(in: rect, scale: scale) : nil
     }
 
-    func tokenRect(_ e: Element, token id: Int64) -> CGRect? {
-        updateIfPending()
-        guard sequence(first: e, next: \.parent).contains(where: { $0 === runtime.root }) else { return nil }
-        let origin = rect(of: e).origin
-        return surface.tokenRect(e, token: id)?.offsetBy(dx: origin.x, dy: origin.y)
-    }
-
     func interactionView(id: String, capturesSnapshot: Bool) -> LoomHostView? {
         updateIfPending()
         if let proxy = interactionProxies[id], proxy.superview !== self {

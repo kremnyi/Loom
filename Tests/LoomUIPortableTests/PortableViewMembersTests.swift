@@ -15,7 +15,6 @@ final class PortableViewMembersTests: XCTestCase {
         func snapshot(scale: CGFloat) -> LoomPixelImage? {
             LoomBitmap.image([10, 20, 30, 255, 5, 10, 20, 51, 9, 9, 9, 9, 0, 0, 0, 0, 1, 2, 3, 255, 9, 9, 9, 9], width: 2, height: 2, bytesPerRow: 12, space: LoomRasterSpace.sRGB)
         }
-        func tokenRect(_ element: Element, token id: Int64) -> CGRect? { id == 7 ? CGRect(x: 5, y: 4, width: 40, height: 22) : nil }
         func picture(in rect: CGRect, scale: CGFloat) -> LoomPixelImage? {
             log.append("\(PortableViewMembersTests.text(rect)) at \(Int(scale))")
             return LoomBitmap.image([0, 0, 0, 255], width: 1, height: 1, bytesPerRow: 4, space: LoomRasterSpace.sRGB)
@@ -161,20 +160,15 @@ final class PortableViewMembersTests: XCTestCase {
         XCTAssertEqual(after { around.addSubview(view) }, ["hidden true"])
     }
 
-    func testAPictureAndATokenAreTakenWhereTheirElementIs() throws {
+    func testAPictureIsTakenWhereItsElementIs() throws {
         LoomView.makeSurface = { Surface(plain: $0) }
         let source = "state query = \"\"\nstate top = 20\nVStack(alignment: .leading, spacing: 0) { Rect().frame(width: 100, height: top) TokenField(\"To\", text: $query, tokens: []).frame(width: 100, height: 40).id(\"people\") Spacer() }"
-        let view = try view(source, at: CGRect(x: 10, y: 10, width: 100, height: 60)), other = try self.view(source, at: view.frame)
-        let people = try XCTUnwrap(view.element(id: "people")), found = try XCTUnwrap(view.renderedImage(ofElement: "people", scale: 2))
+        let view = try view(source, at: CGRect(x: 10, y: 10, width: 100, height: 60))
+        let found = try XCTUnwrap(view.renderedImage(ofElement: "people", scale: 2))
         XCTAssertEqual(Self.text(found.frame), "0,20 100x40")
         XCTAssertNil(view.renderedImage(ofElement: "missing", scale: 2))
         XCTAssertNil(view.renderedImage(ofElement: "people", scale: 0))
         XCTAssertEqual((view.surface as? Surface)?.log, ["0,20 100x40 at 2"])
-        XCTAssertEqual(view.tokenRect(people, token: 7).map(Self.text), "5,24 40x22")
-        XCTAssertNil(view.tokenRect(people, token: 8))
-        XCTAssertNil(other.tokenRect(people, token: 7))
-        view.runtime.set("top", .int(10))
-        XCTAssertEqual(view.tokenRect(people, token: 7).map(Self.text), "5,14 40x22")
     }
 
     func testASnapshotIsWrittenAsAPNGWithStraightColors() throws {
