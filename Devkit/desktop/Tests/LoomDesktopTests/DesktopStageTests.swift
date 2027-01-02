@@ -4916,16 +4916,13 @@ final class DesktopStageTests: LayerWindowTestCase {
             draw()
         }
         run("burst")
-        let changes: [() -> Void] = [{ view.install(libraries: LoomLibraries().merged(with: .standard)) }, { view.update(context: context) }]
-        for (count, change) in changes.enumerated() {
-            change()
-            run("down")
-            XCTAssertEqual(list.scrollOffset.y, 120)
-            run("up")
-            XCTAssertEqual(list.scrollOffset.y, 0)
-            run("burst")
-            XCTAssertEqual(screen.overlayEffects.count, count + 2, "the effects that play go on")
-        }
+        view.update(context: context)
+        run("down")
+        XCTAssertEqual(list.scrollOffset.y, 120)
+        run("up")
+        XCTAssertEqual(list.scrollOffset.y, 0)
+        run("burst")
+        XCTAssertEqual(screen.overlayEffects.count, 2, "the effects that play go on")
     }
 
     func testAHostedDocumentGetsPicturesFromItsHostOnce() throws {

@@ -99,7 +99,6 @@ final class LoomViewSharedTests: XCTestCase {
         XCTAssertEqual(emitted.first?.1, [.int(3)])
         view.publish("count", .int(9))
         XCTAssertEqual(view.runtime.value(of: "count"), .int(9))
-        view.install(libraries: LoomLibraries())
         view.startSources()
         view.cancelPendingAwaits()
     }
