@@ -39,7 +39,7 @@ pub(crate) fn read_color(input: &mut Reader) -> Option<Color> {
 pub(crate) fn write_runs(out: &mut Writer, runs: &[Run]) {
     out.list(runs, |out, run| {
         out.text(&run.text);
-        out.word(run.number);
+        out.mark_number(run.number);
     });
 }
 
@@ -55,7 +55,6 @@ pub(crate) fn read_blocks(input: &mut Reader) -> Option<Vec<Block>> {
     input.deeper(|input| input.list(read_block))
 }
 
-#[cfg(test)]
 pub(crate) fn write_document(out: &mut Writer, document: &Document) {
     out.choice(&DIRECTIONS, document.direction);
     write_blocks(out, &document.blocks);
@@ -180,7 +179,7 @@ pub(crate) fn write_block(out: &mut Writer, block: &Block) {
         }
         Kind::Buttons { buttons, alignment } => {
             out.byte(6);
-            out.list(buttons, |out, number| out.word(*number));
+            out.list(buttons, |out, number| out.mark_number(*number));
             out.choice(&BUTTON_ALIGNMENTS, *alignment);
         }
         Kind::Media(media) => {

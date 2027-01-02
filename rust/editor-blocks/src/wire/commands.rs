@@ -141,6 +141,9 @@ pub(crate) fn read_command(input: &mut Reader) -> Option<Command> {
         62 => Command::Open(read_document(input)?),
         63 => Command::Undo,
         64 => Command::Redo,
+        65 => Command::SetButton { row: input.id()?, index: input.size()?, button: input.option(Reader::mark_number)? },
+        66 => Command::EndTyping,
+        67 => Command::ClearChosen,
         _ => return None,
     })
 }

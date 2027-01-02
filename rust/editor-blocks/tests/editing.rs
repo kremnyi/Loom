@@ -1981,3 +1981,68 @@ fn table_inside_quote_keeps_table_rules_for_quote_delete_and_paste() {
     });
     assert_eq!(shape(&pasted.document().blocks), "quote(table('xab'|'cd'))");
 }
+
+#[test]
+fn one_button_of_a_row_is_replaced_or_removed_in_one_step() {
+    let row = block("row", Kind::Buttons { buttons: vec![1, 2, 3], alignment: ButtonAlignment::Justify });
+    let mut editor = editor(vec![paragraph("p", "a"), row, paragraph("q", "b")], 1, 1);
+    let buttons = |editor: &Editor| match &editor.document().blocks[1].kind {
+        Kind::Buttons { buttons, .. } => buttons.clone(),
+        _ => Vec::new(),
+    };
+    let set = |index, button| Command::SetButton { row: BlockId("row".into()), index, button };
+    editor.execute(set(3, Some(9)));
+    editor.execute(set(3, None));
+    assert_eq!((buttons(&editor), editor.can_undo()), (vec![1, 2, 3], false), "past the end");
+    editor.execute(set(1, Some(9)));
+    assert_eq!(buttons(&editor), [1, 9, 3]);
+    assert_eq!(editor.selection(), (1, 1));
+    editor.execute(set(0, None));
+    assert_eq!(buttons(&editor), [9, 3]);
+    editor.execute(Command::Undo);
+    assert_eq!(buttons(&editor), [1, 9, 3]);
+    editor.execute(Command::Redo);
+    editor.execute(set(1, None));
+    editor.execute(set(0, None));
+    assert_eq!(shape(&editor.document().blocks), "'a' 'b'");
+    editor.execute(Command::Undo);
+    assert_eq!(buttons(&editor), [9]);
+}
+
+#[test]
+fn a_letter_after_the_end_of_typing_is_a_step_of_its_own() {
+    let mut editor = editor(vec![paragraph("p", "")], 1, 1);
+    editor.execute(Command::TypeAs(5));
+    editor.execute(Command::InsertText("a".into()));
+    editor.execute(Command::EndTyping);
+    assert_eq!(editor.selection(), (2, 2));
+    editor.execute(Command::InsertText("b".into()));
+    editor.execute(Command::Undo);
+    assert_eq!(shape(&editor.document().blocks), "'a'");
+    editor.execute(Command::Redo);
+    editor.execute(Command::Mark { text: "c".into(), selected: (1, 0) });
+    let marked = editor.marked();
+    editor.execute(Command::EndTyping);
+    assert_eq!((editor.marked(), marked.is_some()), (marked, true));
+    editor.execute(Command::Unmark);
+    editor.execute(Command::Select { anchor: 1, head: 1 });
+    editor.execute(Command::TypeAs(5));
+    editor.execute(Command::EndTyping);
+    assert_eq!(editor.typing_number(), Some(5), "what was chosen to type as stays");
+}
+
+#[test]
+fn clearing_what_is_chosen_keeps_the_selection_of_text() {
+    let mut editor = editor(vec![paragraph("p", "ab"), table(["c", "d"])], 1, 2);
+    editor.execute(Command::SelectTable { table: BlockId("table".into()), columns: false, first: 0, last: 0 });
+    let selection = editor.selection();
+    assert!(editor.table_selection().is_some());
+    editor.execute(Command::ClearChosen);
+    assert!(editor.table_selection().is_none());
+    assert_eq!(editor.selection(), selection);
+    editor.execute(Command::Select { anchor: 1, head: 1 });
+    editor.execute(Command::Mark { text: "x".into(), selected: (1, 0) });
+    let marked = editor.marked();
+    editor.execute(Command::ClearChosen);
+    assert_eq!((editor.marked(), marked.is_some()), (marked, true));
+}

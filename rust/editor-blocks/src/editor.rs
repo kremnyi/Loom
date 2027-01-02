@@ -178,6 +178,17 @@ pub enum Command {
     Open(Document),
     Undo,
     Redo,
+    /// Another button in the place of one of a row, or without a number none: a row that loses its last one
+    /// is deleted.
+    SetButton {
+        row: BlockId,
+        index: usize,
+        button: Option<u32>,
+    },
+    /// The next letter starts a step of undo of its own, as after the view lost the focus.
+    EndTyping,
+    /// Lets go of the chosen tile and of the rows or columns of a table; the selection of text stays.
+    ClearChosen,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -309,7 +320,10 @@ impl Editor {
             command => command,
         };
         let only_copies = matches!(command, Command::Cut(_)) && !self.has_selection();
-        if !composes && !only_copies && !matches!(command, Command::TypeAs(_)) {
+        if !composes
+            && !only_copies
+            && !matches!(command, Command::TypeAs(_) | Command::EndTyping | Command::ClearChosen)
+        {
             self.marked = None;
         }
         match command {
@@ -383,6 +397,9 @@ impl Editor {
             Command::Open(document) => self.open(document),
             Command::Undo => self.step(Phase::Undoing),
             Command::Redo => self.step(Phase::Redoing),
+            Command::SetButton { row, index, button } => self.set_button(&row, index, button),
+            Command::EndTyping => self.run = None,
+            Command::ClearChosen => (self.tile, self.table_selection) = (None, None),
         }
     }
 

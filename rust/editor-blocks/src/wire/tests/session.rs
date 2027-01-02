@@ -147,4 +147,7 @@ fn an_answer_names_the_chosen_tile_until_it_is_let_go() {
     };
     assert!(choose());
     assert!(!choose());
+    assert!(choose());
+    let cleared = editor.lay(&command(&Command::ClearChosen, &[])).unwrap();
+    assert!(!cleared.windows(named.0.len()).any(|part| part == named.0));
 }

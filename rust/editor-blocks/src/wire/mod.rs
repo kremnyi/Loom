@@ -9,12 +9,14 @@ mod commands;
 mod layout;
 mod mark;
 mod measure;
+mod opening;
 mod query;
 
 use std::collections::HashSet;
 
 pub(crate) use bytes::{Reader, Writer};
 pub(crate) use mark::write_mark;
+pub use opening::{OPENING, read_opening, write_opening};
 
 use crate::layout::{Layout, Metrics};
 use crate::{Block, BlockId, Editor, Kind, Marks, Numbers};
@@ -52,13 +54,9 @@ fn ids(blocks: &[Block], into: &mut Vec<BlockId>) {
 }
 
 impl BlockEditor {
-    /// From the marks and the document an app opens with.
+    /// From the marks and the document an app opens with: a packet of `write_opening` without its first byte.
     pub fn open(packet: &[u8]) -> Option<Self> {
-        let mut input = Reader::new(packet);
-        let mut marks = Marks::default();
-        mark::read_marks(&mut input, &mut marks)?;
-        let document = blocks::read_document(&mut input)?;
-        input.end(())?;
+        let (mut marks, document) = opening::read(packet)?;
         let mut numbers = Numbers::default();
         marks.publish(&mut numbers);
         Some(Self {

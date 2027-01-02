@@ -103,21 +103,7 @@ impl Editor {
             })
         };
         let Some((stack, index, at)) = pill else { return false };
-        self.editing(Joins::Nothing, false, |editor| {
-            let Kind::Buttons { buttons, .. } = &mut editor.document.block_mut(&stack, index).kind else { return };
-            if buttons.len() <= 1 {
-                let start = editor.document.starts_of(&stack, index).map_or(0, |(node, _)| node);
-                editor.remove_block(&stack, index);
-                let caret = editor.snap(start, false);
-                editor.place(caret);
-                return;
-            }
-            buttons.remove(at);
-            let left = buttons.len();
-            if let Some((node, _)) = editor.document.starts_of(&stack, index) {
-                editor.place(node + 1 + at.min(left - 1));
-            }
-        });
+        self.editing(Joins::Nothing, false, |editor| editor.remove_button(&stack, index, at));
         true
     }
 

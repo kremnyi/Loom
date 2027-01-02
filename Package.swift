@@ -36,7 +36,7 @@ let package = Package(
     ] + [
         "LoomTools", "Loom2D", "LoomModelPayload", "LoomWireBytes",
         "LoomSpelling", "LoomAssetWire", "LoomAssetClient", "LoomAssetCore", "LoomCMSVerifierServer",
-        "Loom3D", "LoomGLTF", "LoomAudio"
+        "Loom3D", "LoomGLTF", "LoomAudio", "CLoomBridge", "LoomBridge"
     ].map { Product.library(name: $0, targets: [$0]) } + [
     ]
 )

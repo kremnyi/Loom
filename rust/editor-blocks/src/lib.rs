@@ -33,7 +33,7 @@ pub use format::Target;
 pub use marks::{Atom, Button, ButtonAction, ButtonColor, Mark, Marks, MeaningOf, NumberOf};
 pub use navigate::{Movement, Offer, Vertical};
 pub use tables::{TableAction, TableColumns, TableSelection};
-pub use wire::BlockEditor;
+pub use wire::{BlockEditor, OPENING, read_opening, write_opening};
 
 pub use loom_runtime::controls::numbers::{Attribute, EmptyTexts, Numbers};
 pub use model::{

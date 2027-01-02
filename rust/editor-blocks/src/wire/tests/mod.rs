@@ -2,6 +2,7 @@
 
 mod commands;
 mod layout;
+mod opening;
 mod session;
 
 use super::blocks::{read_document, write_document};

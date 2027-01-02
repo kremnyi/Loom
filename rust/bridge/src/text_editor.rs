@@ -19,7 +19,7 @@ use std::{
 mod buttons;
 
 /// The first byte of an `open` that makes a block editor.
-const BLOCKS: u8 = 2;
+const BLOCKS: u8 = loom_editor_blocks::OPENING;
 
 struct Input<'a>(&'a [u8]);
 

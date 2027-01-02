@@ -233,6 +233,35 @@ impl Editor {
         }
     }
 
+    pub(crate) fn set_button(&mut self, id: &BlockId, at: usize, button: Option<u32>) {
+        let Some((stack, index, _)) = self.row(id) else { return };
+        let Kind::Buttons { buttons, .. } = &self.document.stack(&stack).0[index].kind else { return };
+        if at >= buttons.len() {
+            return;
+        }
+        match button {
+            Some(button) => self.change_row(id, |buttons, _| buttons[at] = button),
+            None => self.editing(Joins::Nothing, false, |editor| editor.remove_button(&stack, index, at)),
+        }
+    }
+
+    /// Takes one button out of a row, and the row with its last one; the caret stays in the row.
+    pub(crate) fn remove_button(&mut self, stack: &Stack, index: usize, at: usize) {
+        let Kind::Buttons { buttons, .. } = &mut self.document.block_mut(stack, index).kind else { return };
+        if buttons.len() <= 1 {
+            let start = self.document.starts_of(stack, index).map_or(0, |(node, _)| node);
+            self.remove_block(stack, index);
+            let caret = self.snap(start, false);
+            self.place(caret);
+            return;
+        }
+        buttons.remove(at);
+        let left = buttons.len();
+        if let Some((node, _)) = self.document.starts_of(stack, index) {
+            self.place(node + 1 + at.min(left - 1));
+        }
+    }
+
     pub(crate) fn align_buttons(&mut self, id: &BlockId, wanted: ButtonAlignment) {
         self.change_row(id, |_, alignment| *alignment = wanted);
     }

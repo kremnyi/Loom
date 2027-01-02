@@ -1,5 +1,5 @@
-//! Questions to the editor that take no step: what a copy holds, what a format would change, and what is at a
-//! point of the layout.
+//! Questions to the editor that take no step: what a copy holds, what a format would change, the whole
+//! document, and what is at a point of the layout.
 
 use loom_runtime::controls::Point;
 
@@ -8,6 +8,7 @@ use super::blocks::write_blocks;
 use super::bytes::{Reader, Writer};
 use super::commands::{CLIP_MEDIA, FIELDS};
 use super::layout::{DONE, write_frame, write_questions};
+use super::opening::write_opening;
 use crate::Offer;
 
 const OFFERS: [Offer; 6] =
@@ -48,6 +49,10 @@ impl BlockEditor {
                 let offer = input.choice(&OFFERS)?;
                 input.end(())?;
                 out.flag(self.editor.allows(offer));
+            }
+            13 => {
+                input.end(())?;
+                out.0.extend(write_opening(&self.marks, self.editor.document())?);
             }
             _ => return self.geometry(kind, input, out),
         }

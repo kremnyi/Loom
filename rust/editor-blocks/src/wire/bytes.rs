@@ -1,6 +1,8 @@
 //! Little-endian reading and writing. Every count and length is checked against the bytes left before room is
 //! made for it.
 
+use std::collections::HashMap;
+
 use crate::BlockId;
 
 /// How deep blocks may lie inside blocks; the reader calls itself that deep.
@@ -126,7 +128,18 @@ impl<'a> Reader<'a> {
 }
 
 #[derive(Default)]
-pub(crate) struct Writer(pub Vec<u8>);
+pub(crate) struct Writer(pub Vec<u8>, pub Numbering);
+
+/// What is written for the number of a mark.
+#[derive(Default)]
+pub(crate) enum Numbering {
+    #[default]
+    Own,
+    /// The number itself, which is also kept here.
+    Noted(Vec<u32>),
+    /// The place of the mark in the packet's list.
+    Places(HashMap<u32, u32>),
+}
 
 impl Writer {
     pub(crate) fn byte(&mut self, byte: u8) {
@@ -143,6 +156,18 @@ impl Writer {
 
     pub(crate) fn size(&mut self, size: usize) {
         self.word(u32::try_from(size).unwrap_or(u32::MAX));
+    }
+
+    pub(crate) fn mark_number(&mut self, number: u32) {
+        let written = match &mut self.1 {
+            Numbering::Own => number,
+            Numbering::Noted(used) => {
+                used.push(number);
+                number
+            }
+            Numbering::Places(places) => places.get(&number).copied().unwrap_or(u32::MAX),
+        };
+        self.word(written);
     }
 
     pub(crate) fn long(&mut self, long: i64) {

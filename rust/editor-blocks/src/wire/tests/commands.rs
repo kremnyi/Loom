@@ -87,6 +87,9 @@ fn tag(command: &Command) -> u8 {
         Command::Open(_) => 62,
         Command::Undo => 63,
         Command::Redo => 64,
+        Command::SetButton { .. } => 65,
+        Command::EndTyping => 66,
+        Command::ClearChosen => 67,
     }
 }
 
@@ -148,6 +151,11 @@ pub(super) fn write_command(out: &mut Writer, command: &Command) {
             out.id(block);
             out.option(*tile, Writer::size);
             out.flag(*spoiler);
+        }
+        Command::SetButton { row, index, button } => {
+            out.id(row);
+            out.size(*index);
+            out.option(*button, Writer::word);
         }
         Command::AppendButton { row, button } => {
             out.id(row);
@@ -231,7 +239,9 @@ pub(super) fn write_command(out: &mut Writer, command: &Command) {
         | Command::ToggleTableBordered
         | Command::ToggleTableCompact
         | Command::Undo
-        | Command::Redo => {}
+        | Command::Redo
+        | Command::EndTyping
+        | Command::ClearChosen => {}
     }
 }
 
@@ -296,6 +306,10 @@ pub(super) fn every_command() -> Vec<Command> {
         Command::AppendButton { row: id("b6"), button: 2 },
         Command::AlignButtons { row: id("b6"), alignment: ButtonAlignment::Right },
         Command::DeleteButtonRow(id("b6")),
+        Command::SetButton { row: id("b6"), index: 1, button: Some(2) },
+        Command::SetButton { row: id("b6"), index: 0, button: None },
+        Command::EndTyping,
+        Command::ClearChosen,
         Command::InsertAtom { number: Some(1), replacing: Some(2) },
         Command::InsertInlineButton(2),
         Command::ReplaceAtom { at: 3, number: None },
