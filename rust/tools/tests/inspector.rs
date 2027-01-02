@@ -1203,6 +1203,35 @@ fn recording_captures_replays_steps_exports_and_discards() {
 }
 
 #[test]
+fn replay_keeps_recorded_values_when_state_declarations_change_order() {
+    let source = r#"state count = 0
+state total = 5
+VStack {
+    Button("Add") { count = count + 1 }.id("add")
+    Text(str(count) + "/" + str(total))
+}"#;
+    let s = Session::start_with_recording(source, true);
+    s.ok("record_start", "");
+    s.ok("click", "\"id\":\"add\"");
+    s.ok("record_stop", "");
+    let page = s.page.to_str().unwrap();
+    s.ok("open", &format!("\"route\":\"{page}\""));
+    let reordered = source.replace(
+        "state count = 0\nstate total = 5",
+        "state total = 5\nstate count = 0",
+    );
+    fs::write(&s.main, reordered).unwrap();
+    s.ok("back", "");
+
+    for (command, count) in [("replay", 0), ("step", 1)] {
+        let frame = s.ok(command, "");
+        assert_eq!(frame.field("state").integer("count"), Some(count));
+        assert_eq!(frame.field("state").integer("total"), Some(5));
+        assert_eq!(frame.field("matched"), &Value::Bool(true));
+    }
+}
+
+#[test]
 fn recording_refuses_sensitive_and_secure_screens() {
     let sensitive = Session::start_with_recording(
         "meta sensitive = true\nText(\"Secret\")\n",

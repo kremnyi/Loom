@@ -670,12 +670,18 @@ fn replay_page(
     options: &Options<'_>,
 ) -> Result<Value, String> {
     let count = trace.frames.len() as i64;
-    let names: Vec<String> = prepared
-        .compiled
-        .state
-        .iter()
-        .map(|s| s.name.to_string())
-        .collect();
+    let fallback;
+    let names = if trace.live && !trace.inputs.1.is_empty() {
+        &trace.inputs.1
+    } else {
+        fallback = prepared
+            .compiled
+            .state
+            .iter()
+            .map(|s| s.name.to_string())
+            .collect::<Vec<_>>();
+        &fallback
+    };
     let mut replayed = scenario.clone();
     replayed.actions.clear();
     replayed.width = Some(frame.size.0);
