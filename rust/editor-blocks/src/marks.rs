@@ -8,7 +8,7 @@ use std::sync::Arc;
 use loom_runtime::controls::numbers::{Attribute, Look};
 
 use crate::wire::{Writer, write_mark};
-use crate::{Color, Numbers, Run};
+use crate::{Block, Color, Kind, Numbers, Run};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mark {
@@ -86,6 +86,7 @@ pub struct Marks {
     links: HashMap<String, u32>,
     last: u32,
     last_link: u32,
+    last_instance: u64,
     /// Added since the editor's rules were last told of them, each after the numbers it points to.
     new: Vec<u32>,
     /// What the app was given the meaning of.
@@ -140,7 +141,82 @@ impl MeaningOf for Marks {
     }
 }
 
+fn for_each_number(blocks: &mut [Block], change: &mut impl FnMut(&mut u32)) {
+    let of = |runs: &mut Vec<Run>, change: &mut dyn FnMut(&mut u32)| {
+        runs.iter_mut().for_each(|run| change(&mut run.number));
+    };
+    for block in blocks {
+        match &mut block.kind {
+            Kind::Paragraph(paragraph) => of(&mut paragraph.runs, change),
+            Kind::Code { runs, .. } => of(runs, change),
+            Kind::PullQuote { runs, author } => {
+                of(runs, change);
+                of(author, change);
+            }
+            Kind::Media(media) => of(&mut media.caption, change),
+            Kind::Group(group) => of(&mut group.caption, change),
+            Kind::Buttons { buttons, .. } => buttons.iter_mut().for_each(&mut *change),
+            Kind::Quote { children, .. } | Kind::Details { children, .. } => for_each_number(children, change),
+            Kind::Table(table) => {
+                let cells = table.rows.iter_mut().flat_map(|row| &mut row.cells);
+                cells.for_each(|cell| for_each_number(&mut cell.blocks, change));
+            }
+        }
+    }
+}
+
 impl Marks {
+    /// Each emoji of pasted blocks is an object of its own, also in a button's label: it gets an instance that
+    /// no mark of the table has.
+    pub(crate) fn renew_emoji(&mut self, blocks: &mut [Block]) {
+        let instance = |entry: &Entry| match &entry.mark.atom {
+            Some(Atom::Emoji { instance, .. }) => Some(instance.clone()),
+            _ => None,
+        };
+        let mut taken: HashSet<String> = self.entries.values().filter_map(instance).collect();
+        for_each_number(blocks, &mut |number| {
+            let Some(mark) = self.meaning_of(*number) else { return };
+            let mut mark = mark.clone();
+            match &mut mark.atom {
+                Some(Atom::Emoji { instance, .. }) => *instance = self.fresh_instance(&mut taken),
+                Some(Atom::Button(button)) => {
+                    for run in &mut button.label {
+                        let Some(mut inner) = self.meaning_of(run.number).cloned() else { continue };
+                        if let Some(Atom::Emoji { instance, .. }) = &mut inner.atom {
+                            *instance = self.fresh_instance(&mut taken);
+                            run.number = self.number_of(&inner);
+                        }
+                    }
+                }
+                _ => return,
+            }
+            *number = self.number_of(&mark);
+        });
+    }
+
+    /// For each of these numbers with a font family or size of its own, the number of the mark without them.
+    pub(crate) fn without_fonts(&mut self, numbers: impl Iterator<Item = u32>) -> HashMap<u32, u32> {
+        let mut plain = HashMap::new();
+        for number in numbers {
+            let Some(mark) = self.meaning_of(number) else { continue };
+            if mark.font_family.is_some() || mark.font_size.is_some() {
+                let mark = Mark { font_family: None, font_size: None, ..mark.clone() };
+                plain.insert(number, self.number_of(&mark));
+            }
+        }
+        plain
+    }
+
+    fn fresh_instance(&mut self, taken: &mut HashSet<String>) -> String {
+        loop {
+            self.last_instance += 1;
+            let instance = format!("pasted{}", self.last_instance);
+            if taken.insert(instance.clone()) {
+                return instance;
+            }
+        }
+    }
+
     /// Gives the editor's rules the marks added since the last call.
     pub(crate) fn publish(&mut self, numbers: &mut Numbers) {
         for number in std::mem::take(&mut self.new) {

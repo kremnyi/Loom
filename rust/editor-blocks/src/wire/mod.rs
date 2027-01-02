@@ -19,7 +19,7 @@ pub(crate) use mark::write_mark;
 pub use opening::{OPENING, read_opening, write_opening};
 
 use crate::layout::{Layout, Metrics};
-use crate::{Block, BlockId, Editor, Kind, Marks, Numbers};
+use crate::{Block, BlockId, Command, Editor, Kind, Marks, Numbers};
 use measure::Sizes;
 
 const COMMAND: u8 = 0;
@@ -78,8 +78,16 @@ impl BlockEditor {
         self.sizes.read(&mut input)?;
         match operation {
             COMMAND => {
-                let command = commands::read_command(&mut input)?;
+                let mut command = commands::read_command(&mut input)?;
                 input.end(())?;
+                match &mut command {
+                    Command::Paste { blocks, .. } => self.marks.renew_emoji(blocks),
+                    Command::SetParagraphStyle(_) => {
+                        self.editor.plain_fonts = self.marks.without_fonts(self.editor.selected_numbers());
+                    }
+                    _ => {}
+                }
+                self.marks.publish(self.editor.numbers_mut());
                 self.editor.execute(command);
                 Some(self.answer())
             }

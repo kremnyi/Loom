@@ -124,13 +124,27 @@ impl Editor {
         }
     }
 
+    /// The numbers of the paragraphs a style command changes.
+    pub(crate) fn selected_numbers(&self) -> impl Iterator<Item = u32> {
+        let paragraphs = self.selected_paragraphs(false);
+        let runs = paragraphs.into_iter().filter_map(|id| self.document.block(&id)?.runs(Field::Text));
+        runs.flatten().map(|run| run.number)
+    }
+
     pub(crate) fn set_style(&mut self, style: Style) {
+        let plain = std::mem::take(&mut self.plain_fonts);
         if self.document.blocks.is_empty() {
             return;
         }
         let targets = self.selected_paragraphs(false);
         self.editing(Joins::Nothing, false, |editor| {
-            editor.change_paragraphs(targets, |paragraph| paragraph.style = style);
+            editor.change_paragraphs(targets, |paragraph| {
+                paragraph.style = style;
+                for run in &mut paragraph.runs {
+                    run.number = plain.get(&run.number).copied().unwrap_or(run.number);
+                }
+                paragraph.runs = join(std::mem::take(&mut paragraph.runs));
+            });
         });
     }
 

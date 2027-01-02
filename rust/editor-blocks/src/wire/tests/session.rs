@@ -1,20 +1,25 @@
 //! Whole packets to an open editor.
 
+use std::collections::HashSet;
+
 use super::super::BlockEditor;
 use super::super::blocks::{write_blocks, write_document};
 use super::super::bytes::{Reader, Writer};
 use super::commands::{every_command, write_command};
-use super::{every_block, every_mark, paragraph, write_marks};
-use crate::{Command, Direction, Document, Kind};
+use super::{every_block, every_mark, id, paragraph, write_marks};
+use crate::{
+    Alignment, Atom, Block, Button, ButtonAction, ButtonAlignment, Cell, Command, Direction, Document, Kind, Mark,
+    MeaningOf, Paragraph, Row, Run, Style, Table, VerticalAlignment,
+};
 
-pub(super) fn opened(document: &Document, marks: &[crate::Mark]) -> Option<BlockEditor> {
+pub(super) fn opened(document: &Document, marks: &[Mark]) -> Option<BlockEditor> {
     let mut out = Writer::default();
     write_marks(&mut out, marks);
     write_document(&mut out, document);
     BlockEditor::open(&out.0)
 }
 
-pub(super) fn packet(operation: u8, marks: &[crate::Mark], body: impl FnOnce(&mut Writer)) -> Vec<u8> {
+pub(super) fn packet(operation: u8, marks: &[Mark], body: impl FnOnce(&mut Writer)) -> Vec<u8> {
     let mut out = Writer::default();
     out.byte(operation);
     write_marks(&mut out, marks);
@@ -23,7 +28,7 @@ pub(super) fn packet(operation: u8, marks: &[crate::Mark], body: impl FnOnce(&mu
     out.0
 }
 
-pub(super) fn command(command: &Command, marks: &[crate::Mark]) -> Vec<u8> {
+pub(super) fn command(command: &Command, marks: &[Mark]) -> Vec<u8> {
     packet(0, marks, |out| write_command(out, command))
 }
 
@@ -150,4 +155,174 @@ fn an_answer_names_the_chosen_tile_until_it_is_let_go() {
     assert!(choose());
     let cleared = editor.lay(&command(&Command::ClearChosen, &[])).unwrap();
     assert!(!cleared.windows(named.0.len()).any(|part| part == named.0));
+}
+
+fn send(editor: &mut BlockEditor, command_sent: Command, marks: &[Mark]) {
+    editor.lay(&command(&command_sent, marks)).unwrap();
+}
+
+fn paste(editor: &mut BlockEditor, blocks: Vec<Block>, marks: &[Mark]) {
+    send(editor, Command::Paste { blocks, present_media: Vec::new() }, marks);
+}
+
+fn instances(editor: &BlockEditor, runs: &[Run], found: &mut Vec<String>) {
+    for run in runs {
+        emoji_of(editor, run.number, found);
+    }
+}
+
+fn emoji_of(editor: &BlockEditor, number: u32, found: &mut Vec<String>) {
+    match editor.marks.meaning_of(number).and_then(|mark| mark.atom.as_ref()) {
+        Some(Atom::Emoji { instance, .. }) => found.push(instance.clone()),
+        Some(Atom::Button(button)) => instances(editor, &button.label, found),
+        _ => {}
+    }
+}
+
+/// The instance of every emoji drawn, in the order of the document.
+fn drawn(editor: &BlockEditor, blocks: &[Block], found: &mut Vec<String>) {
+    for block in blocks {
+        match &block.kind {
+            Kind::Paragraph(paragraph) => instances(editor, &paragraph.runs, found),
+            Kind::Quote { children, .. } => drawn(editor, children, found),
+            Kind::Table(table) => {
+                table.rows.iter().flat_map(|row| &row.cells).for_each(|cell| drawn(editor, &cell.blocks, found));
+            }
+            Kind::Buttons { buttons, .. } => buttons.iter().for_each(|&number| emoji_of(editor, number, found)),
+            _ => {}
+        }
+    }
+}
+
+fn all_drawn(editor: &BlockEditor) -> Vec<String> {
+    let mut found = Vec::new();
+    drawn(editor, &editor.editor.document().blocks, &mut found);
+    found
+}
+
+fn assert_all_differ(found: &[String], count: usize) {
+    let differ: HashSet<&String> = found.iter().collect();
+    assert_eq!((found.len(), differ.len()), (count, count), "{found:?}");
+}
+
+fn emoji_and_buttons() -> [Mark; 3] {
+    let atom = |atom| Mark { atom: Some(atom), ..Mark::default() };
+    let emoji = atom(Atom::Emoji { id: "5".into(), instance: "typed".into(), alternative: None });
+    let label = vec![Run { text: "Go ".into(), number: 0 }, Run { text: "❤️".into(), number: 1 }];
+    let button =
+        |action| atom(Atom::Button(Box::new(Button { label: label.clone(), action, color: None, is_link: false })));
+    [emoji, button(ButtonAction::Disabled), button(ButtonAction::Url("u".into()))]
+}
+
+fn greeting(name: &str) -> Block {
+    let runs = vec![Run { text: "Hi ".into(), number: 0 }, Run { text: "❤️".into(), number: 1 }];
+    Block { id: id(name), kind: Kind::Paragraph(Paragraph { runs, ..Paragraph::default() }) }
+}
+
+#[test]
+fn every_pasted_emoji_is_an_object_of_its_own() {
+    let marks = emoji_and_buttons();
+    let cell = Cell {
+        id: id("c"),
+        blocks: vec![greeting("in cell")],
+        background: None,
+        alignment: Alignment::Left,
+        vertical_alignment: VerticalAlignment::Top,
+        header: false,
+        column_span: 1,
+        row_span: 1,
+    };
+    let table = Table {
+        column_widths: vec![120.],
+        rows: vec![Row { id: id("r"), height: None, cells: vec![cell] }],
+        compact: false,
+        bordered: true,
+    };
+    let pasted = [
+        greeting("a"),
+        Block { id: id("t"), kind: Kind::Table(table) },
+        Block { id: id("q"), kind: Kind::Quote { children: vec![greeting("in quote")], collapsed: false } },
+        Block { id: id("b"), kind: Kind::Buttons { buttons: vec![2], alignment: ButtonAlignment::Center } },
+        paragraph("inline", "x", 3),
+    ];
+    for block in pasted {
+        let mut editor = opened(&Document { blocks: vec![greeting("p")], direction: Direction::Auto }, &marks).unwrap();
+        for _ in 0..2 {
+            send(&mut editor, Command::Select { anchor: 1000, head: 1000 }, &[]);
+            paste(&mut editor, vec![block.clone()], &marks);
+        }
+        assert_all_differ(&all_drawn(&editor), 3);
+    }
+}
+
+#[test]
+fn a_pasted_emoji_takes_no_instance_that_is_held() {
+    let marks = emoji_and_buttons();
+    let one_paste = |editor: &mut BlockEditor| paste(editor, vec![greeting("g")], &marks);
+    let mut editor = opened(&document(""), &[]).unwrap();
+    one_paste(&mut editor);
+    send(&mut editor, Command::Undo, &[]);
+    one_paste(&mut editor);
+    send(&mut editor, Command::Undo, &[]);
+    send(&mut editor, Command::Redo, &[]);
+    one_paste(&mut editor);
+    assert_all_differ(&all_drawn(&editor), 2);
+
+    let held = all_drawn(&editor);
+    let draft: Vec<Mark> = held
+        .iter()
+        .map(|instance| {
+            let atom = Atom::Emoji { id: "5".into(), instance: instance.clone(), alternative: None };
+            Mark { atom: Some(atom), ..Mark::default() }
+        })
+        .collect();
+    let blocks = vec![paragraph("d", "❤️", 1), paragraph("e", "❤️", 2)];
+    let mut again = opened(&Document { blocks, direction: Direction::Auto }, &draft).unwrap();
+    one_paste(&mut again);
+    one_paste(&mut again);
+    assert_all_differ(&all_drawn(&again), 4);
+}
+
+#[test]
+fn a_paragraph_style_takes_the_chosen_font_off_and_keeps_the_rest() {
+    let styled = Mark { bold: true, font_family: Some("Courier".into()), font_size: Some(11.), ..Mark::default() };
+    let sized = Mark { bold: true, font_size: Some(30.), ..Mark::default() };
+    let blocks = vec![
+        Block {
+            id: id("p"),
+            kind: Kind::Paragraph(Paragraph {
+                runs: vec![Run { text: "one".into(), number: 1 }, Run { text: "two".into(), number: 2 }],
+                ..Paragraph::default()
+            }),
+        },
+        paragraph("other", "kept", 1),
+    ];
+    let document = Document { blocks, direction: Direction::Auto };
+    let styles = [
+        Style::Heading1,
+        Style::Heading2,
+        Style::Heading3,
+        Style::Heading4,
+        Style::Heading5,
+        Style::Heading6,
+        Style::Body,
+        Style::Caption,
+        Style::PullQuote,
+    ];
+    let seen = |editor: &BlockEditor, at: usize| {
+        let Kind::Paragraph(paragraph) = &editor.editor.document().blocks[at].kind else { panic!("a paragraph") };
+        let runs = paragraph.runs.iter().map(|run| (run.text.clone(), editor.marks.meaning_of(run.number).cloned()));
+        runs.collect::<Vec<_>>()
+    };
+    for style in styles {
+        let mut editor = opened(&document, &[styled.clone(), sized.clone()]).unwrap();
+        let before = seen(&editor, 0);
+        send(&mut editor, Command::Select { anchor: 2, head: 2 }, &[]);
+        send(&mut editor, Command::SetParagraphStyle(style), &[]);
+        let bold = Mark { bold: true, ..Mark::default() };
+        assert_eq!(seen(&editor, 0), [("onetwo".to_string(), Some(bold))], "{style:?}");
+        assert_eq!(seen(&editor, 1), [("kept".to_string(), Some(styled.clone()))], "{style:?}");
+        send(&mut editor, Command::Undo, &[]);
+        assert_eq!(seen(&editor, 0), before, "{style:?}");
+    }
 }

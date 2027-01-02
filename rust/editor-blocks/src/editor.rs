@@ -1,7 +1,7 @@
 //! The editor: one document, one selection and the steps that undo takes back. Undo keeps the blocks a step
 //! replaced, in a `History` of the runtime.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use loom_runtime::controls::history::{History, Phase};
 
@@ -238,6 +238,8 @@ pub struct Editor {
     pub(crate) continues_composition: bool,
     made: u64,
     pub(crate) typed_as: Option<u32>,
+    /// What the next style command puts in place of the numbers that have a font of their own.
+    pub(crate) plain_fonts: HashMap<u32, u32>,
     pub(crate) tile: Option<(BlockId, usize)>,
     pub(crate) table_selection: Option<TableSelection>,
     pub(crate) told: Told,
@@ -274,6 +276,7 @@ impl Editor {
             run: None,
             made,
             typed_as: None,
+            plain_fonts: HashMap::new(),
             tile: None,
             marked: None,
             composing_as: None,
