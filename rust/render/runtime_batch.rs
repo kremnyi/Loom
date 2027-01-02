@@ -990,6 +990,7 @@ pub(super) fn drawing(
         return batch.spend(1);
     }
     let mut nested = Batch::new(list, batch.effects);
+    nested.track_images = batch.track_images;
     nested.remaining = batch.remaining;
     nested.depth = batch.depth;
     nested.blend = batch.blend;
@@ -1021,8 +1022,8 @@ fn a_single_picture_matches_a_grouped_list_and_spends_one_command() {
         image, tint: Some(0xffbe27ff), opacity: 0.5, grows: 0.,
     };
     let pictures = [Picture { opacity: 0., ..picture }, picture];
-    let draw = |commands: &[Command], transform: Option<Affine>| {
-        let mut batch = Batch::new(DisplayList::default(), false);
+    let draw = |commands: &[Command], transform: Option<Affine>, step: bool| {
+        let mut batch = if step { Batch::for_animation_step() } else { Batch::new(DisplayList::default(), false) };
         batch.remaining = commands.len();
         batch.depth = 1;
         let frame = super::Frame { x: 12., y: 4., width: 22., height: 36. };
@@ -1031,13 +1032,20 @@ fn a_single_picture_matches_a_grouped_list_and_spends_one_command() {
         host::begin(host::rect(0., 0., 80., 80.), 1.);
         drawing(&mut batch, list, 0.75, transform).unwrap();
         assert_eq!(batch.remaining, 0);
-        assert!(batch.grouped_images.get_mut().contains(&handle));
+        assert_eq!(batch.grouped_images.get_mut().contains(&handle), !step);
+        if step {
+            assert_eq!(batch.grouped_images.get_mut().capacity(), 0);
+            assert_eq!(batch.masked_images.get_mut().capacity(), 0);
+        }
         assert!(matches!(drawing(&mut batch, list, 0.75, transform), Err(Error::Limit)));
         host::end()
     };
     for transform in [None, Some(Affine { tx: 3., ty: 4., a: 1.5, ..Affine::IDENTITY })] {
-        let single = draw(&[Command::Picture(1)], transform);
-        let pair = draw(&[Command::Picture(1), Command::Picture(1)], transform);
+        let commands = [Command::Picture(1), Command::Picture(1)];
+        let single = draw(&commands[..1], transform, false);
+        let pair = draw(&commands, transform, false);
+        assert!(single.items() == draw(&commands[..1], transform, true).items());
+        assert!(pair.items() == draw(&commands, transform, true).items());
         let [one] = single.items() else { panic!() };
         let [first, second] = pair.items() else { panic!() };
         assert!(one == first && one == second);

@@ -604,6 +604,7 @@ struct Turn {
 }
 
 struct Batch<'a> {
+    track_images: bool,
     grouped_images: std::cell::RefCell<std::collections::HashSet<u32>>,
     masked_images: std::cell::RefCell<std::collections::HashSet<u32>>,
     effect_frames: Vec<Arc<EffectFrames>>,
@@ -673,8 +674,13 @@ struct Batch<'a> {
 }
 
 impl<'a> Batch<'a> {
+    fn for_animation_step() -> Self {
+        Self { track_images: false, ..Self::new(DisplayList::default(), false) }
+    }
+
     fn new(list: DisplayList<'a>, effects: bool) -> Self {
         Self {
+            track_images: true,
             grouped_images: Default::default(),
             masked_images: Default::default(),
             effect_frames: Vec::new(),
@@ -1059,7 +1065,7 @@ impl<'a> Batch<'a> {
         #[cfg(feature = "capture")]
         crate::desktop::window::painted_image(p.handle, p.image, opacity * f64::from(p.opacity));
         let is_mixed = opacity != 1. || p.opacity != 1. || self.blend.is_some();
-        if p.handle != 0 && (is_mixed || !stage(|s| s.can_play())) {
+        if self.track_images && p.handle != 0 && (is_mixed || !stage(|s| s.can_play())) {
             let is_lifted = !is_mixed && p.tint.is_none() && media::is_playing(p.handle) && stage(|s| s.play_masked());
             let images = if is_lifted { &self.masked_images } else { &self.grouped_images };
             images.borrow_mut().insert(p.handle);

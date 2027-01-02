@@ -234,7 +234,7 @@ impl ParticleStep {
         let mut canvas = self.canvas;
         canvas.t.tx += f64::from(by.x);
         canvas.t.ty += f64::from(by.y);
-        let mut batch = Batch::new(DisplayList::default(), false);
+        let mut batch = Batch::for_animation_step();
         match &self.playing {
             Played::Sweep(sweep, from) => if sweep.put(from + time - self.start, by) { FRAME } else { -1. },
             Played::Lit(record, lights, _) => host::part::carried(by, || Self::through(record, lights, time)),
