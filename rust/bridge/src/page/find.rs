@@ -757,6 +757,10 @@ impl Search {
         Some(w)
     }
 
+    fn opens(&self, row: &Row) -> bool {
+        self.open.iter().any(|spot| spot.list == self.scope.list && spot.key == row.key)
+    }
+
     /// Takes the next row of the list. False ends the search early.
     fn take(&mut self, row: Option<&Row>) -> bool {
         let index = self.processed;
@@ -1072,7 +1076,7 @@ impl LivePage {
                 break;
             }
             let Find { searches, kept, .. } = &mut self.find;
-            if let Some(row) = basis.as_ref().and_then(|_| kept.row(index, searches[at].glyphs)) {
+            if let Some(row) = basis.as_ref().and_then(|_| kept.row(index, searches[at].glyphs)).filter(|row| !searches[at].opens(row)) {
                 if !searches[at].take(Some(row)) {
                     break;
                 }
@@ -1102,8 +1106,7 @@ impl LivePage {
             }
             let Find { searches, kept, .. } = &mut self.find;
             searches[at].read += u32::from(row.is_some());
-            let is_open = |row: &Row| searches[at].open.iter().any(|spot| spot.list == list && spot.key == row.key);
-            if let Some(row) = row.as_ref().filter(|row| basis.is_some() && !was_asked && !is_open(row)) {
+            if let Some(row) = row.as_ref().filter(|row| basis.is_some() && !was_asked && !searches[at].opens(row)) {
                 kept.keep(index, row);
             }
             if !searches[at].take(row.as_ref()) {

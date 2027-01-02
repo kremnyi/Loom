@@ -3075,6 +3075,22 @@ fn only_one_spoiler_reveal_reaches_the_document() {
 }
 
 #[test]
+fn an_open_search_finds_the_words_of_a_spoiler_after_a_click_on_it() {
+    use loom_runtime::session::Input;
+    let words = r#"[["text": "ab"], ["text": "SECRET", "spoiler": true], ["text": "cd"]]"#;
+    let source = format!("ScrollView {{ List {{ for i in range(0, 1) key i {{ Text(spans: {words}).id(\"target\") }} }} }}");
+    let page = PointerPage::at_size(&source, 2, [400, 200], 1., 0);
+    let query = |input: &[Input<'_>]| super::queries::query(page.0, input).unwrap();
+    let next = || query(&[Input::Text("findNext"), Input::Int(4)])[..5].to_vec();
+    query(&[Input::Text("findText"), Input::Text("secret"), Input::List(&[]), Input::Bool(false)]);
+    assert_eq!(next(), [1, 0, 0, 0, 0], "complete without a match");
+    page.send(0, page.center(), &[int(1)]);
+    page.send(1, page.center(), &[vec![0], vec![1]]);
+    assert_eq!(next(), [0, 0, 0, 0, 0], "the search starts again");
+    assert_eq!(next(), [1, 1, 0, 0, 0], "complete with one match");
+}
+
+#[test]
 fn disabled_spoiler_hit_goes_to_the_row() {
     let page = PointerPage::at_size(r#"
         state taps = 0
