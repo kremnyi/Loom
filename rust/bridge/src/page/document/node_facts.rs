@@ -8,15 +8,7 @@ use loom_runtime::{
     model::{Node, Property, PropertyValue, StringId, Value},
 };
 
-pub(crate) const HOLDS_TOOLTIP: u32 = 1 << 0;
-pub(crate) const CHANGES_CONTENT: u32 = 1 << 2;
 pub(crate) const SWAPS_CONTENT: u32 = 1 << 3;
-pub(crate) const ANIMATES: u32 = 1 << 4;
-pub(crate) const MATCHES_GEOMETRY: u32 = 1 << 5;
-pub(crate) const TIMED: u32 = 1 << 6;
-pub(crate) const CUBE: u32 = 1 << 7;
-pub(crate) const TILTS: u32 = 1 << 8;
-pub(crate) const HOLDS_SCROLLS: u32 = 1 << 9;
 pub(crate) const ROWS_SIZED: u32 = 1 << 10;
 pub(crate) const ROW_KEY_IS_LOCAL: u32 = 1 << 11;
 pub(crate) const LIVE_SCROLL_STYLE: u32 = 1 << 12;
@@ -28,10 +20,7 @@ pub(crate) const HIDES_LOOSE_TEXT: u32 = 1 << 16;
 pub(crate) const HOLDS_FIELDS: u32 = 1 << 24;
 
 /// What the properties of one node say, before the kind of the node is looked at.
-const TIP: u32 = 1 << 17;
 const CONTENT: u32 = 1 << 18;
-const CHANGING: u32 = 1 << 19;
-const SCROLLS: u32 = 1 << 20;
 const FONT: u32 = 1 << 21;
 const PRIVATE: u32 = 1 << 22;
 const NODE3D: u32 = 1 << 23;
@@ -39,19 +28,7 @@ const NODE3D: u32 = 1 << 23;
 /// Looked up by the property key: a document is decoded on every first use, so each node is read once.
 static BY_KEY: [u32; 512] = {
     let mut facts = [0; 512];
-    facts[PropKey::Tooltip as usize] = TIP;
-    facts[PropKey::ContentTransition as usize] = CONTENT | CHANGING;
-    facts[PropKey::Counter as usize] = CHANGING;
-    facts[PropKey::Crossfade as usize] = CHANGING;
-    facts[PropKey::Animation as usize] = ANIMATES;
-    facts[PropKey::ColorAnimation as usize] = ANIMATES;
-    facts[PropKey::Keyframes as usize] = ANIMATES;
-    facts[PropKey::MatchedGeometry as usize] = ANIMATES | MATCHES_GEOMETRY;
-    facts[PropKey::Speed as usize] = TIMED;
-    facts[PropKey::TimeOffset as usize] = TIMED;
-    facts[PropKey::BeginTime as usize] = TIMED;
-    facts[PropKey::Cube as usize] = CUBE;
-    facts[PropKey::PointerTransform as usize] = TILTS;
+    facts[PropKey::ContentTransition as usize] = CONTENT;
     facts[PropKey::Font as usize] = FONT;
     facts[PropKey::FontWeight as usize] = FONT;
     facts[PropKey::Node3d as usize] = NODE3D;
@@ -105,8 +82,7 @@ pub(crate) fn rows_and_scrolling(document: &Document<'_>, node: &Node) -> u32 {
             };
             sized | if local { ROW_KEY_IS_LOCAL } else { 0 }
         }
-        Some(Kind::Scroll) => SCROLLS | if SCROLL_STYLE.into_iter().any(live) { LIVE_SCROLL_STYLE } else { 0 },
-        Some(Kind::HScroll | Kind::TokenField) => SCROLLS,
+        Some(Kind::Scroll) if SCROLL_STYLE.into_iter().any(live) => LIVE_SCROLL_STYLE,
         _ => 0,
     }
 }
@@ -147,10 +123,8 @@ fn holds_model(document: &Document<'_>, node: &Node) -> bool {
         })
 }
 
-/// One word of bits for each node. `HOLDS_TOOLTIP` marks a node and every node above it, `HOLDS_SCROLLS`
-/// only the nodes above.
+/// One word of bits for each node. `HOLDS_FIELDS` marks a field and every node above it.
 pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
-    let mut marked = 0;
     let mut facts: Vec<u32> = document
         .tree
         .nodes
@@ -161,13 +135,10 @@ pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
                 .fold(0, |found, property| {
                     found | BY_KEY.get(usize::from(property.key)).copied().unwrap_or(0)
                 });
-            let mut shape = rows_and_scrolling(document, node);
+            let mut facts = rows_and_scrolling(document, node);
             if Kind::from_code(node.kind).is_some_and(Kind::is_input) {
-                shape |= HOLDS_FIELDS;
+                facts |= HOLDS_FIELDS;
             }
-            marked |= found | shape;
-            let mut facts = shape
-                | found & (ANIMATES | MATCHES_GEOMETRY | TIMED | CUBE | TILTS | TIP);
             if found & FONT != 0 && Kind::from_code(node.kind) == Some(Kind::Text) {
                 facts |= STYLED_TEXT;
             }
@@ -179,9 +150,8 @@ pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
                 if is_masked || is_named { facts |= HIDES_TEXT }
                 if is_masked && !is_named && bound_slot(document, node).is_none() { facts |= HIDES_LOOSE_TEXT }
             }
-            if found & (CONTENT | CHANGING) != 0 {
+            if found & CONTENT != 0 {
                 facts |= match Kind::from_code(node.kind) {
-                    Some(Kind::Text | Kind::Image) if found & CHANGING != 0 => CHANGES_CONTENT,
                     Some(
                         Kind::Text
                         | Kind::Image
@@ -191,18 +161,15 @@ pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
                         | Kind::HList,
                     )
                     | None => 0,
-                    Some(kind) if !kind.transparent() && found & CONTENT != 0 => SWAPS_CONTENT,
+                    Some(kind) if !kind.transparent() => SWAPS_CONTENT,
                     Some(_) => 0,
                 };
             }
             facts
         })
         .collect();
-    if marked & (TIP | SCROLLS | HOLDS_FIELDS) != 0 {
+    if facts.iter().any(|facts| facts & HOLDS_FIELDS != 0) {
         mark_above(document, &mut facts);
-    }
-    for fact in &mut facts {
-        *fact &= !(TIP | SCROLLS);
     }
     facts
 }
@@ -222,22 +189,13 @@ fn mark_above(document: &Document<'_>, facts: &mut [u32]) {
         }
     }
     let above = |at: usize| Some(parents[at]).filter(|&parent| parent != NONE).map(|parent| parent as usize);
-    for i in 0..facts.len() {
-        if facts[i] & (TIP | SCROLLS | HOLDS_FIELDS) == 0 {
-            continue;
-        }
-        // A tooltip counts only on a node that the page shows: one below the root.
-        if facts[i] & TIP != 0 && (i == root || above(i).is_some()) {
-            facts[i] |= HOLDS_TOOLTIP;
-        }
-        for (mark, holds) in [(SCROLLS, HOLDS_SCROLLS), (HOLDS_FIELDS, HOLDS_FIELDS), (HOLDS_TOOLTIP, HOLDS_TOOLTIP)] {
-            let mut at = i;
-            while facts[i] & mark != 0
-                && let Some(parent) = above(at).filter(|&parent| facts[parent] & holds == 0)
-            {
-                facts[parent] |= holds;
-                at = parent;
-            }
+    for field in 0..facts.len() {
+        let mut at = field;
+        while facts[at] & HOLDS_FIELDS != 0
+            && let Some(parent) = above(at).filter(|&parent| facts[parent] & HOLDS_FIELDS == 0)
+        {
+            facts[parent] |= HOLDS_FIELDS;
+            at = parent;
         }
     }
 }

@@ -23,15 +23,7 @@ LoomBinaryRead loom_document_validate(const uint8_t *_Nonnull bytes, size_t leng
  * events with their number of arguments, the calls of actions and those of sources, each with its function and a constant
  * text, the fields that expressions read, and for each action the event that it only sends. */
 enum {
-    LOOM_NODE_HOLDS_TOOLTIP = 1u << 0,
-    LOOM_NODE_CHANGES_CONTENT = 1u << 2,
     LOOM_NODE_SWAPS_CONTENT = 1u << 3,
-    LOOM_NODE_ANIMATES = 1u << 4,
-    LOOM_NODE_MATCHES_GEOMETRY = 1u << 5,
-    LOOM_NODE_TIMED = 1u << 6,
-    LOOM_NODE_CUBE = 1u << 7,
-    LOOM_NODE_TILTS = 1u << 8,
-    LOOM_NODE_HOLDS_SCROLLS = 1u << 9,
     LOOM_NODE_ROWS_SIZED = 1u << 10,
     LOOM_NODE_ROW_KEY_IS_LOCAL = 1u << 11,
     LOOM_NODE_LIVE_SCROLL_STYLE = 1u << 12,

@@ -20,22 +20,6 @@ List {
 }
 "#;
 
-const HANDLED: &str = r#"
-state rows = [1, 2, 3]
-state shown = 0
-component Cell(title) {
-    VStack {
-        Text(title).tooltip("whole title")
-        Rect().onAppear { shown = shown + 1 }
-    }
-}
-VStack {
-    List { for r in rows key r { Cell(title: "\(r)") } }
-    List { for r in rows key r { Text("\(r)") } }
-    List { for r in rows key r { if r > 1 { HStack { Text("\(r)").onDisappear { shown = shown - 1 } } } } }
-}
-"#;
-
 fn compiled(source: &str) -> Source {
     let options = Options {
         trust: Trust::Untrusted,
@@ -53,69 +37,44 @@ fn node(kind: NodeKind, props: Vec<Prop>, children: &[i32]) -> Node {
     Node::new(kind, props, children.to_vec())
 }
 
-struct Answers {
-    tooltips: BTreeSet<usize>,
-}
-
-fn counted(nodes: &[Node], root: i32) -> Vec<u32> {
-    let mut document = compiled(HANDLED);
+fn holding_fields(nodes: &[Node], root: i32) -> Vec<usize> {
+    let mut document = compiled("Spacer()");
     document.nodes = nodes.to_vec();
     document.root = root;
     let bytes = document.encoded().unwrap();
-    super::node_facts::nodes(&decode(&bytes, DecodeProfile::Bundled).unwrap())
+    let flags = super::node_facts::nodes(&decode(&bytes, DecodeProfile::Bundled).unwrap());
+    (0..flags.len()).filter(|&at| flags[at] & super::node_facts::HOLDS_FIELDS != 0).collect()
 }
 
-fn using(nodes: &[Node], fact: u32) -> Vec<i32> {
-    let flags = counted(nodes, 0);
-    (0..flags.len()).filter(|&at| flags[at] & fact != 0).map(|at| at as i32).collect()
-}
-
-fn answers(nodes: &[Node], root: i32) -> Answers {
-    let flags = counted(nodes, root);
-    Answers {
-        tooltips: (0..flags.len()).filter(|&at| flags[at] & super::node_facts::HOLDS_TOOLTIP != 0).collect(),
-    }
-}
-
-fn holds(nodes: &[Node], start: usize, keys: &[PropKey]) -> bool {
-    fn visit(nodes: &[Node], at: usize, keys: &[PropKey], seen: &mut BTreeSet<usize>) -> bool {
-        at < nodes.len()
-            && seen.insert(at)
-            && (keys.iter().any(|&key| nodes[at].prop(key).is_some())
-                || nodes[at]
-                    .children
-                    .iter()
-                    .any(|&child| visit(nodes, child as usize, keys, seen)))
-    }
-    visit(nodes, start, keys, &mut BTreeSet::new())
+fn set_properties(decoded: &loom_runtime::document::Document<'_>) -> BTreeSet<u16> {
+    let words = super::tables::tail(decoded);
+    (0..(words.len() - 2) as u16 * 32)
+        .filter(|&key| words[2 + usize::from(key / 32)] & 1 << (key % 32) != 0)
+        .collect()
 }
 
 #[test]
-fn every_counted_modifier_has_the_answer_of_a_walk_over_the_nodes() {
-    use super::node_facts::{ANIMATES, CUBE, MATCHES_GEOMETRY, TILTS, TIMED};
+fn a_page_names_the_modifiers_that_it_uses_and_no_others() {
     use PropKey::*;
-    let nodes = compiled(concat!(
-        "state on = false\n",
-        "VStack { Text(\"a\").animation(on) Text(\"b\").matchedGeometry(\"m\") Rect().cube() ",
-        "Rect().pointerTransform() Text(\"c\") Image(\"d\").speed(2) }"
-    ))
-    .nodes;
-    let rows = compiled(ROWS);
-    let facts: [(u32, usize, &[PropKey]); 5] = [
-        (ANIMATES, 2, &[Animation, ColorAnimation, Keyframes, MatchedGeometry]),
-        (MATCHES_GEOMETRY, 1, &[MatchedGeometry]),
-        (TIMED, 1, &[Speed, TimeOffset, BeginTime]),
-        (CUBE, 1, &[Cube]),
-        (TILTS, 1, &[PointerTransform]),
+    let handler = |name: &str| format!("state n = 0\nVStack {{ Text(\"a\").{name} {{ n = 1 }} }}");
+    let cases: [(String, &[PropKey], &[PropKey]); 4] = [
+        (
+            ROWS.to_owned(),
+            &[Sticky, ContentTransition, Crossfade, ZIndex, Opacity, Padding, Text],
+            &[Blend, Mask, Cube, Animation, Tooltip, Secure, RowPin, FlightTarget],
+        ),
+        (handler("onAppear"), &[OnAppear], &[OnDisappear, RowPin]),
+        (handler("onDisappear"), &[OnDisappear], &[OnAppear, RowPin]),
+        (handler("onTap"), &[OnTap], &[OnAppear, OnDisappear, RowPin]),
     ];
-    for (fact, count, keys) in facts {
-        let expected: Vec<i32> = (0..nodes.len() as i32)
-            .filter(|&at| keys.iter().any(|&key| nodes[at as usize].prop(key).is_some()))
-            .collect();
-        let actual = using(&nodes, fact);
-        assert_eq!(actual.len(), count, "{keys:?}");
-        assert_eq!(actual, expected, "{keys:?}");
-        assert!(using(&rows.nodes, fact).is_empty(), "{keys:?}");
+    for (source, used, unused) in cases {
+        let bytes = compiled(&source).encoded().unwrap();
+        let set = set_properties(&decode(&bytes, DecodeProfile::Bundled).unwrap());
+        for (keys, expected) in [(used, true), (unused, false)] {
+            for &key in keys {
+                assert_eq!(set.contains(&(key as u16)), expected, "{key:?} in {source}");
+            }
+        }
     }
 }
 
@@ -139,13 +98,9 @@ fn a_document_says_which_properties_it_sets_and_which_text_has_its_own_font() {
         let document = compiled(source);
         let bytes = document.encoded().unwrap();
         let decoded = decode(&bytes, DecodeProfile::Bundled).unwrap();
-        let words = super::tables::tail(&decoded);
-        let set: BTreeSet<u16> = (0..(words.len() - 2) as u16 * 32)
-            .filter(|&key| words[2 + usize::from(key / 32)] & 1 << (key % 32) != 0)
-            .collect();
         let walked: BTreeSet<u16> =
             document.nodes.iter().flat_map(|node| node.props.iter().map(|prop| prop.key as u16)).collect();
-        assert_eq!(set, walked, "{source}");
+        assert_eq!(set_properties(&decoded), walked, "{source}");
         super::node_facts::nodes(&decoded).iter().filter(|&&facts| facts & STYLED_TEXT != 0).count()
     };
     assert_eq!(marked(ROWS), 0);
@@ -230,42 +185,6 @@ fn a_secure_field_marks_the_slot_it_writes() {
 }
 
 #[test]
-fn tooltip_answers_match_a_walk() {
-    use PropKey::{OnAppear, Tooltip};
-    let assert_walked = |nodes: &[Node], root: i32| {
-        let found = answers(nodes, root);
-        for at in 0..nodes.len() {
-            assert_eq!(
-                found.tooltips.contains(&at),
-                holds(nodes, at, &[Tooltip]),
-                "{at}"
-            );
-        }
-        found
-    };
-    let source = compiled(HANDLED);
-    let tooltips = assert_walked(&source.nodes, source.root).tooltips;
-    assert!(tooltips.contains(&(source.root as usize)));
-    assert!(tooltips.len() < source.nodes.len());
-    let bytes = source.encoded().unwrap();
-    let decoded = decode(&bytes, DecodeProfile::Bundled).unwrap();
-    let flags = super::node_facts::nodes(&decoded);
-    let restored: BTreeSet<_> = (0..flags.len())
-        .filter(|&at| flags[at] & super::node_facts::HOLDS_TOOLTIP != 0)
-        .collect();
-    assert_eq!(restored, tooltips);
-    let rows = compiled(ROWS);
-    assert!(answers(&rows.nodes, rows.root).tooltips.is_empty());
-    let mut edited = source.nodes;
-    for node in &mut edited {
-        node.props
-            .retain(|prop| ![OnAppear, Tooltip].contains(&prop.key));
-    }
-    let found = assert_walked(&edited, source.root);
-    assert!(found.tooltips.is_empty());
-}
-
-#[test]
 fn nodes_tell_which_fields_can_hide_their_text() {
     use super::node_facts::{HIDES_LOOSE_TEXT, HIDES_TEXT};
     let facts = |field: &str| {
@@ -291,7 +210,7 @@ fn nodes_tell_which_fields_can_hide_their_text() {
 
 #[test]
 fn nodes_tell_what_lists_and_scroll_areas_need_from_a_host() {
-    use super::node_facts::{HOLDS_SCROLLS, LIVE_SCROLL_STYLE, ROW_KEY_IS_LOCAL, ROWS_SIZED};
+    use super::node_facts::{LIVE_SCROLL_STYLE, ROW_KEY_IS_LOCAL, ROWS_SIZED};
     let flags = |source: &str| {
         let document = compiled(source);
         let bytes = document.encoded().unwrap();
@@ -300,11 +219,12 @@ fn nodes_tell_what_lists_and_scroll_areas_need_from_a_host() {
             .zip(document.nodes.iter().map(|node| node.kind))
             .collect::<Vec<_>>()
     };
-    let areas = flags("VStack { HStack { Text(\"a\") } Group { if true { ScrollView(.horizontal) { Text(\"b\") } } } }");
-    for (facts, kind) in &areas {
-        let holds = matches!(kind, NodeKind::Vstack | NodeKind::Group | NodeKind::Conditional);
-        assert_eq!(facts & HOLDS_SCROLLS != 0, holds, "{kind:?}");
-        assert_eq!(facts & LIVE_SCROLL_STYLE, 0);
+    for (shown, live) in [("shown", vec![NodeKind::Scroll]), ("false", vec![])] {
+        let areas = flags(&format!(
+            "state shown = true\nVStack {{ ScrollView {{ Text(\"a\") }}.scrollIndicators({shown}) ScrollView(.horizontal) {{ Text(\"b\") }} }}"
+        ));
+        let found = areas.into_iter().filter(|(facts, _)| facts & LIVE_SCROLL_STYLE != 0);
+        assert_eq!(found.map(|(_, kind)| kind).collect::<Vec<_>>(), live, "{shown}");
     }
     let list = |source: &str| {
         flags(source)
@@ -352,30 +272,23 @@ fn every_node_above_a_field_says_that_it_holds_one() {
 
 #[test]
 fn a_node_outside_the_page_takes_no_child_from_it() {
-    use super::node_facts::{HOLDS_FIELDS, HOLDS_SCROLLS, HOLDS_TOOLTIP};
-    let tip = Prop { key: PropKey::Tooltip, value: PropValue::Constant(Value::string("tip")) };
     let nodes = [
-        node(NodeKind::TextField, vec![tip], &[]),
+        node(NodeKind::TextField, vec![], &[]),
         node(NodeKind::Scroll, vec![], &[0]),
         node(NodeKind::List, vec![], &[1]),
         node(NodeKind::Vstack, vec![], &[0, 1]),
     ];
-    let flags = counted(&nodes, 2);
-    let holding = |fact| (0..flags.len()).filter(|&at| flags[at] & fact != 0).collect::<Vec<_>>();
-    assert_eq!(holding(HOLDS_TOOLTIP), [0, 1, 2]);
-    assert_eq!(holding(HOLDS_FIELDS), [0, 1, 2]);
-    assert_eq!(holding(HOLDS_SCROLLS), [2]);
+    assert_eq!(holding_fields(&nodes, 2), [0, 1, 2]);
 }
 
 #[test]
 fn nodes_outside_the_page_hold_nothing_of_it() {
-    let tip = Prop { key: PropKey::Tooltip, value: PropValue::Constant(Value::string("tip")) };
     let nodes = [
-        node(NodeKind::Vstack, vec![tip], &[1]),
-        node(NodeKind::Vstack, vec![], &[0]),
+        node(NodeKind::Vstack, vec![], &[1]),
+        node(NodeKind::TextField, vec![], &[0]),
         node(NodeKind::Spacer, vec![], &[]),
     ];
-    assert_eq!(answers(&nodes, 2).tooltips, BTreeSet::new());
+    assert_eq!(holding_fields(&nodes, 2), [1]);
 }
 
 #[test]
