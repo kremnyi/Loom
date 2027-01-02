@@ -162,6 +162,49 @@ fn a_picker_in_the_chrome_of_a_component_changes_the_time_of_its_page() {
 }
 
 #[test]
+fn a_wrapped_picker_reports_focus_once_across_its_parts() {
+    let mut screen = show(r#"
+        component Clock(time) { ZStack { TimePicker(time: time).frame(width: 120, height: 30) } }
+        VStack(spacing: 0) {
+            Clock(time: ["hours": 9, "minutes": 5]).id("from").onFocus { emit("focus", focused, responder, animated) }
+            TextField("Name").frame(width: 120, height: 30)
+        }"#);
+    screen.tap_field(0);
+    assert_eq!(screen.take(), ["focus true true true"]);
+    screen.traverse(true);
+    assert!(screen.fields()[1].is_focused);
+    screen.tap_field(0);
+    screen.press_key("right");
+    assert!(screen.take().is_empty());
+    screen.traverse(true);
+    assert_eq!(screen.take(), ["focus false false true"]);
+    screen.traverse(false);
+    screen.press_key("escape");
+    assert_eq!(screen.take(), ["focus true true true", "focus false false true"]);
+}
+
+#[test]
+fn a_picker_removed_by_its_edit_reports_losing_focus_once() {
+    let mut screen = show(r#"
+        state shown = true
+        VStack {
+            if shown {
+                TimePicker(time: ["hours": 9, "minutes": 5]).frame(width: 120, height: 30)
+                    .onFocus { if !focused { emit("left", shown, responder, animated) } }
+                    .onChange { shown = false }
+            }
+        }"#);
+    screen.tap_field(0);
+    assert!(screen.edits());
+    assert!(screen.take().is_empty());
+    screen.write("1");
+    assert!(!screen.edits());
+    assert_eq!(screen.take(), ["left false false true"]);
+    screen.frame();
+    assert!(screen.take().is_empty());
+}
+
+#[test]
 fn digits_replace_then_append_and_move_on() {
     let mut screen = open(NINE);
     screen.tap_field(0);
