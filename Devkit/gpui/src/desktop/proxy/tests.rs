@@ -604,3 +604,14 @@ fn a_new_changed_or_replaced_settings_file_is_reported() {
     assert!(reports.recv_timeout(Duration::from_millis(500)).is_err());
     assert!(follow(false, files, || {}).is_none());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn proxy_observation_starts_replaces_and_stops_cleanly() {
+    extern "C" fn changed() {}
+    for _ in 0..2 {
+        loom_proxy_observe(Some(changed));
+        loom_proxy_observe(None);
+        assert!(lock(&WATCH).is_none());
+    }
+}

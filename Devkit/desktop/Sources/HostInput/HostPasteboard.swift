@@ -6,9 +6,11 @@ import PlatformServices
 public final class HostPasteboard: PlatformPasteboard {
     private static let shared = HostPasteboard()
     private static let calls = NSLock()
-    private static let scheduleLock = NSLock()
     private static var received: Data?
+    #if os(Linux)
+    private static let scheduleLock = NSLock()
     private static var scheduler: (@escaping () -> Void) -> Void = HostMainQueue.async
+    #endif
 
     private init() {}
 
@@ -37,11 +39,7 @@ public final class HostPasteboard: PlatformPasteboard {
 
     public var filePaths: [String]? {
         let files = itemContents().files
-        #if os(Windows)
-        return files.isEmpty ? nil : files.compactMap(Self.windowsPath)
-        #else
         return files.isEmpty ? nil : files.map(\.path)
-        #endif
     }
 
     package static func windowsPath(_ url: URL) -> String? {
@@ -56,7 +54,7 @@ public final class HostPasteboard: PlatformPasteboard {
 
     public var pasteboardItems: [PlatformPasteboardItem] {
         let (types, files) = itemContents()
-        if !files.isEmpty { return files.map { PlatformPasteboardItem(types: types, fileURL: $0) } }
+        if !files.isEmpty { return files.map { PlatformPasteboardItem(types: types, fileURL: URL(fileURLWithPath: $0.path, isDirectory: $0.isDirectory)) } }
         return types.isEmpty ? [] : [PlatformPasteboardItem(types: types, fileURL: nil)]
     }
 
@@ -84,11 +82,9 @@ public final class HostPasteboard: PlatformPasteboard {
     public func write(fileURLs: [URL], images: [PlatformImage]) -> Bool { prepareWrite(fileURLs: fileURLs, images: images)() }
 
     public func prepareWrite(fileURLs: [URL], images: [PlatformImage]) -> () -> Bool {
-        let files = fileURLs.filter(\.isFileURL)
-        let encoded = images.first.flatMap(Self.png)
-        guard !files.isEmpty || encoded != nil else { return { false } }
-        let packedFiles = Self.pack(files: files)
-        let pngBytes = encoded.map { [UInt8]($0) } ?? []
+        let packedFiles = Self.pack(files: fileURLs.filter(\.isFileURL))
+        let pngBytes = images.first.flatMap(Self.png).map { [UInt8]($0) } ?? []
+        guard !packedFiles.isEmpty || !pngBytes.isEmpty else { return { false } }
         return { Self.finish { loom_pasteboard_write_bytes(packedFiles, packedFiles.count, pngBytes, pngBytes.count) } == true }
     }
 
@@ -101,12 +97,9 @@ public final class HostPasteboard: PlatformPasteboard {
         Self.take { Self.finish { loom_pasteboard_read(type.rawValue, text) { HostPasteboard.store($0) } } == true }
     }
 
-    private func itemContents() -> (types: [PlatformPasteboardType], files: [URL]) {
-        let raw = Self.take {
-            _ = Self.finish { loom_pasteboard_query_bytes(nil, 0) { HostPasteboard.store($0) } }
-            return true
-        }
-        return raw.map { Self.unpackItems([UInt8]($0)) } ?? ([], [])
+    private func itemContents() -> (types: [PlatformPasteboardType], files: [(path: String, isDirectory: Bool)]) {
+        let raw = Self.take { Self.finish { loom_pasteboard_query_bytes(nil, 0) { HostPasteboard.store($0) } } != nil }
+        return raw.map { Self.unpackItems([UInt8]($0)) } ?? (types: [], files: [])
     }
 
     private static func take(_ read: () -> Bool) -> Data? {
@@ -130,64 +123,55 @@ public final class HostPasteboard: PlatformPasteboard {
         received = bytes.length == 0 ? Data() : Data(bytes: bytes.data, count: bytes.length)
     }
 
-    private static func appendLength(_ count: Int, to out: inout [UInt8]) {
-        let n = UInt32(count)
-        out.append(contentsOf: [UInt8(n & 255), UInt8((n >> 8) & 255), UInt8((n >> 16) & 255), UInt8(n >> 24)])
+    private static func append(_ text: String, to out: inout [UInt8]) {
+        let utf8 = Array(text.utf8)
+        let count = UInt32(utf8.count)
+        out.append(contentsOf: [UInt8(count & 255), UInt8((count >> 8) & 255), UInt8((count >> 16) & 255), UInt8(count >> 24)])
+        out.append(contentsOf: utf8)
     }
 
     private static func pack(_ strings: [String]) -> [UInt8] {
-        strings.reduce(into: []) { out, text in
-            let utf8 = Array(text.utf8)
-            appendLength(utf8.count, to: &out)
-            out.append(contentsOf: utf8)
-        }
+        strings.reduce(into: []) { append($1, to: &$0) }
     }
 
     private static func pack(files: [URL]) -> [UInt8] {
         files.reduce(into: []) { out, url in
-            #if os(Windows)
-            let utf8 = Array((windowsPath(url) ?? url.path).utf8)
-            #else
-            let utf8 = Array(url.path.utf8)
-            #endif
             out.append(url.hasDirectoryPath ? 1 : 0)
-            appendLength(utf8.count, to: &out)
-            out.append(contentsOf: utf8)
+            #if os(Windows)
+            append(url.absoluteString, to: &out)
+            #else
+            append(url.path, to: &out)
+            #endif
         }
     }
 
-    private static func unpackItems(_ bytes: [UInt8]) -> ([PlatformPasteboardType], [URL]) {
-        var offset = 0
+    private static func unpackItems(_ bytes: [UInt8]) -> (types: [PlatformPasteboardType], files: [(path: String, isDirectory: Bool)]) {
+        var rest = bytes[...]
         func readCount() -> Int? {
-            guard offset + 4 <= bytes.count else { return nil }
-            let n = UInt32(bytes[offset]) | (UInt32(bytes[offset + 1]) << 8) | (UInt32(bytes[offset + 2]) << 16) | (UInt32(bytes[offset + 3]) << 24)
-            offset += 4
+            guard rest.count >= 4 else { return nil }
+            let n = rest.prefix(4).enumerated().reduce(UInt32(0)) { $0 | (UInt32($1.element) << ($1.offset * 8)) }
+            rest = rest.dropFirst(4)
             return Int(n)
         }
         func readString() -> String? {
-            guard let length = readCount(), offset + length <= bytes.count else { return nil }
-            let text = String(decoding: bytes[offset..<(offset + length)], as: UTF8.self)
-            offset += length
-            return text
+            guard let length = readCount(), rest.count >= length else {
+                rest = rest[rest.endIndex...]
+                return nil
+            }
+            defer { rest = rest.dropFirst(length) }
+            return String(decoding: rest.prefix(length), as: UTF8.self)
         }
-        guard let typeCount = readCount() else { return ([], []) }
-        var types: [PlatformPasteboardType] = []
-        types.reserveCapacity(typeCount)
-        for _ in 0..<typeCount {
-            guard let name = readString() else { return (types, []) }
-            types.append(PlatformPasteboardType(name))
+        func readList<T>(_ item: () -> T?) -> [T] {
+            guard let count = readCount() else { return [] }
+            var out: [T] = []
+            for _ in 0 ..< count {
+                guard let value = item() else { break }
+                out.append(value)
+            }
+            return out
         }
-        guard let fileCount = readCount() else { return (types, []) }
-        var files: [URL] = []
-        files.reserveCapacity(fileCount)
-        for _ in 0..<fileCount {
-            guard offset < bytes.count else { return (types, files) }
-            let isDirectory = bytes[offset] != 0
-            offset += 1
-            guard let path = readString() else { return (types, files) }
-            files.append(URL(fileURLWithPath: path, isDirectory: isDirectory))
-        }
-        return (types, files)
+        return (readList { readString().map { PlatformPasteboardType($0) } },
+                readList { rest.popFirst().flatMap { flag in readString().map { ($0, flag != 0) } } })
     }
 }
 #endif

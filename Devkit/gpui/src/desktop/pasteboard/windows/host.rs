@@ -24,6 +24,9 @@ fn names(kinds: &[String]) -> Vec<&str> {
 }
 
 fn address(path: &str) -> String {
+    if path.as_bytes().get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"file:")) {
+        return path.to_owned();
+    }
     let path = path.replace('/', "\\");
     let rooted = path.strip_prefix('\\').filter(|rest| !rest.starts_with('\\'));
     types::address(rooted.unwrap_or(&path))
@@ -115,11 +118,16 @@ mod tests {
             ("C:\\dir\\a.txt", "file:///C:/dir/a.txt", "C:\\dir\\a.txt"),
             ("\\\\server\\share\\a b", "file:////server/share/a%20b", "\\\\server\\share\\a b"),
             ("/C:/dir/a.txt", "file:///C:/dir/a.txt", "C:\\dir\\a.txt"),
+            ("C:/東京/a.txt", "file:///C:/%E6%9D%B1%E4%BA%AC/a.txt", "C:\\東京\\a.txt"),
+            ("file:///C:/Documents/%F0%9F%9A%80%20two.doc", "file:///C:/Documents/%F0%9F%9A%80%20two.doc", "C:\\Documents\\🚀 two.doc"),
+            ("file://server/share/a%20b", "file://server/share/a%20b", "\\\\server\\share\\a b"),
+            ("file://localhost/C:/photo.jpg", "file://localhost/C:/photo.jpg", "C:\\photo.jpg"),
+            ("FILE:/c:/a", "FILE:/c:/a", "c:\\a"),
         ] {
             assert_eq!(address(path), link);
             assert_eq!(file_path(link.as_bytes()).as_deref(), Some(back));
         }
-        for path in ["/share/a.txt", "/C:", "dir/a.txt", ""] {
+        for path in ["/share/a.txt", "/C:", "dir/a.txt", "", "file:///relative", "file:///C:/a?q=1", "file://host%5Cdir/share/a"] {
             assert_eq!(file_path(address(path).as_bytes()), None, "{path}");
         }
     }

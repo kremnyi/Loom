@@ -279,4 +279,24 @@ mod tests {
         crate::desktop::stage::loom_cursor(u32::MAX, true);
         assert_eq!(POINTER.with_borrow(|p| (p.asked, p.held)), (None, None));
     }
+
+    #[test]
+    fn cursor_kinds_map_to_their_gpui_styles() {
+        assert_eq!(style(0), CursorStyle::Arrow);
+        assert_eq!(style(1), CursorStyle::PointingHand);
+        assert_eq!(style(2), CursorStyle::IBeam);
+        assert_eq!(style(3), CursorStyle::ResizeLeftRight);
+        assert_eq!(style(4), CursorStyle::ResizeUpDown);
+        assert_eq!(style(7), CursorStyle::Crosshair);
+        assert_eq!(style(8), CursorStyle::OperationNotAllowed);
+        assert_eq!(style(10), CursorStyle::ContextualMenu);
+        assert_eq!(style(11), CursorStyle::ResizeUpLeftDownRight);
+        assert_eq!(style(12), CursorStyle::ResizeUpRightDownLeft);
+        assert_eq!(style(999), CursorStyle::Arrow);
+        if cfg!(target_os = "windows") {
+            assert_eq!([style(5), style(6), style(9)], [CursorStyle::PointingHand; 3]);
+        } else {
+            assert_eq!([style(5), style(6), style(9)], [CursorStyle::OpenHand, CursorStyle::ClosedHand, CursorStyle::DragCopy]);
+        }
+    }
 }

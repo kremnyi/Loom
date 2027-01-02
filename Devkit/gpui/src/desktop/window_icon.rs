@@ -170,4 +170,20 @@ mod tests {
         assert_eq!(straight([1, 0, 0, 0]), 0);
         assert_eq!(straight([200, 100, 50, 0]), 0);
     }
+
+    #[test]
+    fn a_pushed_icon_replaces_and_clears_the_current_icon() {
+        let before = CHANGE.get();
+        let bytes = [1u8, 2, 3, 4, 5, 6, 7, 8];
+        loom_window_icon_push(2, 1, (&bytes[..]).into());
+        assert_eq!(CHANGE.get(), before + 1);
+        ICON.with_borrow(|icon| {
+            let icon = icon.as_ref().unwrap();
+            assert_eq!(icon.dimensions(), (2, 1));
+            assert_eq!(icon.as_raw().as_slice(), &bytes);
+        });
+        loom_window_icon_push(0, 0, (&[][..]).into());
+        assert_eq!(CHANGE.get(), before + 2);
+        ICON.with_borrow(|icon| assert!(icon.is_none()));
+    }
 }

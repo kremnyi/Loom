@@ -128,4 +128,16 @@ pub mod tests {
         assert!(!loom_movie_pixels(picture.as_slice().into(), format, vec![0; 124].as_mut_slice().into()));
         assert!(!loom_movie_pixels(picture[1..].into(), format, vec![0; 128].as_mut_slice().into()));
     }
+
+    #[test]
+    fn a_bt601_full_range_quarter_turn_matches_and_odd_sides_fail() {
+        let format = LoomMovieFormat { width: 64, height: 32, turn: 1, bt601: true, full_range: true, ..EMPTY };
+        let mut planes = vec![120u8; 64 * 32];
+        planes.resize(64 * 32 + 32 * 32, 160);
+        let mut pixels = vec![0u8; 32 * 64 * 4];
+        assert!(loom_movie_pixels(planes.as_slice().into(), format, pixels.as_mut_slice().into()));
+        assert_eq!(&pixels[..4], &[165, 86, 177, 255]);
+        let odd = LoomMovieFormat { width: 5, height: 4, ..EMPTY };
+        assert!(!loom_movie_pixels(vec![0u8; 32].as_slice().into(), odd, vec![0u8; 5 * 4 * 4].as_mut_slice().into()));
+    }
 }

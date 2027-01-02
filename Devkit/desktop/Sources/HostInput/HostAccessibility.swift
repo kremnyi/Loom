@@ -48,11 +48,12 @@ public final class HostAccessibility: PlatformAccessibility {
     }
 
     public func announce(_ text: String) {
+        guard voiceOverEnabled else { return }
         var units = 0
         let spoken = text.filter { $0 != "\0" }.trimmingCharacters(in: .whitespacesAndNewlines).prefix {
             units += $0.utf16.count
             return units <= 1024
         }
-        if voiceOverEnabled, !spoken.isEmpty { HostMainQueue.async { Self.speak(String(spoken)) } }
+        if !spoken.isEmpty { HostMainQueue.async { Self.speak(String(spoken)) } }
     }
 }
