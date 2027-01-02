@@ -221,16 +221,20 @@ impl<F: Field<N>, const N: usize> Group<F, N> {
         if order.multiply(&s, &inverse) != unit {
             return None;
         }
-        let first = order.multiply(&order.reduce(hash), &inverse);
-        let first = self.digits(&first, 7);
-        let second = self.digits(&order.multiply(&r, &inverse), 5);
-        let entries: Vec<_> = odd(key, 8).into_iter().map(entry).collect();
+        let first_val = order.multiply(&order.reduce(hash), &inverse);
+        let second_val = order.multiply(&r, &inverse);
+        let bits = self.size * 8;
+        let mut first_buf = [0i32; 529];
+        let mut second_buf = [0i32; 529];
+        let first = self.digits_into(&first_val, 7, &mut first_buf[..bits + 1]);
+        let second = self.digits_into(&second_val, 5, &mut second_buf[..bits + 1]);
+        let entries = odd_entries(key);
         let mut sum = Point {
             x: F::ONE,
             y: F::ONE,
             z: F::ZERO,
         };
-        for (&first, &second) in first.iter().zip(&second).rev() {
+        for (&first, &second) in first.iter().zip(second).rev() {
             if sum.z != F::ZERO {
                 sum = double(sum);
             }
@@ -255,13 +259,12 @@ impl<F: Field<N>, const N: usize> Group<F, N> {
         )
     }
 
-    fn digits(&self, value: &[u64; N], width: usize) -> Vec<i32> {
+    fn digits_into<'a>(&self, value: &[u64; N], width: usize, result: &'a mut [i32]) -> &'a [i32] {
         let bits = self.size * 8;
         let at = |index: usize| match index < bits {
             true => (value[index / 64] >> (index % 64) & 1) as i32,
             false => 0,
         };
-        let mut result = vec![0; bits + 1];
         let (mut carry, mut bit) = (0, 0);
         while bit <= bits {
             if at(bit) + carry != 1 {
@@ -309,6 +312,18 @@ fn odd<F: Field<N>, const N: usize>(point: Point<F>, count: usize) -> Vec<Point<
     })
     .take(count)
     .collect()
+}
+
+fn odd_entries<F: Field<N>, const N: usize>(point: Point<F>) -> [Entry<F>; 8] {
+    let step = entry(double(point));
+    let mut current = point;
+    std::array::from_fn(|index| {
+        let out = entry(current);
+        if index < 7 {
+            current = join(current, step.point, Some(&step));
+        }
+        out
+    })
 }
 
 fn flat<F: Field<N>, const N: usize>(points: &[Point<F>]) -> Vec<Point<F>> {
