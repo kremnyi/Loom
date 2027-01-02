@@ -44,7 +44,7 @@ pub(super) fn compile<const N: usize>(p: &Program, prices: &[u64]) -> Result<Mac
         b.globals.push(at);
         let n = t.element().components();
         for (k, v) in values.iter().enumerate() {
-            let src = b.expr(v, 1)?;
+            let (src, _) = b.expr(v, 1)?;
             b.copy(at + k * n, src, n);
         }
     }
@@ -315,9 +315,6 @@ impl Builder<'_> {
         self.literals.insert(x.to_bits(), at);
         Ok(at)
     }
-    fn ty(&self, e: &Expr) -> Result<Type> {
-        self.p.type_of(e, self.frames.len())
-    }
     fn emit(&mut self, op: Op, dst: usize, n: usize, stable: bool) {
         if stable {
             self.stable[dst..dst + n].fill(true);
@@ -344,23 +341,24 @@ impl Builder<'_> {
             match s {
                 Stmt::Assign(slot, path, e) => {
                     let dst = self.locals[*slot];
-                    let n = self.ty(e)?.components();
                     let start = self.code.len();
                     let mut steps = Vec::new();
                     let mut t = self.p.functions[self.frames.len()].locals[*slot];
                     for step in path {
                         if let PathStep::Index(i) = step {
+                            let (at, index_ty) = self.expr(i, d + 1)?;
                             steps.push(Index {
-                                at: self.expr(i, d + 1)?,
+                                at,
                                 last: t.len_for_index() - 1,
                                 width: t.element().components(),
-                                unsigned: self.ty(i)?.scalar == Scalar::Uint,
+                                unsigned: index_ty.scalar == Scalar::Uint,
                             });
                             t = t.element();
                         }
                     }
                     let index_ops = self.code.len() - start;
-                    let src = self.expr(e, d + 1)?;
+                    let (src, expr_ty) = self.expr(e, d + 1)?;
+                    let n = expr_ty.components();
                     if index_ops != 0 {
                         self.code[start..].rotate_left(index_ops);
                     }
@@ -392,7 +390,7 @@ impl Builder<'_> {
                 }
                 Stmt::Branch(c, a, b) => {
                     self.cost += 1.;
-                    let cond = self.expr(c, d + 1)?;
+                    let (cond, _) = self.expr(c, d + 1)?;
                     let pc = self.code.len();
                     self.code.push(Op::Result);
                     let prev_dyn = self.in_dynamic_control;
@@ -457,7 +455,7 @@ impl Builder<'_> {
                     let width = self.p.functions[self.frames.len()].returns.components();
                     self.cost += (1 + width) as f64;
                     if let Some(e) = e {
-                        let src = self.expr(e, d + 1)?;
+                        let (src, _) = self.expr(e, d + 1)?;
                         self.code.push(Op::Store(self.result, src, width))
                     }
                     self.code.push(Op::Result);
@@ -475,60 +473,62 @@ impl Builder<'_> {
         }
         Ok(())
     }
-    fn gated(&mut self, cond: usize, yes: bool, e: &Expr, d: usize) -> Result<usize> {
+    fn gated(&mut self, cond: usize, yes: bool, e: &Expr, d: usize) -> Result<(usize, Type)> {
         if self.in_entry_top() && self.stable[cond] && self.expr_is_stable(e) {
             let pc = self.prepare.len();
             self.prepare.push((self.owner, Op::Result));
-            let at = self.expr(e, d)?;
+            let res = self.expr(e, d)?;
             if self.prepare.len() == pc + 1 {
                 self.prepare.pop();
             } else {
                 self.prepare[pc].1 = Op::Gate { cond, yes, skip: self.prepare.len() - pc - 1 };
             }
-            return Ok(at);
+            return Ok(res);
         }
         let pc = self.code.len();
         self.code.push(Op::Result);
         let prev_dyn = self.in_dynamic_control;
         self.in_dynamic_control = true;
-        let at = self.expr(e, d)?;
+        let res = self.expr(e, d)?;
         self.in_dynamic_control = prev_dyn;
         if self.code.len() == pc + 1 {
             self.code.pop();
         } else {
             self.code[pc] = Op::Gate { cond, yes, skip: self.code.len() - pc - 1 }
         }
-        Ok(at)
+        Ok(res)
     }
-    fn expr(&mut self, e: &Expr, depth: usize) -> Result<usize> {
+    fn expr(&mut self, e: &Expr, depth: usize) -> Result<(usize, Type)> {
         self.deepest = self.deepest.max(depth);
         let d = depth + 1;
         match e {
-            Expr::Float(v) => self.literal(*v),
-            Expr::Int(i) => self.literal(f32::from_bits(*i as u32)),
-            Expr::Uint(i) => self.literal(f32::from_bits(*i)),
-            Expr::Bool(b) => self.literal(*b as u8 as f32),
+            Expr::Float(v) => Ok((self.literal(*v)?, Type::FLOAT)),
+            Expr::Int(i) => Ok((self.literal(f32::from_bits(*i as u32))?, Type::INT)),
+            Expr::Uint(i) => Ok((self.literal(f32::from_bits(*i))?, Type::UINT)),
+            Expr::Bool(b) => Ok((self.literal(*b as u8 as f32)?, Type::BOOL)),
             Expr::Local(i) => {
+                let ty = self.p.functions[self.frames.len()].locals[*i];
                 if let Some(v) = self.const_locals[*i] {
                     let saved = self.charged;
                     let saved_cost = self.cost;
                     let at = self.literal(f32::from_bits(v as u32))?;
                     self.charged = saved;
                     self.cost = saved_cost;
-                    return Ok(at);
+                    return Ok((at, ty));
                 }
                 self.read[*i] = true;
-                Ok(self.locals[*i])
+                Ok((self.locals[*i], ty))
             }
-            Expr::Global(i) => Ok(self.globals[*i]),
+            Expr::Global(i) => Ok((self.globals[*i], self.p.globals[*i])),
             Expr::Input(i) => {
                 let id = *i as usize;
+                let ty = i.ty();
                 if let Some(at) = self.inputs[id] {
-                    return Ok(at);
+                    return Ok((at, ty));
                 }
-                let at = self.reserve(i.ty().components(), !varying(*i));
+                let at = self.reserve(ty.components(), !varying(*i));
                 self.inputs[id] = Some(at);
-                Ok(at)
+                Ok((at, ty))
             }
             Expr::Argument(i) => {
                 let constant = match **i {
@@ -540,11 +540,11 @@ impl Builder<'_> {
                     self.deepest = self.deepest.max(d);
                     self.charge(5)?;
                     if let Some(at) = self.arguments[k] {
-                        return Ok(at);
+                        return Ok((at, Type::FLOAT4));
                     }
                     let at = self.reserve(4, true);
                     self.arguments[k] = Some(at);
-                    return Ok(at);
+                    return Ok((at, Type::FLOAT4));
                 }
                 let base = if let Some(at) = self.dynamic_arguments {
                     at
@@ -563,33 +563,33 @@ impl Builder<'_> {
                     self.dynamic_arguments = Some(at);
                     at
                 };
-                let at = self.expr(i, d)?;
-                let index = Index { at, last: 7, width: 4, unsigned: self.ty(i)?.scalar == Scalar::Uint };
+                let (at, index_ty) = self.expr(i, d)?;
+                let index = Index { at, last: 7, width: 4, unsigned: index_ty.scalar == Scalar::Uint };
                 let dst = self.alloc(4)?;
                 self.emit(Op::Gather { dst, base, index }, dst, 4, self.stable[at]);
-                Ok(dst)
+                Ok((dst, Type::FLOAT4))
             }
             Expr::Unary(_, a) | Expr::Convert(_, a) => {
-                let t = self.ty(a)?;
-                let k = match e {
-                    Expr::Unary(op, _) => Kernel::Unary(*op, t.scalar),
-                    _ => Kernel::Convert(t.scalar, self.ty(e)?.scalar),
+                let (at, t) = self.expr(a, d)?;
+                let (k, out_ty) = match e {
+                    Expr::Unary(op, _) => (Kernel::Unary(*op, t.scalar), t),
+                    Expr::Convert(s, _) => (Kernel::Convert(t.scalar, *s), Type { scalar: *s, ..t }),
+                    _ => unreachable!(),
                 };
-                let at = self.expr(a, d)?;
                 let dst = self.alloc(t.components())?;
                 for j in 0..t.components() {
                     self.eval(k, dst + j, [at + j, 0, 0], 1)
                 }
-                Ok(dst)
+                Ok((dst, out_ty))
             }
             Expr::Binary(op, a, b) => {
-                let (x, y, t) = (self.ty(a)?, self.ty(b)?, self.ty(e)?);
-                let aa = self.expr(a, d)?;
-                let ba = if matches!(op, Binary::And | Binary::Or) {
+                let (aa, x) = self.expr(a, d)?;
+                let (ba, y) = if matches!(op, Binary::And | Binary::Or) {
                     self.gated(aa, *op == Binary::And, b, d)?
                 } else {
                     self.expr(b, d)?
                 };
+                let t = op.result(x, y).ok_or(TOO_BIG)?;
                 let dst = self.alloc(t.components())?;
                 if *op == Binary::Multiply && (x.is_matrix() || y.is_matrix()) && !x.is_scalar() && !y.is_scalar() {
                     let size = y.size as usize;
@@ -633,18 +633,18 @@ impl Builder<'_> {
                         }
                     }
                 }
-                Ok(dst)
+                Ok((dst, t))
             }
             Expr::Select(c, a, b) => {
-                let cond = self.expr(c, d)?;
-                let x = self.gated(cond, true, a, d)?;
-                let y = self.gated(cond, false, b, d)?;
-                let n = self.ty(a)?.components();
+                let (cond, _) = self.expr(c, d)?;
+                let (x, t) = self.gated(cond, true, a, d)?;
+                let (y, _) = self.gated(cond, false, b, d)?;
+                let n = t.components();
                 let dst = self.alloc(n)?;
                 for k in 0..n {
                     self.eval(Kernel::Select, dst + k, [cond, x + k, y + k], 3)
                 }
-                Ok(dst)
+                Ok((dst, t))
             }
             Expr::Call(i, args) => {
                 if !self.idle {
@@ -657,7 +657,7 @@ impl Builder<'_> {
                 let mut params = vec![];
                 let mut all_stable = self.in_entry_top() && self.pure[*i];
                 for (j, a) in args.iter().enumerate() {
-                    let at = self.expr(a, d)?;
+                    let (at, _) = self.expr(a, d)?;
                     let width = self.p.functions[*i].locals[j].components();
                     all_stable &= self.stable[at..at + width].iter().all(|&v| v);
                     params.push((self.frames[*i].locals[j], at, width))
@@ -676,7 +676,7 @@ impl Builder<'_> {
                     }
                     self.code.push(Op::Call { function: *i, dst });
                 }
-                Ok(dst)
+                Ok((dst, self.p.functions[*i].returns))
             }
             Expr::Intrinsic(k, args) => self.intrinsic(*k, args, d),
             Expr::Construct(t, args) => {
@@ -684,8 +684,8 @@ impl Builder<'_> {
                 let dst = self.alloc(n)?;
                 let mut offset = 0;
                 for a in args {
-                    let at = self.expr(a, d)?;
-                    let width = self.ty(a)?.components();
+                    let (at, arg_ty) = self.expr(a, d)?;
+                    let width = arg_ty.components();
                     if width == 1 && args.len() == 1 {
                         for k in 0..n {
                             self.copy(dst + k, at, 1)
@@ -695,56 +695,62 @@ impl Builder<'_> {
                     }
                     offset += width;
                 }
-                Ok(dst)
+                Ok((dst, *t))
             }
             Expr::Swizzle(a, c) => {
-                let at = self.expr(a, d)?;
+                let (at, t) = self.expr(a, d)?;
+                let out_ty = Type::vector(t.scalar, c.len() as u8);
                 if c.len() == 1 {
                     self.charge(1)?;
-                    return Ok(at + c[0] as usize);
+                    return Ok((at + c[0] as usize, out_ty));
                 }
                 let dst = self.alloc(c.len())?;
                 for (j, &k) in c.iter().enumerate() {
                     self.copy(dst + j, at + k as usize, 1)
                 }
-                Ok(dst)
+                Ok((dst, out_ty))
             }
             Expr::Index(a, i) => {
-                let t = self.ty(a)?;
-                let base = self.expr(a, d)?;
-                let at = self.expr(i, d)?;
-                let width = t.element().components();
+                let (base, t) = self.expr(a, d)?;
+                let (at, index_ty) = self.expr(i, d)?;
+                let out_ty = t.element();
+                let width = out_ty.components();
                 let index =
-                    Index { at, last: t.len_for_index() - 1, width, unsigned: self.ty(i)?.scalar == Scalar::Uint };
+                    Index { at, last: t.len_for_index() - 1, width, unsigned: index_ty.scalar == Scalar::Uint };
                 let dst = self.alloc(width)?;
                 let stable = self.stable[at] && self.stable[base..base + t.components()].iter().all(|&v| v);
                 self.emit(Op::Gather { dst, base, index }, dst, width, stable);
-                Ok(dst)
+                Ok((dst, out_ty))
             }
             Expr::Sample(tex, uv, lod) => {
-                let at = self.expr(uv, d)?;
-                let lod = lod.as_deref().map(|e| self.expr(e, d)).transpose()?;
+                let (at, _) = self.expr(uv, d)?;
+                let lod = match lod.as_deref() {
+                    Some(e) => Some(self.expr(e, d)?.0),
+                    None => None,
+                };
                 let dst = self.alloc(4)?;
                 if self.p.kind == Kind::Material {
                     self.cost += MATERIAL_SAMPLE;
                 }
                 self.code.push(Op::Sample(*tex, dst, at, lod));
-                Ok(dst)
+                Ok((dst, Type::FLOAT4))
             }
         }
     }
 
-    fn intrinsic(&mut self, k: Intrinsic, args: &[Expr], d: usize) -> Result<usize> {
+    fn intrinsic(&mut self, k: Intrinsic, args: &[Expr], d: usize) -> Result<(usize, Type)> {
         use Intrinsic::*;
         let mut bases = [0; 3];
         let mut types = [Type::FLOAT; 3];
         for (j, a) in args.iter().enumerate() {
-            bases[j] = self.expr(a, d)?;
-            types[j] = self.ty(a)?
+            let (at, ty) = self.expr(a, d)?;
+            bases[j] = at;
+            types[j] = ty;
         }
         let ty = types[0];
         let n = ty.components();
-        let width = k.result(&types[..args.len()]).ok_or(TOO_BIG)?.components();
+        let out_ty = k.result(&types[..args.len()]).ok_or(TOO_BIG)?;
+        let width = out_ty.components();
         let dst = self.alloc(width)?;
         match k {
             Exp | Exp2 | Log | Log2 | Sin | Cos | Tan | Asin | Acos | Atan | Sinh | Cosh | Tanh | Pow | Atan2 => {
@@ -771,6 +777,6 @@ impl Builder<'_> {
                 self.eval(Kernel::Intrinsic(k, ty.scalar), dst + j, bases.map(|base| base + j), args.len())
             }
         }
-        Ok(dst)
+        Ok((dst, out_ty))
     }
 }

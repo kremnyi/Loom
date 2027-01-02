@@ -61,17 +61,71 @@ impl Op {
 
 type Set = Vec<u64>;
 
-fn add(set: &mut Set, registers: Range<usize>) {
-    for i in registers {
-        if let Some(word) = set.get_mut(i / 64) {
-            *word |= 1 << (i % 64)
-        }
+fn add(set: &mut [u64], registers: Range<usize>) {
+    let end = registers.end.min(set.len() * 64);
+    if registers.start >= end {
+        return;
+    }
+    let first = registers.start / 64;
+    let last = (end - 1) / 64;
+    let lo_mask = u64::MAX << (registers.start % 64);
+    let hi_mask = u64::MAX >> (63 - (end - 1) % 64);
+    if first == last {
+        set[first] |= lo_mask & hi_mask;
+    } else {
+        set[first] |= lo_mask;
+        set[first + 1..last].fill(u64::MAX);
+        set[last] |= hi_mask;
     }
 }
 
-fn remove(set: &mut Set, registers: Range<usize>) {
-    for i in registers {
-        set[i / 64] &= !(1 << (i % 64))
+fn remove(set: &mut [u64], registers: Range<usize>) {
+    if registers.start >= registers.end {
+        return;
+    }
+    let first = registers.start / 64;
+    let last = (registers.end - 1) / 64;
+    let lo_mask = u64::MAX << (registers.start % 64);
+    let hi_mask = u64::MAX >> (63 - (registers.end - 1) % 64);
+    if first == last {
+        set[first] &= !(lo_mask & hi_mask);
+    } else {
+        set[first] &= !lo_mask;
+        set[first + 1..last].fill(0);
+        set[last] &= !hi_mask;
+    }
+}
+
+fn join_within(buf: &mut [u64], dst: usize, src: usize, words: usize) -> bool {
+    let mut has_more = false;
+    for k in 0..words {
+        let more = buf[src + k];
+        let word = &mut buf[dst + k];
+        has_more |= more & !*word != 0;
+        *word |= more;
+    }
+    has_more
+}
+
+fn edge_place(edge: Edge) -> (usize, usize) {
+    match edge {
+        Edge::Before(pc) => (0, pc),
+        Edge::After(pc) => (1, pc),
+        Edge::Called(pc) => (2, pc),
+        Edge::Start(function) => (3, function),
+        Edge::Exit(function) => (4, function),
+    }
+}
+
+fn save_edge(places: &mut [Vec<u32>; 5], sets: &mut Vec<u64>, words: usize, edge: Edge, live: &[u64]) {
+    let (kind, i) = edge_place(edge);
+    let at = &mut places[kind][i];
+    if *at == 0 {
+        *at = (sets.len() / words) as u32;
+        sets.extend_from_slice(live);
+    } else {
+        let start = *at as usize * words;
+        join(&mut sets[start..start + words], live);
     }
 }
 
@@ -99,7 +153,9 @@ pub(super) struct Lives<'a> {
     words: usize,
     sets: Vec<u64>,
     places: [Vec<u32>; 5],
-    loops: Vec<Set>,
+    loops: Vec<usize>,
+    starts: Vec<usize>,
+    scratch: Vec<u64>,
     exit: Set,
     called: Vec<bool>,
 }
@@ -114,7 +170,9 @@ impl<'a> Lives<'a> {
             sets: vec![0; words],
             places: [code.len() + 1, code.len() + 1, code.len(), frames.len(), frames.len()].map(|n| vec![0; n]),
             loops: Vec::new(),
-            exit: Set::new(),
+            starts: Vec::new(),
+            scratch: Vec::with_capacity(words * 4),
+            exit: vec![0; words],
             called: vec![false; frames.len()],
         };
         for (i, f) in frames.iter().enumerate().rev() {
@@ -122,106 +180,100 @@ impl<'a> Lives<'a> {
             if !is_last && !lives.called[i] {
                 continue;
             }
-            lives.exit = vec![0; words];
+            lives.exit.fill(0);
             add(&mut lives.exit, f.result..f.result + f.width);
             loop {
-                let mut live = lives.exit.clone();
-                lives.trace(f.body.clone(), &mut live);
-                lives.save(Edge::Start(i), &live);
-                if !(is_last && is_entry) || !join(&mut lives.exit, &live) {
+                lives.scratch.clear();
+                lives.scratch.extend_from_slice(&lives.exit);
+                lives.trace(f.body.clone(), 0);
+                save_edge(&mut lives.places, &mut lives.sets, lives.words, Edge::Start(i), &lives.scratch[..words]);
+                if !(is_last && is_entry) || !join(&mut lives.exit, &lives.scratch[..words]) {
                     break;
                 }
             }
-            lives.save(Edge::Exit(i), &lives.exit.clone());
+            save_edge(&mut lives.places, &mut lives.sets, lives.words, Edge::Exit(i), &lives.exit);
         }
         lives
     }
 
-    fn place(&self, edge: Edge) -> (usize, usize) {
-        match edge {
-            Edge::Before(pc) => (0, pc),
-            Edge::After(pc) => (1, pc),
-            Edge::Called(pc) => (2, pc),
-            Edge::Start(function) => (3, function),
-            Edge::Exit(function) => (4, function),
-        }
-    }
-
-    fn save(&mut self, edge: Edge, live: &[u64]) {
-        let (kind, i) = self.place(edge);
-        let at = &mut self.places[kind][i];
-        if *at == 0 {
-            *at = (self.sets.len() / self.words) as u32;
-            self.sets.extend_from_slice(live);
-        } else {
-            let start = *at as usize * self.words;
-            join(&mut self.sets[start..start + self.words], live);
-        }
-    }
-
     pub fn has(&self, edge: Edge, register: usize) -> bool {
-        let (kind, i) = self.place(edge);
+        let (kind, i) = edge_place(edge);
         match self.places[kind][i] as usize {
             0 => true,
             at => self.sets[at * self.words + register / 64] >> (register % 64) & 1 != 0,
         }
     }
 
-    fn trace(&mut self, range: Range<usize>, live: &mut Set) {
-        self.save(Edge::After(range.end), live);
-        let mut starts = Vec::new();
+    fn push_copy(&mut self, src_at: usize) -> usize {
+        let at = self.scratch.len();
+        self.scratch.extend_from_within(src_at..src_at + self.words);
+        at
+    }
+
+    fn trace(&mut self, range: Range<usize>, live_at: usize) {
+        let words = self.words;
+        save_edge(&mut self.places, &mut self.sets, words, Edge::After(range.end), &self.scratch[live_at..live_at + words]);
+        let starts_mark = self.starts.len();
         let mut pc = range.start;
         while pc < range.end {
-            starts.push(pc);
+            self.starts.push(pc);
             pc = match self.code[pc] {
                 Op::Branch { end, .. } | Op::Loop { end, .. } => end,
                 Op::Gate { skip, .. } => pc + 1 + skip,
                 _ => pc + 1,
             };
         }
-        for pc in starts.into_iter().rev() {
+        let starts_end = self.starts.len();
+        for idx in (starts_mark..starts_end).rev() {
+            let pc = self.starts[idx];
             let op = &self.code[pc];
             match *op {
                 Op::Branch { no, end, .. } => {
-                    let mut other = live.clone();
-                    self.trace(no..end, &mut other);
-                    self.trace(pc + 1..no, live);
-                    join(live, &other);
+                    let other_at = self.push_copy(live_at);
+                    self.trace(no..end, other_at);
+                    self.trace(pc + 1..no, live_at);
+                    join_within(&mut self.scratch, live_at, other_at, words);
+                    self.scratch.truncate(other_at);
                 }
                 Op::Gate { skip, .. } => {
-                    let mut inner = live.clone();
-                    self.trace(pc + 1..pc + 1 + skip, &mut inner);
-                    join(live, &inner);
+                    let inner_at = self.push_copy(live_at);
+                    self.trace(pc + 1..pc + 1 + skip, inner_at);
+                    join_within(&mut self.scratch, live_at, inner_at, words);
+                    self.scratch.truncate(inner_at);
                 }
                 Op::Loop { at, end, .. } => loop {
-                    self.loops.push(live.clone());
-                    let mut inner = live.clone();
-                    self.trace(pc + 1..end, &mut inner);
+                    let after_at = self.push_copy(live_at);
+                    self.loops.push(after_at);
+                    let inner_at = self.push_copy(live_at);
+                    self.trace(pc + 1..end, inner_at);
                     self.loops.pop();
-                    remove(&mut inner, at..at + 1);
-                    if !join(live, &inner) {
+                    remove(&mut self.scratch[inner_at..inner_at + words], at..at + 1);
+                    let changed = join_within(&mut self.scratch, live_at, inner_at, words);
+                    self.scratch.truncate(after_at);
+                    if !changed {
                         break;
                     }
                 },
                 Op::Exit | Op::Skip => {
-                    if let Some(after) = self.loops.last() {
-                        live.clone_from(after)
+                    if let Some(&after_at) = self.loops.last() {
+                        self.scratch.copy_within(after_at..after_at + words, live_at);
                     }
                 }
-                Op::Result => live.clone_from(&self.exit),
-                Op::Eval(_, dst, _) => remove(live, dst..dst + 1),
-                Op::Store(dst, _, n) => remove(live, dst..dst + n),
+                Op::Result => self.scratch[live_at..live_at + words].copy_from_slice(&self.exit),
+                Op::Eval(_, dst, _) => remove(&mut self.scratch[live_at..live_at + words], dst..dst + 1),
+                Op::Store(dst, _, n) => remove(&mut self.scratch[live_at..live_at + words], dst..dst + n),
                 Op::Call { function, dst } => {
                     self.called[function] = true;
-                    self.save(Edge::Called(pc), live);
-                    remove(live, dst..dst + self.frames[function].width);
+                    save_edge(&mut self.places, &mut self.sets, words, Edge::Called(pc), &self.scratch[live_at..live_at + words]);
+                    remove(&mut self.scratch[live_at..live_at + words], dst..dst + self.frames[function].width);
                 }
                 _ => {}
             }
-            op.reads(self.frames).for_each(|range| add(live, range));
+            op.reads(self.frames).for_each(|range| add(&mut self.scratch[live_at..live_at + words], range));
             if matches!(op, Op::Branch { .. } | Op::Gate { .. } | Op::Loop { .. }) {
-                self.save(Edge::Before(pc), live);
+                save_edge(&mut self.places, &mut self.sets, words, Edge::Before(pc), &self.scratch[live_at..live_at + words]);
             }
         }
+        self.starts.truncate(starts_mark);
     }
 }

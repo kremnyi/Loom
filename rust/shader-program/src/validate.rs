@@ -45,7 +45,7 @@ impl Intrinsic {
 }
 
 impl Binary {
-    fn result(self, a: Type, b: Type) -> Option<Type> {
+    pub(crate) fn result(self, a: Type, b: Type) -> Option<Type> {
         use Binary::*;
         if a.is_array() || b.is_array() || a.scalar != b.scalar {
             return None;
