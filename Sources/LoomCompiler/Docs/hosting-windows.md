@@ -1,18 +1,10 @@
 # Windows, drawers and child documents
 
-The last part of the host guide after `hosting` and `hosting-surfaces`: glyph masks and released views for native renderers, presentation hosts, drawers, window overlays and window transitions, documents placed inside other documents, and documents in a plain layer.
+The last part of the host guide after `hosting` and `hosting-surfaces`: released views for native renderers, presentation hosts, drawers, window overlays and window transitions, documents placed inside other documents, and documents in a plain layer.
 
 [Native renderers](#native-renderers) · [Windows](#windows) · [Child documents](#child-documents) · [Layer hosts](#layer-hosts)
 
 ## Native renderers
-
-### Glyph masks for native renderers
-
-A native renderer that needs a glyph shape the document chose (a refraction source, a mask) reads it from its element instead of drawing text itself.
-
-The document puts the text and a font record into the value the control already reads (a property of its element or a record the host hands it), for example `["glyph": digit, "font": ["size": 34, "weight": "bold", "design": "rounded"]]`, and the control calls `LoomGlyphMask.make(text, font: record["font"], scale: backingScale)` when it changes.
-It returns the glyph outlines filled white on black as an 8-bit grey bitmap (`bytes`, `width` × `height` pixels, rows top to bottom, no padding) and `rect`, the bitmap's frame in points around the text's horizontal centre and baseline (y down), padded 2 px and snapped to pixels. Upload `bytes` as an `r8Unorm` texture; masks are cached per text, font and scale.
-The font record is the one `text.measure` takes (`size`, `weight`, `design`, `monospaced`, `digits`, `features`).
 
 ### Releasing a hosted view
 
@@ -44,10 +36,7 @@ try page.set(.header(duration: 0.15, curve: "easeOut"))
 Durations are in seconds; a nil section shift selects the stack's usual depth. Pass a nil duration to clear that override; the section returns to the normal stack motion and the header to its standard timing.
 Settings do not carry over to another window. An ordinary content page or a closed page rejects the request; setting motion does not open a screen stack or migrate a legacy navigation controller.
 
-Use `LoomNavigationController(root:)` for a stack of screen objects. `push(_:)` promotes an existing instance without duplicating it, `pop()` keeps the last page, and `popToRoot()` returns the removed pages. The stage hosts the page and its backdrop. Build a `LoomTransitionPlan` with the stage geometry and page metrics, then run `stage.transition` for push or pop.
-
-For a preloaded stack, use `navigation.push(contentsOf: [parent, detail]) { top in … }`. The stack applies normal push identity rules in order, then calls the closure once with the final page and implicit actions disabled. Attach only that page using the host’s immediate display path.
-Skip explicit transitions. An empty batch does nothing. Omit the closure to prepare the stack before mounting the host.
+Use `LoomNavigationController(root:)` for a stack of screen objects. `push(_:)` promotes an existing instance without duplicating it, `pop()` keeps the last page, and `popToRoot()` returns the removed pages. The stage hosts the page and its backdrop. Show a screen with `navigation.display(screen, page:, replacing:, push:, geometry:, duration:, interactiveX:, updateHeaders:, departed:, arrived:, cleanup:)`: it plans from the stage geometry and the metrics of both pages and runs the push or the pop.
 
 Route a horizontal gesture through `LoomSwipeTracker.fingerDelta` with the device and interface directions. For back, begin a `LoomSwipeBack` with the active and previous pages. Feed the tracker's distance to `update` and the returned displacement to `settle(at:)`.
 On release call `ending(width:at:cancelled:flings:)` with a positive stage width and read its `phase`. Fling projection follows the chosen direction. On cancellation call `cancel` and keep the stack. On commit pop once, pass the previous page's current logical x as `interactiveX`, and remove the underlays when handing off to the transition.
@@ -74,31 +63,31 @@ as a full-height panel at the leading edge (trailing in right-to-left) above ano
   `LoomDrawerMotion.named` knows `desktop` (cubic 0.16,0.72,0.24,1 in, 0.4,0,0.8,0.4 out), `easeInOut`, `easeOut`, and otherwise easeOut in, easeIn out; Reduce Motion (`LoomDrawer.reducesMotion`) makes both instant.
 - Escape and a click outside the panel dismiss it; while it is open other key presses without Command are swallowed. Presenting a drawer removes any other drawer in the same view.
 - The drawer is not a view: `drawer.view` is a `LoomView` rendering `DrawerLayout.loom`. The document holds the sizes, the curves, the scrim, the slide and what a key or a press does; the Swift class only mounts the page and passes events. It keeps the drawer alive while presented, so the host may hold the drawer weakly; `LoomDrawer.hosting(view)` finds it.
-- The slide moves the child's view (`position` on the Mac), so a test that pauses the child with `LoomTestAnimationClock` samples `layer.presentation().frame` frame by frame. The scrim is the element `scrim`.
+- The slide moves the child's view (`position` on the Mac). The scrim is the element `scrim`.
 
 ### Window overlays
 
-- **Above the window.** `view.presentWindowOverlay(document, initialState:, images:, layers:)` puts a second document above everything in the presenter's window (over sibling native views such as a hosted card), clipped to the window content and event-less, at the presenter's theme (`syncTheme()` after a change) and at most its trust.
+- **Above the window.** `view.presentWindowOverlay(document, initialState:, images:, layers:)` puts a second document above everything in the presenter's window (over sibling native views such as a hosted card), clipped to the window content and event-less, at the theme the presenter has when it opens and at most its trust.
   It is removed by `close()` or when the presenter leaves its window. `overlay.rect(ofElement: id, in: source)` gives an element's rect of any `LoomView` in the overlay's coordinates, to fly a sticker from a grid tile to a card.
-- **Driving a view outside the document.** `view.mirrorKeyframes(of: "content", onto: nativeView, holdsLastFrame:, completion:)` plays the element's `keyframes` on any `NSView` (a borrowed call view, a button in another window), in the same commit as the document's own: `x`/`y` move it, `scale`/`scaleX`/`scaleY`/`rotation` turn and scale it about its centre, `opacity` multiplies its own opacity,
+- **Driving a view outside the document.** `view.playKeyframes(of: "content", onto: nativeView, holdsLastFrame:, completion:)` plays the element's `keyframes` on any `NSView` (a borrowed call view, a button in another window), in the same commit as the document's own: `x`/`y` move it, `scale`/`scaleX`/`scaleY`/`rotation` turn and scale it about its centre, `opacity` multiplies its own opacity,
   and the `mask` tracks clip it to a centred rounded rect in its own points.
-  It replays when the element's keyframes change, `completion` runs once when the first run ends (not when it is stopped; with `completesWhenCut: true` also when Core Animation cuts it short, for a host whose teardown must not hang on it, such as a modal that removes itself at the end of its close),
-  and `stopMirroringKeyframes(onto:)` removes every animation and the mask, so the view shows its own transform and opacity again. With `holdsLastFrame: true` the view keeps the last frame after the run until it is stopped (a borrowed view that is handed back later).
+  It plays what the element has at the call and does not follow later changes; it returns `false` when the element has no `keyframes`. `completion` runs once when the run ends (with `completesWhenCut: true` also when Core Animation cuts it short, for a host whose teardown must not hang on it, such as a modal that removes itself at the end of its close),
+  and `nativeView.removeKeyframes()` removes every animation and the mask, so the view shows its own transform and opacity again. With `holdsLastFrame: true` the view keeps the last frame after the run until then (a borrowed view that is handed back later).
   The view's model values are never changed.
-  `view.mirrorKeyframes(of:, onto: layer, flipped:)` plays them on a bare `CALayer` the same way (a sticker layer carried into a grid slot); `flipped` (default `true`) says the layer's superlayer y axis points down, as in a Loom document or a flipped view, and `stopMirroringKeyframes(onto: layer)` stops it.
-  Give the tracks of a mirrored `keyframes` the same count; tracks with other counts are resampled linearly. Nothing is checked while no view is mirrored.
+  `view.playKeyframes(of:, onto: layer, flipped:)` plays them on a bare `CALayer` the same way (a sticker layer carried into a grid slot); `flipped` (default `true`) says the layer's superlayer y axis points down, as in a Loom document or a flipped view, and `layer.removeKeyframes()` stops it.
+  Give the tracks of such `keyframes` the same count; tracks with other counts are resampled linearly.
   A native layer's motion that has no document of its own lives in a small motion document (zero-size carriers with ids and `keyframes`, set by events): `LoomKeyframePlayer(bundled: "rows.motion", bundle: .module).play("focusPulse", [from], [.hold("focus", on: layer)], completion:)`
   sends the event and mirrors each carrier once; `.hold` keeps the last frame, and `completion` runs once (at once when nothing played).
-- **Across windows.** `LoomOverlayWindow(document:, screenFrame:, level:)` is a borderless, transparent, click-through window for a transition between two windows; `show(above: target)` orders it at the target's level without a flash.
+- **Across windows.** `LoomOverlayWindow(document:, screenFrame:, level:, trust: .app)` (nil at a lower trust) is a borderless, transparent, click-through window for a transition between two windows; `show(above: target)` orders it at the target's level without a flash.
   `LoomOverlayWindow.screenFrame(spanning: [sourceRect, windowFrame], margin: 100)` is the union grown by `margin` and cut to the one screen that holds every rect's centre, or nil when none does (fall back to `LoomWindowPop`); `spanning(_:)` is the plain union.
-  `borrow(view, at: frame)` moves a live native view (a call's video or Metal surface) into it without re-creating it; `borrow(view, into: "content", completion:)` places it at that element's frame and mirrors the element's keyframes onto it, holding the last frame.
-  `giveBack(view)` returns it to its superview, frame and place (or as its window's content view), `giveBack(view, to: window)` makes it `window`'s content view with screen updates held until the next flush (no frame without it), `release(view)` only takes it out,
-  `finish()` gives every borrowed view back and orders the window out but lets the runs it started on other windows' views play out, and `close()` (cancel) also stops every mirror.
+  `borrow(view, at: frame)` moves a live native view (a call's video or Metal surface) into it without re-creating it; `borrow(view, into: "content", completion:)` places it at that element's frame and plays the element's keyframes on it, holding the last frame; this form takes a Loom view.
+  `giveBack(view)` returns it to its superview, frame and place (or as its window's content view), `release(view)` only takes it out,
+  `finish()` gives every borrowed view back and orders the window out but lets the runs it started on other windows' views play out, and `close()` (cancel) also stops what it plays on them.
   `mirror("sourceControl", onto: button)` drives a view of another window from the overlay's document; `beforeNextWait { … }` runs once before the main run loop next waits (after the current event's updates have drawn).
 - **Fallbacks.** `LoomOverlayWindow.reducesMotion` reads Reduce Motion. `LoomWindowPop.show(window, content:)` fades the window in over 0.2 s while its content shrinks from 1.04 over 0.3 s, `hide(window, content:, completion:)` grows it to 1.04 while fading out over 0.3 s, then orders it out and restores alpha; with Reduce Motion they only fade.
   `fadeInTitlebar(of: window)` fades the traffic-light buttons and title in over 0.2 s.
 - **Snapshots of other views.** `LoomSnapshotImages.capture(view, maximumPointSize: 72)` renders a view of any window once into a `CGImage`; `LoomSnapshotImages` serves such images by name (`set(image, for: "source")`, with an optional `fallback` source) to `Image("source")`.
-- **A window transition.** A document that samples analytic springs (`motion.springSamples`, `motion.springSettle`, the `stdlib` topic) into linear keyframes, with `width`/`height`/`cornerRadius`/`shadowOpacity` tracks on a bubble and its shadow (the shadow path follows them), and the `mask` tracks on the element whose keyframes the borrowed content mirrors,
+- **A window transition.** A document that samples analytic springs (`motion.springSamples`, `motion.springSettle`, the `stdlib` topic) into linear keyframes, with `width`/`height`/`cornerRadius`/`shadowOpacity` tracks on a bubble and its shadow (the shadow path follows them), and the `mask` tracks on the element whose keyframes the borrowed content plays,
   reproduces a sampled Core Animation window transition frame for frame; tracks take up to 512 keyframes (about 4 s at 120 Hz).
 
 ## Child documents
@@ -128,15 +117,21 @@ A hosted layer takes its element's size at once, while the element's own layer m
 final class VideoMedia: LoomHostedMotionLayer {
     let layer = CALayer(), video = VideoLayer()
     func resize(to size: CGSize, curve: LoomCurve?) {
-        LoomCurve.place(layer, in: CGRect(origin: .zero, size: size), curve: curve)
-        LoomCurve.place(video, in: CGRect(origin: .zero, size: size), curve: curve)
+        for part in [layer, video] {
+            if let curve {
+                let shown = part.presentation() ?? part
+                part.add(curve.animation(keyPath: "bounds", from: shown.bounds), forKey: "bounds")
+                part.add(curve.animation(keyPath: "position", from: shown.position), forKey: "position")
+            }
+            part.frame = CGRect(origin: .zero, size: size)
+        }
     }
     func setShown(_ shown: Bool) { video.renders = shown }
-    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
 }
 ```
 - `resize(to:curve:)` replaces the silent `layer.frame = bounds`: it runs when the layer is first hosted (`curve` nil) and whenever the element's size changes, with the curve the element's own layer takes (its `.animation`, or the structural one) or nil for an immediate change. The host sets the frame of `layer` and of every sublayer.
-- `LoomCurve.place(_:in:curve:)` sets a layer's frame and animates its position and bounds from what is on screen on that curve; with nil it moves at once and drops a running move.
+- `curve.animation(keyPath:from:)` is the Core Animation animation of that curve; add it from what is on screen and then set the frame, as above. With no curve, set the frame alone.
 - `setShown(_:)` reports whether the layer is hosted in a `LoomView` whose window is on screen (not hidden, not fully covered). It does not depend on the key window, the viewport or `playsMedia`, so a live video can render in a background window. In a `LoomLayerHost` it follows `playsMedia`.
 - A hosted layer whose content moves every frame without a re-render (orbiting stickers, a canvas the host steps) can shape its `Media` element's hit area by adopting `LoomHostedHitShape`: `takesPointer(at:)` gets the point in the element's own coordinates and answers whether the element takes it.
   It acts like `hitShape` for the cursor, hover, taps, presses, drags, menus and the click routing of raised views, so `Media("orbit").fillWidth().fillHeight().onPress { … }.aboveNatives()` takes only the points the host draws something under and every other click reaches the views below.
@@ -173,7 +168,6 @@ host.onEmit = { name, args in … }
 - **Theme.** `theme` recolours in place when only colours change and re-renders otherwise. `backgroundToken` (default none) paints the root with a theme colour; the layer is transparent by default.
 - **Hosted layers.** `Media` elements get `LoomHostedLayer`s from `layers:`/`hostedLayers`, as in a `LoomView`. Players stay paused until the owner sets `playsMedia = true` (for example while the owner's view is in a visible window) and pause again when it is set back.
   One hosted layer may move between two hosts that render the same `Media` name in turn (a back and a front plane): a host only removes a hosted layer that is still its own sublayer, so the order in which the two hosts update does not matter.
-  A hosted layer or inline emoji media gets `hosted(in: nil)` because a layer host has no view; set `mediaVisibilityView` to the view that shows the host's layer (a row or cell view) and every hosted layer and inline media gets `hosted(in: thatView)`, now and when created later, so players that track window visibility through a view keep playing. Setting it back to nil hands them nil again.
 - **Two planes.** One runtime can draw into two places, for content that passes behind and in front of something the owner draws in between (gifts orbiting an avatar).
   Reading `host.foreground` makes every `aboveNatives()` subtree of the document draw into that separate layer, in the same coordinate space as `layer`; until then such a subtree draws in place.
   A foreground subtree is clipped only by its own `clip()` ancestors, never by the host's bounds, as it would be in place. A keyed element (and its hosted layer) can move between the two planes in one flush.
