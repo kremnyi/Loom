@@ -324,6 +324,23 @@ impl<'a> Lexer<'a> {
         false
     }
 
+    pub(crate) fn interpolation_at(source: &str, utf16_offset: u64) -> Option<&str> {
+        let mut seen = 0u64;
+        let start = source
+            .char_indices()
+            .find_map(|(at, c)| {
+                if seen == utf16_offset {
+                    return Some(at);
+                }
+                seen += c.len_utf16() as u64;
+                None
+            })
+            .or_else(|| (seen == utf16_offset).then_some(source.len()))?;
+        let mut lexer = Lexer::new(source, 0, 1);
+        lexer.i = start;
+        lexer.scan_interpolation().then(|| &source[start..lexer.i])
+    }
+
     pub fn tokens(&mut self) -> Result<Vec<Token>, CompileError> {
         self.read_tokens(false)
     }

@@ -21,22 +21,23 @@ pub fn scan_calls(
             imported(library);
         }
     }
-    let mut stack = vec![(tokens, 0)];
-    while let Some((tokens, cursor)) = stack.last_mut() {
+    let mut stack = vec![(tokens, 0, source)];
+    while let Some((tokens, cursor, current_source)) = stack.last_mut() {
         let i = *cursor;
         let Some(token) = tokens.get(i) else {
             stack.pop();
             continue;
         };
         *cursor += 1;
-        if let TokenKind::String(text) = &token.kind {
-            let inner = text
-                .split('\u{1}')
-                .skip(1)
-                .zip(&token.interpolations)
-                .filter_map(|(part, loc)| {
-                    let expr = part.split('\u{2}').next()?;
-                    Lexer::new(expr, 0, loc.line).tokens().ok().map(|t| (t, 0))
+        if let TokenKind::String(_) = &token.kind
+            && !token.interpolations.is_empty()
+        {
+            let inner = token
+                .interpolations
+                .iter()
+                .filter_map(|loc| {
+                    let expr = Lexer::interpolation_at(current_source, loc.offset)?;
+                    Lexer::new(expr, 0, loc.line).tokens().ok().map(|t| (t, 0, expr))
                 })
                 .collect::<Vec<_>>();
             stack.extend(inner.into_iter().rev());
@@ -147,4 +148,12 @@ VStack {
         calls,
         [("Settings.Titel".into(), 0, 3), ("Menu.Open".into(), 0, 4), ("Chat.Members_other".into(), 1, 5)]
     );
+}
+
+#[test]
+fn literal_interpolation_markers_do_not_hide_real_calls() {
+    let source = "Text(\"\u{1}l10n(\\\"Fake\\\")\u{2} \\(l10n(\"Settings.Title\"))\")\nText(\"📋\u{1}x\u{2} \\(tr(\"\u{1}y\u{2} \\(l10n(\"Inner.Key\"))\"))\")";
+    let mut calls = Vec::new();
+    scan_calls(source, |key, count, line| calls.push((key.to_owned(), count, line)), |_| {}).unwrap();
+    assert_eq!(calls, [("Settings.Title".into(), 0, 1), ("Inner.Key".into(), 0, 2)]);
 }
