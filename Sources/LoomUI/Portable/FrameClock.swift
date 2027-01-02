@@ -299,7 +299,6 @@ final class LoomFrameClock {
         let from = rateDivisor
         guard loom_pacer_step(&pacer, timestamp, target - timestamp, end, work, 1 / native, false) else { return }
         updateRate()
-        LoomGlideTrace.log("frames divisor=\(from)->\(rateDivisor) reason=\(pacingReason) work=\(String(format: "%.2f", pacer.level * 1000))ms trend=\(String(format: "%+.3f", pacer.trend * 1000)) peak=\(String(format: "%.2f", pacer.peak * 1000))ms")
         #if DEBUG
         if rateDivisor > from {
             NSLog("loom.frames %.0f -> %.0f Hz (%@): work %.2f ms, trend %+.3f ms/frame, peak %.2f ms", native / Double(from), native / Double(rateDivisor), pacingReason, pacer.level * 1000, pacer.trend * 1000, pacer.peak * 1000)
@@ -315,27 +314,18 @@ final class LoomFrameClock {
         let previous = LoomFrameCommit.transaction
         if previous.targetTime == nil { LoomFrameCommit.transaction = LoomAnimationTransaction(targetTime: now) }
         defer { LoomFrameCommit.transaction = previous }
-        let traced = LoomGlideTrace.enabled
-        let began = traced ? LoomHostClock.now : 0
-        var spent: [String] = []
         var joined = false
         registry.deliver(
             at: now,
-            onSubscriberTick: { id, fast, run in
+            onSubscriberTick: { _, fast, run in
                 if !fast, !joined {
                     joined = true
                     LoomLayerTransaction.joinRunLoopCommit()
                     LoomFrameCommit.releaseRetired()
                 }
-                guard traced else { return run() }
-                let start = LoomHostClock.now
                 run()
-                spent.append("\(id)\(fast ? "f" : ""):\(String(format: "%.2f", (LoomHostClock.now - start) * 1000))")
             },
             afterTicks: { LoomFrameCommit.runDueWork() }
         )
-        if traced, LoomHostClock.now - began > 0.005 {
-            LoomGlideTrace.log("frame.work total=\(String(format: "%.2f", (LoomHostClock.now - began) * 1000))ms subscribers=\(spent.joined(separator: ","))")
-        }
     }
 }
