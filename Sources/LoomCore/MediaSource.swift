@@ -51,7 +51,6 @@ public struct LoomMediaSource: Equatable {
 
 public enum LoomMediaPlaybackEvent {
     public static func ended(frame: Int) -> Value { .record(["event": .string("end"), "frame": .int(frame)]) }
-    public static func looped(frame: Int) -> Value { .record(["event": .string("loop"), "frame": .int(frame)]) }
     public static func reached(frame: Int) -> Value { .record(["event": .string("frame"), "frame": .int(frame)]) }
     public static func failed() -> Value { .record(["event": .string("failed")]) }
     public static func loaded(frames: Int) -> Value { .record(["event": .string("load"), "frames": .int(frames)]) }

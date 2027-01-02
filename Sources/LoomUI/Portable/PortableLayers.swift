@@ -528,7 +528,6 @@ public final class LoomLayerHost {
     public let view: LoomView
     public var onEmit: ((String, [Value]) -> Void)?
     public var onUpdate: (() -> Void)?
-    public var onIntrinsicSizeChange: ((CGSize) -> Void)?
     public private(set) var intrinsicSize = CGSize.zero
     public let foreground: SimpleLayer = LoomPlaneLayer.make()
     weak var foregroundSlot: LoomLayerHostSlot?
@@ -573,7 +572,6 @@ public final class LoomLayerHost {
     public var size: CGSize { get { layer.bounds.size } set { layer.bounds.size = newValue } }
 
     public var sizesToFit = false { didSet { if sizesToFit != oldValue { refresh() } } }
-    public var fittingWidth: CGFloat? { didSet { if fittingWidth != oldValue { refresh() } } }
 
     public var scale: CGFloat { get { layer.contentsScale } set { if newValue > 0 { layer.contentsScale = newValue } } }
 
@@ -619,10 +617,8 @@ public final class LoomLayerHost {
         if sizesToFit { layer.bounds.size = measured }
         view.frame.size = layer.bounds.size
         arranging = false
-        let changed = intrinsicSize != measured
         intrinsicSize = measured
         foregroundSlot?.align()
-        if changed { onIntrinsicSizeChange?(measured) }
         onUpdate?()
     }
 }

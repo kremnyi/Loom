@@ -151,7 +151,6 @@ public struct ElementStyle {
     public var vertical: Bool { element.storedStyle.vertical }
     public var preventsCapture: Bool { element.storedStyle.preventsCapture }
     public var cube: Value { element.storedStyle.cube }
-    public var hasSurface: Bool { element.storedStyle.hasSurface }
     public var secure: Bool { element.storedStyle.secure }
     public var limit: Int { element.storedStyle.limit }
     public var secretField: String { element.storedStyle.secretField }

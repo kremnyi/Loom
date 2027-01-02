@@ -63,12 +63,6 @@ enum LoomHostedPlayback {
         }
         return nil
     }
-
-    static func visibleAncestor(of element: Element, id: String) -> Element? {
-        var candidate = element.parent
-        while let current = candidate, current.style.id != id { candidate = current.parent }
-        return candidate
-    }
 }
 
 final class LoomHostedPace {

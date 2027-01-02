@@ -87,7 +87,6 @@ final class StyleAndSpansCOWTests: XCTestCase {
         XCTAssertEqual(style.hoverColor, .token("accent"))
         XCTAssertEqual(style.aspect, 2)
         XCTAssertEqual(style.minHeight, 44)
-        XCTAssertTrue(style.hasSurface)
         XCTAssertTrue(style.needsLayer)
     }
 

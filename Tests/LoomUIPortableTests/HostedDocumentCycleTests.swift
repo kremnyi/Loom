@@ -9,9 +9,8 @@ final class HostedDocumentCycleTests: XCTestCase {
     private func committed(size: CGSize = CGSize(width: 40, height: 20), measured: CGSize = CGSize(width: 40, height: 20)) -> Cycle {
         var cycle = Cycle()
         XCTAssertTrue(cycle.begin(force: false))
-        XCTAssertTrue(cycle.measures(width: nil, changed: true))
         _ = pass(&cycle, force: true, size: size)
-        _ = cycle.commit(measured: measured)
+        cycle.commit(measured: measured)
         cycle.end()
         return cycle
     }
@@ -27,15 +26,13 @@ final class HostedDocumentCycleTests: XCTestCase {
         XCTAssertFalse(cycle.isCommitted)
         XCTAssertTrue(cycle.begin(force: false))
         XCTAssertTrue(cycle.isUpdating)
-        XCTAssertTrue(cycle.commit(measured: CGSize(width: 3, height: 4)))
+        cycle.commit(measured: CGSize(width: 3, height: 4))
         cycle.end()
         XCTAssertFalse(cycle.isUpdating)
         XCTAssertTrue(cycle.isCommitted)
         XCTAssertEqual(cycle.intrinsicSize, CGSize(width: 3, height: 4))
         XCTAssertFalse(cycle.begin(force: false))
         XCTAssertTrue(cycle.begin(force: true))
-        XCTAssertFalse(cycle.commit(measured: CGSize(width: 3, height: 4)))
-        XCTAssertTrue(cycle.commit(measured: CGSize(width: 3, height: 5)))
     }
 
     func testChangesWaitForOneUpdate() {
@@ -50,7 +47,7 @@ final class HostedDocumentCycleTests: XCTestCase {
         _ = cycle.begin(force: false)
         XCTAssertFalse(cycle.isScheduled)
         XCTAssertFalse(cycle.schedule())
-        _ = cycle.commit(measured: .zero)
+        cycle.commit(measured: .zero)
         XCTAssertTrue(cycle.isScheduled)
     }
 
@@ -63,15 +60,6 @@ final class HostedDocumentCycleTests: XCTestCase {
         XCTAssertFalse(cycle.needsUpdate(for: other, sizesToFit: true))
         _ = cycle.begin(force: false)
         XCTAssertFalse(cycle.needsUpdate(for: other, sizesToFit: false))
-    }
-
-    func testADocumentIsMeasuredForAnotherWidthOrAChange() {
-        var cycle = committed()
-        XCTAssertFalse(cycle.measures(width: nil, changed: false))
-        XCTAssertTrue(cycle.measures(width: nil, changed: true))
-        XCTAssertTrue(cycle.measures(width: 30, changed: false))
-        XCTAssertFalse(cycle.measures(width: 30, changed: false))
-        XCTAssertTrue(cycle.measures(width: nil, changed: false))
     }
 
     func testMeasuredSizesCoverWholePoints() {
@@ -121,7 +109,7 @@ final class HostedDocumentCycleTests: XCTestCase {
             let force = cycle.begin(force: false)
             defer { cycle.end() }
             let result = runtime.flush()
-            let measures = cycle.measures(width: nil, changed: force || result.needsLayout)
+            let measures = force || result.needsLayout
             let measured = measures ? Cycle.fitted(engine.measurePage(runtime, CGSize(width: CGFloat.infinity, height: .infinity))) : cycle.intrinsicSize
             let pass = cycle.pass(force: force, needsLayout: result.needsLayout, removes: !result.removed.isEmpty, size: measured,
                                   contentFrame: runtime.root.frame, animation: result.animation)
@@ -129,7 +117,8 @@ final class HostedDocumentCycleTests: XCTestCase {
                 engine.placePage(runtime, in: measured)
                 layouts += 1
             }
-            if cycle.commit(measured: measured) { sizes.append(measured) }
+            if measures { sizes.append(measured) }
+            cycle.commit(measured: measured)
         }
     }
 

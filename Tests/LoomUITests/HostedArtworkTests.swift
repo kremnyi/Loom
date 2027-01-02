@@ -527,7 +527,7 @@ final class HostedPlaybackTests: VisibleWindowTestCase, LoomFrameSource {
         func setPlayable(_ playable: Bool) {
             self.playable.append(playable)
             guard self.playable == [true] else { return }
-            for event in [LoomMediaPlaybackEvent.loaded(frames: 4), LoomMediaPlaybackEvent.reached(frame: 2), LoomMediaPlaybackEvent.looped(frame: 3),
+            for event in [LoomMediaPlaybackEvent.loaded(frames: 4), LoomMediaPlaybackEvent.reached(frame: 2), .record(["event": .string("loop"), "frame": .int(3)]),
                           LoomMediaPlaybackEvent.ended(frame: 3), LoomMediaPlaybackEvent.failed()] { onPlaybackEvent?(event) }
         }
     }
@@ -643,7 +643,7 @@ final class HostedPlaybackTests: VisibleWindowTestCase, LoomFrameSource {
             app.set(["above": .int(3), "taps": .list([])])
             settle(app, 2) { told(app, "plays").count == 2 }
             XCTAssertEqual(told(app, "plays"), ["load", "end"], "after rows came above it, encoded: \(encoded)")
-            player?.onPlaybackEvent?(LoomMediaPlaybackEvent.looped(frame: 3))
+            player?.onPlaybackEvent?(.record(["event": .string("loop"), "frame": .int(3)]))
             player?.onPlaybackEvent?(LoomMediaPlaybackEvent.ended(frame: 3))
             XCTAssertEqual(told(app, "taps"), ["loop", "end"], "after rows came above it, encoded: \(encoded)")
             settle(app)
@@ -657,7 +657,7 @@ final class HostedPlaybackTests: VisibleWindowTestCase, LoomFrameSource {
             XCTAssertNil(player, "encoded: \(encoded)")
             XCTAssertEqual(Player.live, before)
             XCTAssertTrue(pictures(in: root.layer).isEmpty)
-            last?(LoomMediaPlaybackEvent.looped(frame: 3))
+            last?(.record(["event": .string("loop"), "frame": .int(3)]))
             app.set(["above": .int(1)])
             XCTAssertEqual(app.value(of: "above"), 1, "a late word of a picture that is gone, encoded: \(encoded)")
         }

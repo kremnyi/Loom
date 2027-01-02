@@ -572,7 +572,6 @@ struct RareLayout: StylePart {
     static func paints(_ f: StyleBox<RareFx>) -> Bool {
         f.v.gradient != .null || f.v.shadowStyle != .null || f.v.blur > 0 || f.v.rotation3D != .null || (f.v.mask != .null && f.v.mask != .string("row") && f.v.mask != .string("thumb")) || f.v.cube != .null || !f.v.pathData.isEmpty || surface(f)
     }
-    public var hasSurface: Bool { (rare?.v.effects ?? 0) & 1 != 0 || rare?.v.fx.map(Style.surface) == true }
     static func surface(_ f: StyleBox<RareFx>) -> Bool {
         f.v.particles != .null || f.v.transform != .null || f.v.anchor != .null || !f.v.blend.isEmpty || f.v.backdrop != .null
             || !f.v.lineCap.isEmpty || !f.v.lineJoin.isEmpty || !f.v.fillRule.isEmpty

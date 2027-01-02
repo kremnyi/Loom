@@ -62,12 +62,4 @@ public enum LoomTableRow {
         guard case let .record(record) = item, record.shape === revisionShape, case let .int(insert) = record.values[1] else { return 0 }
         return insert
     }
-
-    public static func hasTransition(_ item: Value) -> Bool {
-        guard case let .record(record) = item, record.shape === revisionShape else { return false }
-        switch record.values[4] {
-        case .record, .bool(true): return true
-        default: return false
-        }
-    }
 }

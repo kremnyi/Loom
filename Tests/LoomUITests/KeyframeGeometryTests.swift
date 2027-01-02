@@ -530,12 +530,6 @@ final class SurfaceTests: VisibleWindowTestCase {
         VStack { Rect().particles(birthRate: 3).replicate(count: 2).transform(matrix: [1, 0, 0, 1, 0, 0]).anchor(x: 0, y: 1).blend("screen").backdrop(blur: 3).stroke(end: 0.5).dash([1]).lineCap("round").lineJoin("round").fillRule("evenOdd").speed(2).timeOffset(1).beginTime(0.5).scrub(0.3); Scene3D { Text("a") }; Particles("fire.sks"); Text("plain") }
         """)
         XCTAssertEqual(try Document(data: doc.encoded()), doc)
-        let rt = LoomTestPage(document: doc)
-        var rect: Element?
-        var plain: Element?
-        rt.root.forEachDescendant { if $0.kind == .rect { rect = $0 } else if $0.kind == .text, $0.style.text == "plain" { plain = $0 } }
-        XCTAssertTrue(rect?.style.hasSurface ?? false)
-        XCTAssertFalse(plain?.style.hasSurface ?? true)
         XCTAssertLessThanOrEqual(class_getInstanceSize(Element.self), 600)
     }
 

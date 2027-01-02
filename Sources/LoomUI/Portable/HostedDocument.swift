@@ -119,7 +119,7 @@ extension LoomLayerHost {
     public func handle(_ name: String, _ arguments: [Value] = []) -> Bool { runtime.handle(name, arguments) }
 
     func measure(_ proposal: CGSize? = nil) -> CGSize {
-        let size = proposal ?? CGSize(width: fittingWidth ?? .infinity, height: .infinity)
+        let size = proposal ?? CGSize(width: CGFloat.infinity, height: .infinity)
         return LoomHostedDocumentCycle.fitted(layoutEngine.measurePage(runtime, size))
     }
 }

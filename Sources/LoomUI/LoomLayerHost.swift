@@ -16,7 +16,6 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
     public let layoutEngine: LoomHostLayout
     public var onEmit: ((String, [Value]) -> Void)?
     public var onUpdate: (() -> Void)?
-    public var onIntrinsicSizeChange: ((CGSize) -> Void)?
     public var intrinsicSize: CGSize { cycle.intrinsicSize }
     public private(set) var renderPasses = 0
 
@@ -101,7 +100,6 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
 
     private func setBounds(_ size: CGSize) { LoomLayerTransaction.still { layer.bounds = CGRect(origin: .zero, size: size) } }
     public var sizesToFit = false { didSet { if sizesToFit != oldValue { refresh() } } }
-    public var fittingWidth: CGFloat? { didSet { if fittingWidth != oldValue { refresh() } } }
     private func setScale(_ scale: CGFloat) {
         (renderer.scale, layoutEngine.scale, textSystem.scale) = (scale, scale, scale)
         (layer.contentsScale, content.contentsScale) = (scale, scale)
@@ -198,7 +196,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         let force = cycle.begin(force: requestedForce)
         defer { cycle.end() }
         let result = runtime.flush()
-        let measured = cycle.measures(width: fittingWidth, changed: force || result.needsLayout) ? measure() : intrinsicSize
+        let measured = force || result.needsLayout ? measure() : intrinsicSize
         let size = sizesToFit ? measured : layer.bounds.size
         if size != layer.bounds.size { setBounds(size) }
         let pass = cycle.pass(force: force, needsLayout: result.needsLayout, removes: !result.removed.isEmpty, size: size, contentFrame: content.frame,
@@ -207,9 +205,8 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         if pass.renders || !result.changed.isEmpty { renderPasses += 1 }
         foregroundSlot?.align()
         if renderer.hasPlayableMedia { syncPlayback() }
-        let changedIntrinsic = cycle.commit(measured: measured)
+        cycle.commit(measured: measured)
         if cycle.isScheduled { updateLater() }
-        if changedIntrinsic { onIntrinsicSizeChange?(measured) }
         contentSlot?.onScrollPathsChange?()
         onUpdate?()
     }

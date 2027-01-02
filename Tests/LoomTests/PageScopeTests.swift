@@ -36,7 +36,6 @@ final class PageScopeTests: XCTestCase, LoomRuntimeDelegate {
         let header: [UInt8] = [NodeKind.rect.rawValue, 1, 0, 0, 0, 254, 63]
         var reader = LoomRustReader(header + [23])
         let target = try XCTUnwrap(reader.target(Document(), 0, nil, true, locals: []))
-        XCTAssertTrue(target.style.hasSurface)
         XCTAssertTrue(target.style.hasBody)
         XCTAssertFalse(target.style.hasPhysics)
         XCTAssertFalse(target.storedStyle.isPlainLeaf)

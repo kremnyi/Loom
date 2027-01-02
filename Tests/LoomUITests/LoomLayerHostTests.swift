@@ -132,8 +132,6 @@ final class LoomLayerHostTests: XCTestCase {
         state count = 1
         HStack(spacing: 2) { for i in range(count) { Rect().frame(width: 10, height: 12).fill("red") } }.padding(3)
         """), rendersInitially: false)
-        var reported: [CGSize] = []
-        host.onIntrinsicSizeChange = { reported.append($0) }
         host.sizesToFit = true
         host.updateNow()
         XCTAssertEqual(host.intrinsicSize, CGSize(width: 16, height: 18))
@@ -142,7 +140,6 @@ final class LoomLayerHostTests: XCTestCase {
         host.updateNow()
         XCTAssertEqual(host.intrinsicSize, CGSize(width: 40, height: 18))
         XCTAssertEqual(host.layer.bounds.size, CGSize(width: 40, height: 18))
-        XCTAssertEqual(reported, [CGSize(width: 16, height: 18), CGSize(width: 40, height: 18)])
         XCTAssertEqual(host.fittingSize(), CGSize(width: 40, height: 18))
     }
 
@@ -222,7 +219,6 @@ final class LoomLayerHostTests: XCTestCase {
         let host = LoomLayerHost(document: try document("HStack { Rect().frame(width: 10, height: 10).fill(.accent).id(\"r\") }"), rendersInitially: false)
         host.size = CGSize(width: 20, height: 20)
         host.sizesToFit = true
-        host.fittingWidth = 100
         host.theme = green
         host.set("unused", .int(1))
         XCTAssertEqual(host.renderPasses, 0)

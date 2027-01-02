@@ -286,8 +286,6 @@ final class PortableLayerTests: HeldMotionTestCase {
 
     func testALayerShowsADocumentThatSizesIt() throws {
         let host = LoomLayerHost(document: try LoomCompiler.compile(Self.row), theme: .light, trust: .app, rendersInitially: false)
-        var sizes: [CGSize] = []
-        host.onIntrinsicSizeChange = { sizes.append($0) }
         host.hostedLayers = { [weak self] _ in self?.sticker() }
         host.sizesToFit = true
         host.updateNow()
@@ -297,7 +295,6 @@ final class PortableLayerTests: HeldMotionTestCase {
         host.set("width", .int(50))
         host.updateNow()
         XCTAssertEqual(host.layer.bounds.size, CGSize(width: 60, height: 20))
-        XCTAssertEqual(sizes, [CGSize(width: 30, height: 20), CGSize(width: 60, height: 20)])
         XCTAssertEqual(host.view.frame.size, host.size)
         let parent = SimpleLayer(), shown = LoomLayerView(parent), layer = try XCTUnwrap(made.last?.nativeContent as? SimpleLayer)
         parent.addSublayer(host.layer)

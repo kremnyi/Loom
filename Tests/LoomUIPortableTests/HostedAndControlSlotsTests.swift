@@ -79,23 +79,6 @@ final class HostedAndControlSlotsTests: XCTestCase {
         XCTAssertNil(motion.resizes[2].1)
     }
 
-    func testVisibleAncestorFindsOnlyAnEnclosingElement() throws {
-        let runtime = try XCTUnwrap(LoomHeadlessPage.open(document: LoomCompiler.compile("""
-        VStack {
-            HStack {
-                Media("clip").id("leaf")
-            }.id("row")
-        }.id("outer")
-        """), trust: .app))
-        let outer = try XCTUnwrap(runtime.root)
-        let row = try XCTUnwrap(outer.children.first)
-        let leaf = try XCTUnwrap(row.children.first)
-        XCTAssertTrue(LoomHostedPlayback.visibleAncestor(of: leaf, id: "row") === row)
-        XCTAssertTrue(LoomHostedPlayback.visibleAncestor(of: leaf, id: "outer") === outer)
-        XCTAssertNil(LoomHostedPlayback.visibleAncestor(of: leaf, id: "leaf"))
-        XCTAssertNil(LoomHostedPlayback.visibleAncestor(of: leaf, id: "missing"))
-    }
-
     func testHostedPaceTracksVelocityOutrunsAndHoldExpiry() {
         let pace = LoomHostedPace()
         let viewport = CGRect(x: 0, y: 0, width: 200, height: 200)
