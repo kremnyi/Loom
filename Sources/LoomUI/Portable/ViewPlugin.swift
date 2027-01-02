@@ -1,60 +1,12 @@
 import Foundation
 import LoomCore
-import LoomGeometry
-
-#if LOOM_PORTABLE
-public protocol LoomViewPlugin: AnyObject {
-    func didRender(_ view: LoomView)
-    func transform(for element: Element) -> LoomPluginTransform?
-    func mouseDown(_ view: LoomView, at point: CGPoint, event: LoomInputEvent) -> Bool
-    func mouseDragged(_ view: LoomView, at point: CGPoint) -> Bool
-    func mouseUp(_ view: LoomView, at point: CGPoint) -> Bool
-    func scrollWheel(_ view: LoomView, at point: CGPoint, event: LoomInputEvent) -> Bool
-    func mouseMoved(_ view: LoomView, at point: CGPoint?)
-    func detach(_ view: LoomView)
-    func windowChanged(_ view: LoomView)
-    func keyDown(_ view: LoomView, event: LoomInputEvent) -> Bool
-    func keyUp(_ view: LoomView, event: LoomInputEvent) -> Bool
-    func didScroll(_ view: LoomView, _ scroll: Element)
-    var renderOrder: Int { get }
-}
-
-extension LoomViewPlugin {
-    public func transform(for element: Element) -> LoomPluginTransform? { nil }
-    public func mouseDown(_ view: LoomView, at point: CGPoint, event: LoomInputEvent) -> Bool { false }
-    public func mouseDragged(_ view: LoomView, at point: CGPoint) -> Bool { false }
-    public func mouseUp(_ view: LoomView, at point: CGPoint) -> Bool { false }
-    public func scrollWheel(_ view: LoomView, at point: CGPoint, event: LoomInputEvent) -> Bool { false }
-    public func mouseMoved(_ view: LoomView, at point: CGPoint?) {}
-    public func keyDown(_ view: LoomView, event: LoomInputEvent) -> Bool { false }
-    public func keyUp(_ view: LoomView, event: LoomInputEvent) -> Bool { false }
-    public func didScroll(_ view: LoomView, _ scroll: Element) {}
-    public func windowChanged(_ view: LoomView) {}
-    public var renderOrder: Int { 100 }
-}
-#endif
 
 public enum LoomPlugins {
-    #if LOOM_PORTABLE
-    public typealias Factory = (LoomView, Document) -> LoomViewPlugin?
-
-    public private(set) static var factories: [Factory] = []
-
-    public static func register(_ factory: @escaping Factory) {
-        factories.append(factory)
-    }
-    #endif
-
     public static func keyName(_ event: LoomInputEvent) -> String {
-        LoomPluginHostPlan.keyName(keyCode: event.keyCode, charactersIgnoringModifiers: event.charactersIgnoringModifiers)
+        keyName(keyCode: event.keyCode, charactersIgnoringModifiers: event.charactersIgnoringModifiers)
     }
-}
 
-#if LOOM_PORTABLE
-extension LoomView {
-    public func plugin<T: LoomViewPlugin>(_ type: T.Type) -> T? {
-        for p in plugins { if let t = p as? T { return t } }
-        return nil
+    static func keyName(keyCode: UInt16, charactersIgnoringModifiers: String?) -> String {
+        keyCode == 48 ? "tab" : LoomKeyNames.navigation(keyCode) ?? (charactersIgnoringModifiers ?? "").lowercased()
     }
 }
-#endif

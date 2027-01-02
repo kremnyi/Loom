@@ -19,7 +19,6 @@ public extension LoomView {
 
     func routeGameKey(_ event: LoomInputEvent, down: Bool) {
         if down, LoomPointerLockBridge.shouldReleaseOnMonitor(kind: .keyDown, keyCode: event.keyCode, hasCommand: false, hasControl: false, sameWindow: true) { releasePointerLock() }
-        if pluginTakesKey(event, down: down) { return }
         let name = LoomPlugins.keyName(event)
         if surface.takesGameKey(name, down: down, isRepeat: event.isARepeat) { return }
         if down {

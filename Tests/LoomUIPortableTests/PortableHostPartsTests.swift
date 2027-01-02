@@ -19,14 +19,6 @@ final class PortableHostPartsTests: HeldMotionTestCase {
         override func arrange(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, theme: LoomTheme) { ink = theme.colorOrNil(.token("ink")) }
     }
 
-    private final class Plugin: LoomViewPlugin {
-        var log: [String] = []
-        func didRender(_ view: LoomView) { if log.last != "render" { log.append("render") } }
-        func mouseDown(_ view: LoomView, at point: CGPoint, event: LoomInputEvent) -> Bool { log.append("down \(Int(point.x))"); return true }
-        func mouseUp(_ view: LoomView, at point: CGPoint) -> Bool { log.append("up"); return true }
-        func detach(_ view: LoomView) { log.append("detach") }
-    }
-
     private let window = LoomViewWindow(size: CGSize(width: 300, height: 200))
 
     private func view(_ source: String, size: CGSize = CGSize(width: 100, height: 40)) throws -> LoomView {
@@ -127,21 +119,6 @@ final class PortableHostPartsTests: HeldMotionTestCase {
         XCTAssertEqual(second.frame, CGRect(x: 0, y: 0, width: 100, height: 80))
         sections.setContent(first, at: 5)
         XCTAssertNil(sections.content(at: 5))
-    }
-
-    func testAPluginSeesPressesBeforeTheDocument() throws {
-        var made: [Plugin] = []
-        LoomPlugins.register { _, document in
-            guard document.meta["portablePlugin"]?.isTruthy == true else { return nil }
-            made.append(Plugin())
-            return made.last
-        }
-        let view = try view("meta portablePlugin = true\nRect().fillWidth().fillHeight().onTap { emit(\"tapped\") }")
-        show(view)
-        let plugin = try XCTUnwrap(view.plugin(Plugin.self))
-        for kind in [LoomEventKind.primaryDown, .primaryUp] { XCTAssertTrue(view.takesPointer(HostEvent(kind, in: window, at: CGPoint(x: 7, y: 7)))) }
-        XCTAssertEqual(plugin.log.filter { $0 != "render" }, ["down 7", "up"])
-        XCTAssertNil(try self.view("Rect()").plugin(Plugin.self))
     }
 
     func testATooltipLivesAsLongAsItsOwner() throws {

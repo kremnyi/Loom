@@ -9,7 +9,7 @@ enum LoomPointerTracking {
 
     static func follow(_ view: LoomView) {
         guard view.window != nil else { return }
-        if view.onHostPointerMove == nil, view.plugins.isEmpty { views.remove(view) } else { views.insert(view) }
+        if view.onHostPointerMove == nil { views.remove(view) } else { views.insert(view) }
     }
 
     static func receiver(of event: LoomInputEvent, in window: LoomViewWindow) -> LoomHostView? {
@@ -34,11 +34,11 @@ enum LoomPointerTracking {
             .map { (view: $0, isInside: event.eventKind != .exited && $0.tracksPointer(at: point)) }
         for entry in tracked where !entry.isInside && entry.view.isPointerInside {
             entry.view.isPointerInside = false
-            if entry.view.onHostPointerMove == nil { entry.view.pointerMoved(to: nil) } else { entry.view.mouseExited(with: event) }
+            entry.view.mouseExited(with: event)
         }
         for entry in tracked where entry.isInside && (!entry.view.isPointerInside || reportsMoves && event.eventKind == .moved) {
             entry.view.isPointerInside = true
-            if entry.view.onHostPointerMove == nil { entry.view.pointerMoved(to: entry.view.convert(point, from: nil)) } else { entry.view.mouseMoved(with: event) }
+            entry.view.mouseMoved(with: event)
         }
     }
 }

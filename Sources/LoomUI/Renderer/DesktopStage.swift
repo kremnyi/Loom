@@ -2051,7 +2051,7 @@ public final class DesktopStage: LoomWindowSystem {
     public func offersKey(_ name: String, modifiers: UInt32, physical: UInt32 = 0) -> Bool {
         guard modifiers & 30 == 0, offersInput, let event = key(.keyDown, name, modifiers: modifiers, physical: physical) else { return false }
         offeredKey = event
-        return LoomPortableInput.shared.offer(event) || (window.focusTarget as? LoomView)?.pluginTakesKey(event, down: true) == true
+        return LoomPortableInput.shared.offer(event)
     }
 
     public var isComposingText: Bool {
@@ -2083,7 +2083,7 @@ public final class DesktopStage: LoomWindowSystem {
     public func offersKeyUp(_ name: String, physical: UInt32 = 0) -> Bool {
         guard let event = key(.keyUp, name, modifiers: 0, physical: physical) else { return false }
         event.eventModifiers = LoomPortableInput.shared.modifiers
-        return LoomPortableInput.shared.offer(event) || (window.focusTarget as? LoomView)?.pluginTakesKey(event, down: false) == true || window.send(event)
+        return LoomPortableInput.shared.offer(event) || window.send(event)
     }
 
     public func offersWheel(_ p: CGPoint, dx: Double, dy: Double, modifiers: UInt32 = 0) -> Bool {

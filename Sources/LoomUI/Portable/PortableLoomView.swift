@@ -451,8 +451,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var windowOverlays: [LoomWindowOverlay] = []
     private(set) var secretFields: [String: LoomSecretField] = [:]
     var overlayState: LoomOverlayEffects?
-    var plugins: [LoomViewPlugin] = []
-    var pluginScrolls: Int?
+    var scrollPaths: LoomScrollPaths?
+    var scrollPathObserver: Int?
     public var scrollElasticity = LoomScrollElasticity.automatic
     public var shouldScroll: ((LoomInputEvent) -> Bool)?
     public var onUnconsumedScrollWheel: ((LoomInputEvent) -> Bool)?
@@ -538,7 +538,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         adoptContextTextActions()
         _ = LoomOverlayEffects.installed
         if let layoutDirection { userInterfaceLayoutDirection = layoutDirection } else { registerLiveView() }
-        attachPlugins(for: document)
+        attachScrollPaths(for: document)
         rebuildSlots()
         surface.report(to: self)
         measuredImageScale = imageScale
@@ -738,7 +738,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         renderPasses += 1
         if let window { LoomHostMotion.requestFrame(in: window, reason: 71) }
         if hostSize != frame.size { layOutHost() } else if !laysOutHost, onHostLayout != nil { hostWaits = true }
-        plugins.forEach { $0.didRender(self) }
+        scrollPaths?.didRender(self)
         guard retireRemovedRows() else { return }
         hostIsBehind = false
         runtime.onPagePresentation?(runtime.exceeded == nil)
@@ -867,7 +867,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         surface.dragThreshold = dragThreshold
         adoptSwipeHooks()
         surface.textRules = textRules
-        attachPlugins(for: next)
+        attachScrollPaths(for: next)
         rebuildSlots()
         unmountHostedLayers()
         mountedEmoji = [:]
@@ -1431,7 +1431,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         observeControlFocus()
         observeVisibleRect()
         (documentTextInput as? LoomTextEditor)?.visibilityChanged()
-        plugins.forEach { $0.windowChanged(self) }
         notifyWindowAttachment()
     }
 
@@ -1454,7 +1453,14 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     package var keptWheel: Bool?
 
     @_spi(LoomDesktop) public func hostTakesWheel(_ event: LoomInputEvent) -> Bool { offeredEvent !== event && takesWheel(event) }
-    func takesWheel(_ event: LoomInputEvent) -> Bool { onHostScrollWheel?(event) == true || pluginTakes(event) }
+    func takesWheel(_ event: LoomInputEvent) -> Bool { onHostScrollWheel?(event) == true }
+
+    private func attachScrollPaths(for document: Document) {
+        scrollPaths?.stopAll()
+        scrollPaths = document.hasScrollPaths ? LoomScrollPaths(view: self) : nil
+        scrollPathObserver.map(removeScrollObserver)
+        scrollPathObserver = scrollPaths == nil ? nil : addScrollObserver(strips: true) { [weak self] _ in self?.scrollPaths?.follow() }
+    }
     @_spi(LoomDesktop) public func refusesWheel(_ event: LoomInputEvent) -> Bool { offeredEvent !== event && shouldScroll?(event) == false }
 
     @_spi(LoomDesktop) public func endWheel(_ event: LoomInputEvent) {

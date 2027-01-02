@@ -4,7 +4,7 @@ import LoomCore
 import LoomGeometry
 import LoomNavigation
 
-final class LoomScrollPaths: LoomViewPlugin {
+final class LoomScrollPaths {
     private static let key = "loom.scrollPath."
 
     private struct Installed {
@@ -18,16 +18,12 @@ final class LoomScrollPaths: LoomViewPlugin {
 
     init(view: LoomView) { self.view = view }
 
-    func detach(_ view: LoomView) { stopAll() }
-
     func didRender(_ view: LoomView) {
         contents = view.mountedLayers.compactMap { $0.isCurrent ? $0.hosted as? LoomScrollPathContent : nil }
         for content in contents { content.onScrollPathsChange = { [weak self] in self?.follow() } }
         contents.forEach { $0.pageDidRender() }
         follow()
     }
-
-    func didScroll(_ view: LoomView, _ scroll: Element) { follow() }
 
     func follow() {
         guard let view, !contents.isEmpty, let scroll = view.scrollIndex.first(in: view.runtime) else { return stopAll() }
@@ -67,6 +63,6 @@ final class LoomScrollPaths: LoomViewPlugin {
         for path in ["position", "transform", "opacity"] { layer.removeAnimation(forKey: Self.key + path) }
     }
 
-    private func stopAll() { for id in Array(installed.keys) { stop(id) } }
+    func stopAll() { for id in Array(installed.keys) { stop(id) } }
 }
 #endif

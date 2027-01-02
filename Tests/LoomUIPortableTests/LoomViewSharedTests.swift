@@ -7,11 +7,6 @@ import LoomNavigation
 import XCTest
 
 final class LoomViewSharedTests: XCTestCase {
-    private final class UnusedPlugin: LoomViewPlugin {
-        func didRender(_ view: LoomView) {}
-        func detach(_ view: LoomView) {}
-    }
-
     private func makeView(_ source: String, frame: CGRect = CGRect(x: 0, y: 0, width: 200, height: 120), trust: LoomTrust = .app, theme: LoomTheme = .light) throws -> LoomView {
         let document = try LoomCompiler.compile(source)
         let view = LoomView(document: document, context: LoomUIContext(theme: theme, localize: { $0 }), frame: frame, trust: trust)
@@ -185,7 +180,6 @@ final class LoomViewSharedTests: XCTestCase {
         XCTAssertTrue(view.isInteractive(tappable))
         XCTAssertFalse(view.isInteractive(plain))
         XCTAssertIdentical(view.secretField("pin"), view.secretField("pin"))
-        XCTAssertNil(view.plugin(UnusedPlugin.self))
         view.setInteractionHidden(true, id: "tap")
         XCTAssertNotNil(view.interactionView(id: "tap"))
         view.setInteractionHidden(false, id: "tap")
