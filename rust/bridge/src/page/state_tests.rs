@@ -8563,7 +8563,7 @@ fn the_window_keeps_what_its_host_told_the_page_once() {
         let handle = find::<PageHandle>(id).unwrap();
         let mut guard = handle.lock().unwrap();
         let host = &mut guard.as_mut().unwrap().surface;
-        host.indicator = Some(Indicator { width: 3., expanded: 7., radius: 1.5, inset: 2., top: None, bottom: None, hold: 1., fade: 0.2, color: None });
+        host.indicator = Some(Indicator { width: 3., expanded: 7., radius: 1.5, inset: 2., top: None, bottom: None, hold: 1., fade: 0.2, color: None, track: None, over: [None; 2] });
         host.button_feedback = loom_runtime::page::ButtonFeedback { enabled: true, hover: true, keeps_size: true };
         host.fields.hosts_text_fields = true;
         (host.draws_below, host.row_keep, host.resources) = (40., Some(2.), 7);
