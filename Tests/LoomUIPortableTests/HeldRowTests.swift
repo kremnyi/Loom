@@ -57,12 +57,12 @@ final class HeldRowTests: XCTestCase {
         return (page, scroll)
     }
 
-    private func listView(localize: @escaping (String) -> String = { $0 }) throws -> LoomView {
+    private func listView(_ context: LoomUIContext = LoomUIContext(theme: .light, localize: { $0 })) throws -> LoomView {
         let document = try LoomCompiler.compile("""
         state first = 0
-        ScrollView { List(spacing: 0) { for r in range(first, 40) key l10n("row") + str(r) { Rect().frame(width: 100, height: 20) } } }.frame(height: 100).id("list")
+        ScrollView { List(spacing: 0) { for r in range(first, 40) key l10n("row", r) + str(r) { Rect().frame(width: 100, height: 20) } } }.frame(height: 100).id("list")
         """)
-        let view = LoomView(document: document, context: LoomUIContext(theme: .light, localize: localize), frame: CGRect(x: 0, y: 0, width: 100, height: 100), trust: .app)
+        let view = LoomView(document: document, context: context, frame: CGRect(x: 0, y: 0, width: 100, height: 100), trust: .app)
         view.updateNow()
         return view
     }
@@ -101,10 +101,10 @@ final class HeldRowTests: XCTestCase {
 
     func testEvaluatingTheKeyCanReleaseTheHold() throws {
         for main in [true, false] {
-            var release: (() -> Void)?
-            let view = try listView { release?(); return $0 }
-            let scroll = try XCTUnwrap(view.firstScroll())
-            let position = try XCTUnwrap(view.scrollPosition())
+            var release: (() -> Void)?, context = LoomUIContext(theme: .light, localize: { $0 })
+            context.format = { key, _ in release?(); return key }
+            let view = try listView(context)
+            let scroll = try XCTUnwrap(view.firstScroll()), position = try XCTUnwrap(view.scrollPosition())
             for settling in [false, true] {
                 if main { view.setScrollPosition(position, updateImmediately: false) }
                 else { view.setScrollPosition(position, in: scroll, updateImmediately: false) }
