@@ -105,9 +105,6 @@ public extension LoomPageView {
     }
 
     func overscroll(in scope: String) -> CGFloat {
-        #if LOOM_PORTABLE
-        if let view = self as? LoomView { return view.scrollElement(id: scope).map(view.overscroll) ?? 0 }
-        #endif
         return scrollView(scope).map { $0.scrollOffset.y - $0.clampedScrollOffset($0.scrollOffset.y) } ?? 0
     }
 

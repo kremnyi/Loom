@@ -167,7 +167,7 @@ final class LoomViewSharedTests: XCTestCase {
         let scroll = try XCTUnwrap(view.element(withId: "list"))
         XCTAssertEqual(scroll.contentInsetTop, 12, accuracy: 0.001)
         XCTAssertEqual(scroll.contentInsetBottom, 20, accuracy: 0.001)
-        XCTAssertEqual(view.overscroll(of: scroll), 0, accuracy: 0.001)
+        XCTAssertEqual(view.overscroll(in: "list"), 0, accuracy: 0.001)
         XCTAssertTrue(view.scroll(id: "list", toOffset: 40, animated: false))
         XCTAssertFalse(view.scroll(id: "missing", toOffset: 10, animated: false))
         XCTAssertEqual(scroll.scrollOffset.y, 40, accuracy: 0.5)

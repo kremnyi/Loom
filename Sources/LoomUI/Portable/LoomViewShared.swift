@@ -168,10 +168,6 @@ public extension LoomView {
     @discardableResult
     func releaseNativeControl(id: String) -> LoomNativeControl? { element(id: id).flatMap(releaseNativeControl(for:)) }
 
-    func overscroll(of element: Element) -> CGFloat {
-        element.overscroll
-    }
-
     func scroll(_ element: Element, by dy: CGFloat) {
         scrollByUser(element, by: dy)
     }
