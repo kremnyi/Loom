@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-/// The generator of `CodeEditorChangeTests`: SplitMix64, so a seed names one script of edits.
+/// SplitMix64, so a seed names one script of edits.
 pub struct Dice(pub u64);
 
 impl Dice {
@@ -28,4 +28,15 @@ impl Dice {
 
 pub fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
+}
+
+pub const LOOM: &str = "import ui\nstate total = 1\nstate name = \"a\"\n\ncomponent Card(title, note) {\n    VStack(spacing: 5%) {\n        Text(\"\\(title) of \\(total + 1)\").color(\"#FF8800\").padding(4.5)\n        ui.card(total, $name).padding(true) // total and name\n        /* note\n           over lines */\n        Text(\"漢字 \\\"quoted\\\" 👩‍👩‍👧 e\u{301}\").font(.body)\n    }\n}\nlet שלום = [total, 1_000, .left]\n";
+pub const LOOM_PARTS: [&str; 39] = [
+    "a", "total", "name", " ", "\t", "\"", "\"\"\"", "/*", "*/", "//", "\\", "\\(", "(", ")", "{", "}", ".", "$", "5%", "#", "\n", "\r\n", "\r",
+    "state ", "state\n", "state a", "ui.", ";", "漢", "👩‍👩‍👧", "\u{301}", "e\u{301}", "שלום", "السلام", "1.5", "\u{2028}",
+    "\n\nstate total\n\n", "Text(\"x\")\nstate b = 2\n// c\n", "x",
+];
+
+pub fn swift_loom_parts() -> &'static [&'static str] {
+    LOOM_PARTS.strip_suffix(&["x"]).unwrap()
 }

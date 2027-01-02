@@ -1,6 +1,6 @@
 mod common;
 
-use common::Dice;
+use common::{Dice, LOOM, swift_loom_parts};
 use loom_code_editor::{CodeBuffer, CodeEditor, EditorAnswer, Syntax};
 use loom_compiler::{Record, Value};
 use std::collections::HashMap;
@@ -194,6 +194,37 @@ fn a_read_only_editor_selects_but_keeps_its_text() {
     }
     assert_eq!(page.text(), "one two");
     assert_eq!(page.selection(), [0, 7]);
+}
+
+#[test]
+fn an_edited_editor_shows_what_a_fresh_one_shows() {
+    let (parts, mut edited, mut dice) = (swift_loom_parts(), Page::new(&LOOM.repeat(5), 0, "loom"), Dice(3));
+    for step in 0..120 {
+        let count = loom_strings::characters(edited.text()).count();
+        let at = dice.range(0, count);
+        let length = if dice.range(0, 2) == 0 { dice.range(0, 59) } else { 0 };
+        edited.select(at, count.min(at + length));
+        match dice.range(0, 7) {
+            0 => edited.press("return", &[]),
+            1 => edited.edit("command", &[("name", word("deleteBackward")), ("shift", Value::Bool(false))]),
+            2 => {
+                let pasted = [0; 2].map(|_| *dice.pick(parts)).join("\n");
+                edited.edit("paste", &[("text", word(&pasted))]);
+            }
+            _ => (0..2).for_each(|_| edited.insert(dice.pick(parts))),
+        }
+        edited.answer();
+        let mut fresh = Page::new(edited.text(), 0, "loom");
+        let [start, end] = edited.selection().map(|end| end as usize);
+        fresh.select(start.min(end), start.max(end));
+        for page in [&mut edited, &mut fresh] {
+            page.send("scrolled", &[Value::Double(0.)]);
+            page.edit("focus", &[("focused", Value::Bool(true))]);
+        }
+        for name in ["rows", "numbers", "fills", "boxes", "swatches", "contentHeight", "text", "selection", "caret"] {
+            assert_eq!(edited.states.get(name), fresh.states.get(name), "{name}, step {step}");
+        }
+    }
 }
 
 #[test]

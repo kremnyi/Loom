@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Dice, units};
+use common::{LOOM, LOOM_PARTS, Dice, swift_loom_parts, units};
 use loom_code_editor::{
     CodeBuffer, CodeHighlight, CodeLayout, CodeMatches, CodeToken, CodeTokenPages, LineOffsetIndex, Move, NsRange,
     Syntax, classify, syntax_ranges,
@@ -116,13 +116,7 @@ fn several_json_edits_or_continued_lines_need_a_full_repaint() {
     assert_eq!(highlight.repaint_json_edit(&continued, Syntax::Json, &mut lines), None);
 }
 
-const LOOM: &str = "import ui\nstate total = 1\nstate name = \"a\"\n\ncomponent Card(title, note) {\n    VStack(spacing: 5%) {\n        Text(\"\\(title) of \\(total + 1)\").color(\"#FF8800\").padding(4.5)\n        ui.card(total, $name).padding(true) // total and name\n        /* note\n           over lines */\n        Text(\"漢字 \\\"quoted\\\" 👩‍👩‍👧 e\u{301}\").font(.body)\n    }\n}\nlet שלום = [total, 1_000, .left]\n";
 const JSON: &str = "{\n  \"key\": \"a\\\"b\", \"n\": -1.5e+3,\n  \"漢\": [true, null, \"👩‍👩‍👧\"]\n}\n";
-const LOOM_PARTS: [&str; 39] = [
-    "a", "total", "name", " ", "\t", "\"", "\"\"\"", "/*", "*/", "//", "\\", "\\(", "(", ")", "{", "}", ".", "$", "5%", "#", "\n", "\r\n", "\r",
-    "state ", "state\n", "state a", "ui.", ";", "漢", "👩‍👩‍👧", "\u{301}", "e\u{301}", "שלום", "السلام", "1.5", "\u{2028}",
-    "\n\nstate total\n\n", "Text(\"x\")\nstate b = 2\n// c\n", "x",
-];
 const JSON_PARTS: [&str; 18] = [
     "a", "\"", "\\", ":", ",", "1", "-", "true", "null", "\n", "\\\n", "\r\n", " ", "漢", "👩‍👩‍👧", "\u{301}", "שלום", "{\"a\": 1,\n\"b\": [2]}\n",
 ];
@@ -245,10 +239,6 @@ fn changes_colour_and_place_json_like_a_whole_pass() {
         check_changes(JSON, Syntax::Json, &JSON_PARTS, seed, 400, EditDice::Modulo);
         check_changes(JSON, Syntax::Json, &JSON_PARTS, seed, 400, EditDice::Swift);
     }
-}
-
-fn swift_loom_parts() -> &'static [&'static str] {
-    LOOM_PARTS.strip_suffix(&["x"]).unwrap()
 }
 
 #[test]
