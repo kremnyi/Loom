@@ -64,8 +64,6 @@ open class ContextMenuItem: NSObject {
 
     public var stateOnImage: LoomImage? { didSet { redraw() } }
 
-    public var lockImage: LoomImage? { didSet { redraw() } }
-
     public let keyEquivalentValue: KeyEquiavalent, titleSpans: Value?, overrideWidth: CGFloat?
     public let removeTail: Bool, locked: Bool
 

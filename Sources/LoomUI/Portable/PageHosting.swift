@@ -5,9 +5,7 @@ import LoomCore
 public extension LoomView {
     var pageDocument: Document { runtime.document }
     var secretSlotNames: Set<String> { runtime.secretSlotNames }
-    var pageError: String? { runtime.lastActionError }
     var pendingAwaitCount: Int { runtime.pendingAwaitCount }
-    func forEachDescendant(_ body: (Element) -> Void) { runtime.root.forEachDescendant(body) }
     func element(atPath path: String) -> Element? {
         guard var node = runtime.root else { return nil }
         for part in path.split(separator: ".").dropFirst() {
@@ -32,10 +30,6 @@ public extension LoomView {
     }
     func isPageRoot(_ element: Element?) -> Bool { element === runtime.root }
     var pageLists: [Element] { runtime.lazyForEaches }
-    var rowHeightHint: ((Element, Value) -> CGFloat?)? {
-        get { runtime.rowHeightHint }
-        set { runtime.rowHeightHint = newValue }
-    }
     func rowIndex(of key: Value, in list: Element, hint: Int? = nil) -> Int? { runtime.lazyIndex(of: key, in: list, hint: hint) }
     func rowKey(of row: Element) -> Value? { runtime.rowKey(of: row) }
     @discardableResult func dispatchLink(_ link: String, on element: Element, directInput: Bool) -> Bool {

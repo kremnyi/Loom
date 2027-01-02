@@ -20,7 +20,6 @@ extension LoomSymbolStyle {
 
     static func of(_ symbol: Value, name: String) -> LoomSymbolStyle? { style(from: symbol, isSymbol: ImageLayer.isSymbolName(name)) }
     static func fallback(_ symbol: Value, name: String) -> String? { fallback(from: symbol, isSymbol: ImageLayer.isSymbolName(name), available: { isAvailable(name) }) }
-    static func fallback(_ e: Element, name: String) -> String? { fallback(e.style.symbol, name: name) }
 
     static func rasterSize(_ s: borrowing Style, font: FontSpec, mode: String, scale: CGFloat) -> CGSize? {
         guard !mode.isEmpty, LoomImageTransform.nine(mode) == nil, LoomImageTransform.slice(mode) == nil, scale > 0, let natural = naturalSize(s, font: font) else { return nil }

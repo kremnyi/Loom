@@ -351,13 +351,6 @@ package struct LoomPageSlots {
         (source, cursor) = (page, Int(truncatingIfNeeded: next))
         return true
     }
-
-    func order(_ field: (UInt64) -> Element?) -> [ObjectIdentifier: Int]? {
-        guard !mounts.isEmpty else { return nil }
-        var ranks = Dictionary(uniqueKeysWithValues: mounts.values.map { (ObjectIdentifier($0.element), $0.rank) })
-        for (key, rank) in fields { if let e = field(key) { ranks[ObjectIdentifier(e)] = rank } }
-        return ranks
-    }
 }
 
 private extension LoomRustReader {

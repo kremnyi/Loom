@@ -259,10 +259,4 @@ public extension CGContext {
 }
 
 public extension CGContext {
-    func colorAt(_ point: CGPoint) -> CGColor {
-        guard let offset = LoomBitmapPlan.offset(of: point, scale: scale, width: width, height: height, bytesPerRow: bytesPerRow), let data = makeImage()?.dataProvider?.data else { return .clear }
-        var pixel = [UInt8](repeating: 0, count: 4)
-        CFDataGetBytes(data, CFRange(location: offset, length: 4), &pixel)
-        return CGColor(colorSpace: deviceRGBColorSpace, components: [CGFloat(pixel[2]) / 255, CGFloat(pixel[1]) / 255, CGFloat(pixel[0]) / 255, 1]) ?? .clear
-    }
 }

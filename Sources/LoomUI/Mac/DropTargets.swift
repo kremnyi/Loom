@@ -30,13 +30,4 @@ extension LoomDropContents {
 
     static let filenames = NSPasteboard.PasteboardType("NSFilenamesPboardType")
     static let types: [NSPasteboard.PasteboardType] = [.fileURL, filenames, .tiff, .png, .string, .loomAppDrag]
-
-    static func types(_ kinds: UInt8) -> [NSPasteboard.PasteboardType] {
-        var types: [NSPasteboard.PasteboardType] = []
-        if kinds & DropKinds.files != 0 { types += [.fileURL, filenames] }
-        if kinds & DropKinds.image != 0 { types += [.tiff, .png] }
-        if kinds & DropKinds.text != 0 { types.append(.string) }
-        if kinds & DropKinds.app != 0 { types.append(.loomAppDrag) }
-        return types
-    }
 }

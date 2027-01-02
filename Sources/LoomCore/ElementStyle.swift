@@ -35,7 +35,6 @@ public struct ElementStyle {
     public var scale: CGFloat { element.storedStyle.scale }
     public var scaleX: CGFloat { element.storedStyle.scaleX }
     public var scaleY: CGFloat { element.storedStyle.scaleY }
-    public var contentTransition: String { element.storedStyle.contentTransition }
     public var placeholderLines: Int { element.storedStyle.placeholderLines }
     public var rotation: CGFloat { element.storedStyle.rotation }
     public var id: String { element.storedStyle.id }
@@ -43,7 +42,6 @@ public struct ElementStyle {
     public var accessibilityRole: String { element.storedStyle.accessibilityRole }
     public var accessibilityValue: Value { element.storedStyle.accessibilityValue }
     public var accessibilityHelp: String { element.storedStyle.accessibilityHelp }
-    public var accessibilitySelected: Bool? { element.storedStyle.accessibilitySelected }
     public var animationCurve: LoomCurve? { element.storedStyle.animationCurve }
     package var hostedMotion: LoomNativeMotion? { element.storedStyle.hostedMotion?.v }
     public var keyframes: LoomKeyframes? { element.storedStyle.keyframes }
@@ -55,7 +53,6 @@ public struct ElementStyle {
     public var checkmark: String { element.storedStyle.checkmark }
     public var hold: Bool { element.storedStyle.hold }
     public var smoothFonts: Bool { element.storedStyle.smoothFonts }
-    public var glassGroup: CGFloat { element.storedStyle.glassGroup }
     public var linear: Value { element.storedStyle.linear }
     public var reveal: Value { element.storedStyle.reveal }
     public var menuPoint: Bool { element.storedStyle.menuPoint }
@@ -69,7 +66,6 @@ public struct ElementStyle {
     public var underline: Bool { element.storedStyle.underline }
     public var legacyStrike: Bool { element.storedStyle.legacyStrike }
     public var selectable: Bool { element.storedStyle.selectable }
-    public var selectWhole: Bool { element.storedStyle.selectWhole }
     public var pressColor: ColorRef? { element.storedStyle.pressColor }
     public var tapOnPress: Bool { element.storedStyle.tapOnPress }
     public var pressScale: CGFloat { element.storedStyle.pressScale }
@@ -79,7 +75,6 @@ public struct ElementStyle {
     public var onHover: Int32? { element.storedStyle.onHover }
     public var onRemove: Int32? { element.storedStyle.onRemove }
     public var onPage: Int32? { element.storedStyle.onPage }
-    public var hoverImage: String { element.storedStyle.hoverImage }
     package var hasStateLook: Bool { element.storedStyle.hasStateLook }
     public var onDrop: Int32? { element.storedStyle.onDrop }
     public var onDoubleTap: Int32? { element.storedStyle.onDoubleTap }
@@ -127,7 +122,6 @@ public struct ElementStyle {
     public var scrollPath: Value { element.storedStyle.scrollPath }
     public var yieldsToControls: Bool { element.storedStyle.yieldsToControls }
     public var declinesFocus: Bool { element.storedStyle.declinesFocus }
-    public var flightTargetId: String? { element.storedStyle.flightTargetId }
     public var embedState: Value { element.storedStyle.embedState }
     public var symbol: Value { element.storedStyle.symbol }
     public var busy: Bool { element.storedStyle.busy }

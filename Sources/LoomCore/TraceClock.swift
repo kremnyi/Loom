@@ -3,7 +3,6 @@ import Foundation
 public enum LoomTraceClock {
     static let originNanoseconds = uptimeNanoseconds()
     public static let origin = Double(originNanoseconds) / 1_000_000_000
-    public static var glideActive = false
 
     @inline(__always)
     public static func uptime() -> Double {

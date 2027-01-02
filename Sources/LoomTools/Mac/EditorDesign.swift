@@ -2,12 +2,6 @@ import AppKit
 import LoomCore
 import LoomUI
 
-func pin(_ item: Any, to other: Any, _ edges: NSLayoutConstraint.Attribute...) {
-    NSLayoutConstraint.activate((edges.isEmpty ? [.top, .leading, .trailing, .bottom] : edges).map {
-        NSLayoutConstraint(item: item, attribute: $0, relatedBy: .equal, toItem: other, attribute: $0, multiplier: 1, constant: 0)
-    })
-}
-
 extension EditorDesignPalette.ColorValue {
     var color: NSColor { EditorDesign.color(hex, alpha: alpha) }
 }

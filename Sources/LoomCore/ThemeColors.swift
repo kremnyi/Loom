@@ -32,7 +32,6 @@ extension ColorRef {
         return SIMD4(c[0], c[1], c[2], c[3])
     }
 
-    static func sRGBGray(_ gray: Double) -> Double { doubles(["srgbGray", .double(gray)], count: 1)[0] }
     public static func blendedComponents(_ from: SIMD4<Double>, _ to: SIMD4<Double>, _ t: Double) -> SIMD4<Double> { blend4("blendRGB", from, to, t) }
     public static func blendedHSBComponents(_ from: SIMD4<Double>, _ to: SIMD4<Double>, _ t: Double) -> SIMD4<Double> { blend4("blendHSB", from, to, t) }
     public static func mixedHSBComponents(_ a: SIMD4<Double>, _ b: SIMD4<Double>, _ t: Double) -> SIMD4<Double> { blend4("mixHSB", a, b, t) }

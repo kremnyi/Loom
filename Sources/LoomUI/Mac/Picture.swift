@@ -10,7 +10,6 @@ public final class LoomPicture {
 
     public func makeImage() -> LoomPixelImage? { context.makeImage() }
     public func displayImage(target: DisplayColorTarget = .window, content: Bool = false) -> LoomPixelImage? { context.displayImage(target: target, content: content) }
-    public func colorAt(_ point: CGPoint) -> LoomColor { context.colorAt(point) }
 }
 
 public extension LoomPictureDrawing {

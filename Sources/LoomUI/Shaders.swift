@@ -1237,14 +1237,6 @@ extension LoomPageLayers {
         shaderLibrary = shaders.isEmpty || !LoomShaders.isAvailable ? nil : LoomShaders.library(for: meta, shaders: shaders, portableOnly: portableOnly, ready: ready)
     }
 
-    func shadedFrameInRoot(_ l: CALayer, frame: CGRect) -> CGRect? {
-        var x: CALayer? = l
-        while let c = x, !(c is LoomShaderSource) { x = c.superlayer }
-        guard let source = x as? LoomShaderSource, let owner = source.owner, owner.superlayer != nil else { return nil }
-        let r = source === l ? frame : l.convert(frame, to: source)
-        return (shadedFrameInRoot(owner, frame: owner.bounds).map { CGRect(origin: CGPoint(x: $0.minX + r.minX, y: $0.minY + r.minY), size: r.size) }) ?? owner.convert(r, to: root)
-    }
-
     func pageShader(_ reader: inout LoomRustReader, _ list: LoomShaderList?, size: CGSize, reusing old: LoomLayer?) -> LoomLayer? {
         guard reader.byte() == 255, let spec = reader.value(), let (passes, instances) = reader.shaderParts(), reader.isAtEnd else { return nil }
         let layer = old ?? LoomLayer()

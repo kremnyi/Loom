@@ -35,12 +35,6 @@ public final class LoomPicture {
         guard content, let filter = Self.applyContentFilter else { return makeImage() }
         return pixels.adjusted(filter).image
     }
-
-    public func colorAt(_ point: CGPoint) -> LoomColor {
-        guard let offset = LoomBitmapPlan.offset(of: point, scale: scale, width: pixels.width, height: pixels.height, bytesPerRow: pixels.bytesPerRow) else { return .clear }
-        func channel(_ index: Int) -> CGFloat { CGFloat(pixels.pixels[offset + index]) / 255 }
-        return LoomColor.loomSRGB(red: channel(2), green: channel(1), blue: channel(0), alpha: 1)
-    }
 }
 
 public extension LoomPictureDrawing {

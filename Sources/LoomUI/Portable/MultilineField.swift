@@ -11,10 +11,6 @@ enum LoomMultilineField {
         let count = lines(e.style.text, font: font, width: textWidth, limit: e.style.lineLimit)
         return CGSize(width: width, height: LoomFieldLine.fieldHeight(lines: count, advance: lineHeight(font)))
     }
-
-    static func frame(in rect: CGRect) -> CGRect {
-        CGRect(x: rect.minX + horizontalInset, y: rect.minY + LoomFieldLine.inset - 1, width: max(0, rect.width - 2 * horizontalInset), height: max(0, rect.height - 2 * LoomFieldLine.inset + 2))
-    }
 }
 
 enum LoomFieldLines {

@@ -150,7 +150,6 @@ public final class LoomRustSession {
     package var traceInput: ((String, String, [Value]) -> Void)?
     private var openingSlots: [String: Value]
     package var pageSession: LoomRustSession? { handle == nil ? nil : self }
-    package var rustOnly: Bool { LoomSwiftTrial.rustOnly && pageSession != nil }
     public var slots: [Value] { pageSession?.snapshot() ?? document.state.map { openingSlots[$0.name] ?? $0.initial } }
     package func slotValue(_ slot: Int) -> Value {
         if let pageSession { return pageSession.read(slot) }

@@ -30,7 +30,6 @@ public extension LoomPlatformView {
     }
     static var showsRedraws = LoomRedrawMarks.shownAtStart { didSet { if showsRedraws != oldValue { LoomRedrawMarks.show(showsRedraws) } } }
     @_spi(LoomTools) static var appIsActive: () -> Bool = { input.isActive }
-    static var glideActive: Bool { LoomTraceClock.glideActive }
 }
 
 #if LOOM_PORTABLE
@@ -220,8 +219,6 @@ public extension LoomView {
     }
 }
 extension LoomView {
-    static let focusedFieldSlot = FocusPlan.focusedFieldSlot
-
     package var hearsPointer: Bool { tracksPointerInActiveApp ? Self.appIsActive() : window?.isKeyWindow != false }
 
     package func isInteractive(_ element: Element) -> Bool {

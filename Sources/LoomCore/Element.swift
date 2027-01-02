@@ -507,12 +507,6 @@ public final class Element {
         }
         return nil
     }
-
-    public var subtreeCount: Int {
-        var n = 1
-        for c in children { n += c.subtreeCount }
-        return n
-    }
 }
 
 public extension LoomRuntimeDelegate {

@@ -24,20 +24,6 @@ extension Element {
         return field
     }
 
-    package func take(_ next: Element) {
-        let holder = next.parent
-        styleStamp &+= 1; textLayout = nil; awaitsMeasure = true; hitFlags = next.hitFlags
-        updateStyle { $0 = next.storedStyle }
-        holder?.children = [self]
-        parent = holder
-        dirty = [.layout, .paint]
-    }
-
-    package func place(_ size: CGSize) {
-        frame = CGRect(origin: .zero, size: size)
-        (needsLayout, subtreeNeedsLayout) = (false, false)
-    }
-
     package func adoptPageFrames(_ reader: inout LoomRustReader, ancestors: Bool = false, runtime: LoomRustSession? = nil, placed: Bool = false, pose: ((Element) -> Void)? = nil) -> Bool {
         guard reader.count() == Int(node), reader.byte() == kind.rawValue,
               let flags = reader.byte(), let choice = reader.count(), let frame = reader.rect() else { return false }

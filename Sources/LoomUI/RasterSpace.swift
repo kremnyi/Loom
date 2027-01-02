@@ -34,10 +34,4 @@ extension LoomRasterSpace {
         guard let pixels = ctx.makeImage()?.dataProvider?.data else { return false }
         return isChromaticRGBA(Array(pixels as Data))
     }
-
-    static func drawn(_ image: CGImage, space: CGColorSpace) -> CGImage {
-        guard isChromatic(image), let bitmap = LoomBitmap(width: image.width, height: image.height, space: space, bitsPerComponent: 16, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue) else { return image }
-        bitmap.context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        return bitmap.makeImage() ?? image
-    }
 }

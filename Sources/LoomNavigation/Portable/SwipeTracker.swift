@@ -21,10 +21,6 @@ public struct LoomSwipeTracker: Equatable {
         loom_nav_advance(.init(), UInt64(phase.rawValue), x, y, time, inverted, rightToLeft, 0, false)
     }
 
-    public static func fingerDelta(scrollingDeltaX: CGFloat, inverted: Bool, rightToLeft: Bool) -> CGFloat {
-        read(scrollingDeltaX, inverted: inverted, rightToLeft: rightToLeft).finger
-    }
-
     public static func isConsumed<Node: AnyObject>(at point: CGPoint, startingAt hit: Node?, parent: KeyPath<Node, Node?>) -> Bool {
         guard let hit else { return false }
         return sequence(first: hit, next: { $0[keyPath: parent] }).contains {

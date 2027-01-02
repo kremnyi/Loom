@@ -136,17 +136,6 @@ class LoomInlineEmoji {
         }
     }
 
-    func reveal(_ show: (LoomPlatformLayer) -> Void) -> Bool {
-        var needsPlaybackCheck = false
-        for i in slots.indices where slots[i].concealed {
-            slots[i].concealed = false
-            slots[i].layer.opacity = 1
-            show(slots[i].layer)
-            if slots[i].media != nil { needsPlaybackCheck = true }
-        }
-        return needsPlaybackCheck
-    }
-
     private func remove(_ slot: Slot) {
         slot.stop()
         LoomFrameCommit.retire(slot.layer)

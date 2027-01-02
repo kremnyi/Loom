@@ -16,7 +16,6 @@ public final class LoomHostAppearance {
 
 public struct LoomTextInputContext {
     public func discardMarkedText() { LoomHostMotion.requestFrame(reason: 121) }
-    public func invalidateCharacterCoordinates() { LoomHostMotion.requestFrame(reason: 121) }
 }
 
 public enum LoomPointerEventType {
@@ -50,13 +49,6 @@ public extension LoomView {
             contextPaint?.invalidate()
             LoomHostMotion.requestFrame(in: window, reason: 82)
         }
-    }
-
-    func backingAlignedRect(_ rect: CGRect, options: AlignmentOptions) -> CGRect {
-        let scale = max(1, backingScaleFactor)
-        let device = CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale)
-        let aligned = NSIntegralRectWithOptions(device, options)
-        return CGRect(x: aligned.minX / scale, y: aligned.minY / scale, width: aligned.width / scale, height: aligned.height / scale)
     }
 }
 #endif
