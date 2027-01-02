@@ -67,19 +67,6 @@ final class RustRowSwipeTests: RustPageTestCase {
         XCTAssertEqual(answer, try swiftDrawing("row-wheel"))
     }
 
-    func testVoiceOverMovesARowOfALongList() throws {
-        func spoken(_ items: [Any]) -> [LoomAccessibilityElement] { items.flatMap { item in (item as? LoomAccessibilityElement).map { [$0] + spoken($0.accessibilityChildren() ?? []) } ?? [] } }
-        for (index, moved) in [(0, "2>1 "), (1, "2>3 ")] {
-            let answer = try handled("Text(\"Row \" + str(i))", loop: ".onMove { picked += str(from) + \">\" + str(to) + \" \" }") { hand in
-                let row = try XCTUnwrap(spoken(hand.view.accessibilityChildren() ?? []).last { $0.accessibilityLabel() == "Row 2" })
-                let actions = row.accessibilityCustomActions() ?? []
-                XCTAssertEqual(actions.count, 2)
-                XCTAssertEqual(actions[index].handler?(), true)
-            }
-            XCTAssertEqual(answer, moved)
-        }
-    }
-
     private func pages(_ text: String) -> [String] {
         let row = "ZStack(alignment: .topLeading) { \(text) }.frame(height: 60).fillWidth().onTap { picked += \"row\" + str(i) + \" \" }"
         return ["VStack(spacing: 0) { for i in range(5) key i { \(row) } }", "ScrollView { List(spacing: 0) { for i in range(60) key i { \(row) }.rowHeight(60) } }"].map { "state picked = \"\"\n\($0)" }

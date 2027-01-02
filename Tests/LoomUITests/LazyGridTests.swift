@@ -150,19 +150,4 @@ final class LazyGridTests: LoomUITestCase {
         view.updateNow()
         XCTAssertNotNil(view.display.liftRoot)
     }
-
-    func testAccessibilityMoveUsesTheDataIndexOfALazyRow() throws {
-        let labelled = #".id("c\(item.id)").accessibilityLabel("c\(item.id)")"#
-        let view = try make(Self.fixture("platform-scroll-data-index").replacingOccurrences(of: #".id("c\(item.id)")"#, with: labelled), keys: Array(0..<500))
-        let scroll = try XCTUnwrap(view.firstScroll())
-        view.scroll(scroll, by: 4000)
-        view.updateNow()
-        var moves: [String] = []
-        view.onEmit = { name, args in moves.append(name + ":" + args.map { $0.text }.joined(separator: ",")) }
-        XCTAssertNotNil(try gridRows(view).lazyRows?[105])
-        let spoken = try XCTUnwrap(spokenElement(view) { $0.style.id == "c105" })
-        let later = spoken.accessibilityCustomActions()?.first { $0.name == "Move Down" }
-        XCTAssertEqual(later?.handler?(), true)
-        XCTAssertEqual(moves, ["move:105,106"])
-    }
 }

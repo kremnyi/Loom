@@ -1367,3 +1367,84 @@ fn a_labelled_view_handles_deep_nesting_and_explicit_step_slider_values() {
     assert_eq!(listed.iter().map(|row| row.label.as_str()).collect::<Vec<_>>(), ["Handle", "Deep"]);
     reads(r#"StepSlider(value: pick, steps: ["S", "M"]).onChange { pick = newValue }.accessibility("Size", value: "13 points")"#, Slider, "Size", words("13 points"));
 }
+
+#[test]
+fn a_step_slider_steps_with_voice_and_ignores_clicks_when_disabled() {
+    use loom_runtime::page::AccessAction::{Decrement, Increment};
+    let steps = r#"[["title": "1h", "label": "1 hour"], ["title": "1d", "label": "1 day"], ["title": "1w", "label": "1 week"]]"#;
+    let mut screen = open(&around(&format!(r#"StepSlider(value: pick, steps: {steps}).frame(width: 300, height: 40).onChange {{ pick = newValue }}"#)), Trust::App);
+    let initial = node(&mut screen, &Spoken(false, None, None, None, false)).unwrap();
+    assert_eq!((initial.role, initial.label.as_str(), initial.value.as_deref()), (Slider, "1 hour \u{2013} 1 week", Some("1 day")));
+    assert!(performed(&mut screen, Increment));
+    assert_eq!(screen.state()[2], "2");
+    assert_eq!(node(&mut screen, &Spoken(false, None, None, None, false)).unwrap().value.as_deref(), Some("1 week"));
+    assert!(!performed(&mut screen, Increment));
+    assert!(performed(&mut screen, Decrement));
+    assert_eq!(screen.state()[2], "1");
+
+    let mut disabled = open(&around(r#"StepSlider(value: pick, steps: ["1h", "1d", "1w", "Never"]).frame(width: 300, height: 40).onChange { pick = newValue; chosen = "hit" }.disabled(true)"#), Trust::App);
+    disabled.click(at(220., 20.));
+    assert!(!performed(&mut disabled, Increment));
+    assert_eq!((disabled.state()[2].as_str(), disabled.state()[4].as_str()), ("1", ""));
+}
+
+#[test]
+fn a_tab_group_exposes_its_segments_and_picks_them_when_pressed() {
+    let overlapping_titles = r#"[["id": "a", "title": "One"], ["id": "b", "title": "Two"], ["id": "c", "title": "Three"]]"#;
+    for (titles, extra) in [(r#"["One", "Two", "Three"]"#, ""), (overlapping_titles, ", overlapping: true")] {
+        let source = format!(r#"state pick = 1
+state hidden = false
+VStack(alignment: .leading) {{
+    HStack(spacing: 0) {{
+        Segments(titles: {titles}, selected: pick{extra}).onChange {{ pick = newValue }}.hidden(hidden).id("seg")
+    }}.accessibility("Filter", role: "tabGroup").id("view")
+    Text("After")
+}}"#);
+        let mut stage = Stage::open(&source);
+        stage.draw(0., &[]);
+        let listed = heard(stage.id, Some(stage.instance("seg")), &tree(&stage), true);
+        assert_eq!((listed[0].role, listed[0].label.as_str()), (TabGroup as u8, "Filter"), "{extra}");
+        let seg = listed.iter().find(|row| row.is_view).unwrap();
+        assert_eq!(seg.tabs, [("One".to_owned(), false), ("Two".to_owned(), true), ("Three".to_owned(), false)], "{extra}");
+        let request = [Input::Int(stage.identity("seg") as i64), Input::Bool(false), Input::Int(0)];
+        let answer = act_on_page(stage.id, revision(&stage), 2, 16, Some(Asked::Tree(Input::List(&request))));
+        assert!(answer.state == crate::DONE && crate::free(answer.id), "{extra}");
+        stage.draw(1., &[]);
+        assert_eq!(stage.value("pick"), "2", "{extra}");
+        let after = heard(stage.id, Some(stage.instance("seg")), &tree(&stage), true);
+        assert_eq!(after.iter().find(|row| row.is_view).unwrap().tabs, [("One".to_owned(), false), ("Two".to_owned(), false), ("Three".to_owned(), true)], "{extra}");
+        stage.draw(2., &[("hidden", Input::Bool(true))]);
+        let hidden = heard(stage.id, None, &tree(&stage), true);
+        assert!(hidden.iter().all(|row| row.tabs.is_empty()), "{extra}");
+    }
+    let plain = rows(r#"VStack { HStack {
+        Text("a").accessibility("a", role: "radioButton", value: true)
+        Text("b").accessibility("b", role: "radioButton", value: false)
+    }.accessibility("Tabs", role: "tabGroup") }"#, false);
+    assert_eq!(plain.iter().map(|row| (row.role, row.label.as_str())).collect::<Vec<_>>(), [(TabGroup as u8, "Tabs"), (RadioButton as u8, "a"), (RadioButton as u8, "b")]);
+    assert!(plain[0].tabs.is_empty());
+}
+
+#[test]
+fn a_lazy_list_moves_a_scrolled_row_by_its_data_index() {
+    use loom_runtime::page::AccessAction::{MoveBack, MoveForward};
+    let source = r#"ScrollView { List(spacing: 0) {
+        for i in range(500) key i {
+            Rect().frame(height: 40).fillWidth().accessibilityLabel("c\(i)").id("c\(i)")
+        }.onMove { chosen = "\(from),\(to)" }
+    } }.frame(width: 320, height: 400).id("scroll")"#;
+    let mut screen = open(source, Trust::App);
+    let (phase, momentum) = (Phase::None, Phase::None);
+    screen.send(&[Touch::Wheel { point: at(100., 100.), dx: 0., dy: -4000., phase, momentum, precise: true, modifiers: 0, inverted: false }]);
+    let run = |screen: &mut Pointer, name: &str, action| {
+        let target = screen.page.named_instance(name).unwrap();
+        let shown = screen.page.snapshot().unwrap();
+        let row = shown.access.iter().position(|node| node.instance == target).unwrap() as u32;
+        let revision = shown.revision;
+        assert!(screen.page.accessibility_action(revision, row, action, Default::default(), &mut Host).unwrap());
+    };
+    run(&mut screen, "c105", MoveForward);
+    assert_eq!(screen.state()[4], "105,106");
+    run(&mut screen, "c105", MoveBack);
+    assert_eq!(screen.state()[4], "106,105");
+}
