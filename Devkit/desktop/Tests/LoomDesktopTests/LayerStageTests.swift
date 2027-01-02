@@ -1287,11 +1287,8 @@ final class LayerStageTests: LayerWindowTestCase {
         try playing(page, still(["opacity": 1])) { pass in
             for view in views { view.applyKeyframes(still(["scale": 3]), LoomKeyframeMirrorOptions(maximumDuration: 60, maximumRepeats: 1), completion: nil) }
             pass(0)
-            let painter = try XCTUnwrap(document.surface as? Screen).painter
             mouse(1, 119, 55, 0, 1, 0)
-            XCTAssertNotNil(painter.pressed, "a view in the document doesn't move the press")
             mouse(0, 121, 55, 1, 0, 0)
-            XCTAssertNil(painter.leftPress, "a view above the document doesn't move a held pointer")
             mouse(2, 121, 55, 0, 1, 0)
             pass(0)
             XCTAssertEqual(taps, 1)

@@ -80,7 +80,7 @@ extension Screen {
         return parent.underPointer.prefix(place + 1).contains(where: \.aimsTooltip)
     }
 
-    var showsTooltip: Bool { !isTooltipTaken && painter.pressed == nil && gestures.drag?.active != true && !isLiftingRow }
+    var showsTooltip: Bool { !isTooltipTaken && gestures.drag?.active != true && !isLiftingRow }
 
     func aimTooltip(at p: CGPoint?, _ look: PageLook?, isActive: Bool = true) {
         let point = isActive && showsTooltip ? p : nil
@@ -109,7 +109,6 @@ extension Screen {
     private func stopInput(at point: CGPoint?) {
         exitChildren(at: point)
         painter.swipes.lift()
-        painter.leftPress = painter.pressed
     }
 
     func hoverAfterScroll(_ p: CGPoint) {

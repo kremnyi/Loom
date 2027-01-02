@@ -8,7 +8,6 @@ extension Screen {
             runtime: runtime,
             bounds: bounds ?? CGRect(origin: .zero, size: size),
             activeElement: focused,
-            pressed: painter.pressed,
             hovered: pointer.flatMap { hit($0) { !$0.kind.isTransparent }?.element },
             drawnFrameInRoot: { element in
                 self.window(element).bounds(CGRect(origin: .zero, size: element.frame.size))

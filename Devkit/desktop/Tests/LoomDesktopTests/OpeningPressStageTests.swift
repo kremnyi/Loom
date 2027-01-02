@@ -76,7 +76,6 @@ final class OpeningPressStageTests: LayerWindowTestCase {
     private func down(_ p: CGPoint, button: UInt32 = 0) { mouse(1, Float(p.x), Float(p.y), button, 1, 0) }
     private func hold(_ p: CGPoint) { mouse(0, Float(p.x), Float(p.y), 1, 0, 0) }
     private func up(_ p: CGPoint, button: UInt32 = 0) { mouse(2, Float(p.x), Float(p.y), button, 1, 0) }
-    private func painter() throws -> Painter { try XCTUnwrap(view.surface as? Screen).painter }
 
     private func click(_ p: CGPoint, button: UInt32 = 0) {
         mouse(0, Float(p.x), Float(p.y), 0, 0, 0)
@@ -121,11 +120,9 @@ final class OpeningPressStageTests: LayerWindowTestCase {
             hold(item)
             settle()
             XCTAssertEqual(picked, [])
-            XCTAssertNotNil(try painter().pressed, "the button is held until the release")
             up(item)
             XCTAssertEqual(picked, [[index]])
             XCTAssertTrue(menu.isClosed)
-            XCTAssertNil(try painter().pressed)
             let end = view.convert(item, from: nil)
             XCTAssertEqual(events, ["press true 30 20", "open", "press false \(Int(end.x)) \(Int(end.y))"])
             settle()
@@ -288,10 +285,8 @@ final class OpeningPressStageTests: LayerWindowTestCase {
         defer { RenderWindows.current = shown }
         _ = try pressOpener()
         hold(beside)
-        XCTAssertNotNil(try painter().pressed)
         host.redraws = 0
         up(beside)
-        XCTAssertNil(try painter().pressed)
         XCTAssertGreaterThan(host.redraws, 0, "the button is drawn again")
         settle()
         XCTAssertFalse(menu.isClosed)
@@ -304,7 +299,6 @@ final class OpeningPressStageTests: LayerWindowTestCase {
 
     private func expectNoPress() throws {
         XCTAssertNil(view.pressTapEvent)
-        XCTAssertNil(try painter().pressed)
     }
 
     func testAPressThatEndsOverAWebPageEndsForTheButton() throws {
@@ -313,7 +307,6 @@ final class OpeningPressStageTests: LayerWindowTestCase {
             let pane = try openBesideAWebPage()
             _ = try pressOpener()
             hold(over)
-            XCTAssertNotNil(try painter().pressed)
             up(over)
             try expectNoPress()
             XCTAssertEqual(events.last, "press false 300 170")
@@ -340,9 +333,7 @@ final class OpeningPressStageTests: LayerWindowTestCase {
             XCTAssertEqual(pane.heard, expected)
             XCTAssertTrue(menu.isClosed)
         }
-        XCTAssertNotNil(try painter().pressed)
         up(over)
-        XCTAssertNil(try painter().pressed)
         click(beside)
         XCTAssertEqual(pane.heard, [1, 2, 3], "the page hears that the pointer left, and nothing of the click beside it")
     }
@@ -433,10 +424,8 @@ final class OpeningPressStageTests: LayerWindowTestCase {
         down(beside, button: 1)
         up(beside, button: 1)
         XCTAssertTrue(menu.isClosed)
-        XCTAssertNotNil(try painter().pressed)
         up(item)
         XCTAssertEqual(picked, [[1]])
-        XCTAssertNil(try painter().pressed)
     }
 
     func testARowLandsOnTheFrameClockWhenPointerTimesAreAhead() throws {

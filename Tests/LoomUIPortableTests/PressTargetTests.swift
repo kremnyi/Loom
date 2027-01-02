@@ -15,12 +15,11 @@ final class PressTargetTests: XCTestCase {
 
     private static let source = """
     state lit = ""
-    state off = false
     VStack(alignment: .leading, spacing: 0) {
         ZStack(alignment: .trailing) {
             Rect().frame(width: 30, height: 40).onTap {}.id("child")
         }.frame(width: 120, height: 40).onTap {}.id("body")
-        Rect().frame(width: 120, height: 20).onTap {}.disabled(off).windowPointerPress().id("judged")
+        Rect().frame(width: 120, height: 20).onTap {}.id("judged")
         if lit != "" { Rect().frame(width: 120, height: 20).id(lit) }
     }
     """

@@ -25,7 +25,6 @@ public final class Painter {
     var themePattern: (image: LoomPixelImage, picture: OwnedDerivedImage)?
     var below: CGFloat = 0
     var flights: Flights?
-    public var pressed: Element?
     var dragged: Element?
     let rowMoves = RowMoves()
     private weak var followed: LoomLayoutSession?
@@ -41,7 +40,6 @@ public final class Painter {
     var reusesChildren = true
     let texts = FieldTexts()
     var menu: PageMenu?
-    weak var leftPress: Element?
     var hoverColored: Element?
     var hoverContent: Element?
     var scrolled: (element: Element, at: Double)?
@@ -115,10 +113,6 @@ public final class Painter {
         return rowPins?.shift(of: e).map { own.then(.translation(0, Double($0))) } ?? own
     }
 
-    func below(_ target: Element?, _ e: Element) -> Bool {
-        target.map { e === $0 || e.isDescendant(of: $0) } ?? false
-    }
-
     func follow(_ session: LoomLayoutSession) {
         followed = session
         swipes.runtime = session.runtime
@@ -130,7 +124,6 @@ public final class Painter {
 
     func ink(_ e: Element) -> Ink? {
         let s = e.style
-        if s.pathData.isEmpty, pressLook === e, let press = s.pressColor { return palette.ink(press, "highlight") }
         if s.pathData.isEmpty, hoverColored === e, !s.disabled, let hover = s.hoverColor, let ink = palette.ink(hover) { return ink }
         switch e.kind {
         case .circle, .rect: return palette.ink(s.background ?? s.foreground)

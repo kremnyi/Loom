@@ -1475,7 +1475,6 @@ final class DesktopStageTests: LayerWindowTestCase {
             XCTAssertEqual(Double(view.superview?.shownScale.width ?? 0), scale, accuracy: 0.01)
             let row = view.convert(view.rect(of: try XCTUnwrap(view.element(id: "menu.1"))), to: nil)
             for (kind, button) in [(1, 0), (0, 1)] as [(UInt32, UInt32)] { mouse(kind, Float(row.midX), Float(row.midY), button, 1, 0) }
-            XCTAssertNil((view.surface as? Screen)?.painter.leftPress, "a press that stays on its row")
             try click("menu.1", in: view)
             XCTAssertEqual(picked, [[1]], "a row takes a click where it rests, also while the menu grows")
             now += 1
@@ -7626,9 +7625,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app)
         view.updateNow()
         view.scroll(try XCTUnwrap(view.element(id: "list")), by: 30)
-        try XCTUnwrap(view.surface as? Screen).painter.pressed = view.element(id: "moved")
         let row = try XCTUnwrap(view.agentTree(limit: 10, details: true, element: "moved").first)
-        XCTAssertEqual(row["pressed"] as? Bool, true)
         XCTAssertEqual(row["frame"] as? [Int], [15, 30, 40, 20])
         XCTAssertEqual(row["visible"] as? Bool, true)
         XCTAssertNil(row["clippedBy"])
