@@ -4529,6 +4529,38 @@ mod tests {
     }
 
     #[test]
+    fn a_trackpad_gesture_taken_before_the_last_step_still_ends_once() {
+        two(|cx, _, _| {
+            let page = page_of(7, TAPS);
+            VIEWS.set(vec![(7, views(1011))]);
+            open_pages(cx, &[(7, page)]);
+            let window = handle(7).unwrap();
+            use gpui::TouchPhase::{Cancelled, Ended, Moved, Started};
+            let step = |cx: &mut TestAppContext, touch_phase, answer| {
+                OFFERS.set(Some(vec![answer]));
+                let dy = if matches!(touch_phase, Ended | Cancelled) { 0. } else { -10. };
+                let delta = gpui::ScrollDelta::Pixels(point(px(0.), px(dy)));
+                VisualTestContext::from_window(window, cx).simulate_event(gpui::ScrollWheelEvent { position: point(px(100.), px(50.)), delta, touch_phase, ..Default::default() });
+            };
+            for (last, turn) in [(Ended, 2), (Cancelled, 3)] {
+                for (first, next) in [(1, 0), (0, 1), (0, 0)] {
+                    offers();
+                    step(cx, Started, first);
+                    step(cx, Moved, next);
+                    step(cx, last, 0);
+                    step(cx, Cancelled, 0);
+                    let heard = offers().into_iter().filter(|told| told[1] == 1).map(|told| told[2]).collect::<Vec<_>>();
+                    let expected = if first | next == 0 { vec![0, 0] } else { vec![0, 0, turn] };
+                    assert_eq!(heard, expected, "{first} then {next}, {last:?}");
+                }
+            }
+            VIEWS.take();
+            OFFERS.take();
+            assert!(loom_bridge::loom_bridge_free(page));
+        });
+    }
+
+    #[test]
     fn a_gesture_of_the_trackpad_is_offered_to_its_end_only_when_the_host_took_it() {
         two(|cx, _, _| {
             let page = page_of(7, TAPS);
@@ -4609,6 +4641,45 @@ mod tests {
             VIEWS.take();
             OFFERS.take();
             assert!(loom_bridge::loom_bridge_free(page));
+        });
+    }
+
+    #[test]
+    fn the_host_hears_its_scroll_finish_while_the_page_shows_a_menu() {
+        use gpui::TouchPhase::{Cancelled, Ended, Moved, Started};
+        two(|cx, _, _| {
+            for (id, answer, last, expected) in [(7, 1, Ended, Some(2)), (8, 1, Cancelled, Some(3)), (9, 0, Ended, None)] {
+                let page = page_of(id.into(), "state draft = \"word\"\nTextField(\"Draft\", text: $draft).frame(width: 200, height: 100)");
+                VIEWS.set(vec![(id.into(), Vec::new())]);
+                loom_host_open_window(id, c"Page".into(), 400., 600., false, false, page);
+                cx.update(window::open_asked);
+                cx.run_until_parked();
+                let window = handle(id).unwrap();
+                let mut visual = VisualTestContext::from_window(window, cx);
+                visual.update(|window, _| window.activate_window());
+                cx.run_until_parked();
+                draw(cx, window);
+                let position = point(px(200.), px(300.));
+                let turn = |touch_phase, dy| gpui::ScrollEvent { position, delta: gpui::ScrollDelta::Pixels(point(px(0.), px(dy))), touch_phase, ..Default::default() };
+                let wheel = || offers().into_iter().filter(|told| told[1] == 1).map(|told| told[2]).collect::<Vec<_>>();
+                OFFERS.set(Some(vec![answer]));
+                offers();
+                visual.simulate_event(turn(Started, -10.));
+                assert_eq!(wheel(), [0]);
+                OFFERS.set(Some(vec![0]));
+                visual.simulate_mouse_down(position, MouseButton::Right, Default::default());
+                visual.simulate_mouse_up(position, MouseButton::Right, Default::default());
+                cx.run_until_parked();
+                draw(cx, window);
+                assert!(loom_bridge::with_page(page, |page| page.edit_menus().open().is_some()).unwrap());
+                visual.simulate_event(turn(Moved, -5.));
+                visual.simulate_event(turn(last, 0.));
+                visual.simulate_event(turn(Cancelled, 0.));
+                assert_eq!(wheel(), expected.into_iter().collect::<Vec<_>>());
+                VIEWS.take();
+                OFFERS.take();
+                assert!(loom_bridge::loom_bridge_free(page));
+            }
         });
     }
 
