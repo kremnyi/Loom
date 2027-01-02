@@ -1,6 +1,6 @@
 use loom_numbers::BinaryOp::*;
 use loom_numbers::Number::{self, Bool, Double, Int, Null};
-use loom_numbers::{abs, atan2, binary, ceil, floor, negated, pow, round, sqrt};
+use loom_numbers::{abs, atan2, binary, ceil, floor, negated, parse_hex, pow, round, sqrt};
 
 const TOP: Number = Double(9223372036854775808.0);
 const PAST: Number = Int((1 << 53) + 1);
@@ -87,4 +87,43 @@ fn functions_follow_swift_at_the_edges() {
     {
         assert!(same(actual, expected), "row {at}: {actual:?} instead of {expected:?}");
     }
+}
+
+#[test]
+fn parse_hex_matches_edges_and_rounding() {
+    let bits = |s, neg, win| parse_hex(s, neg, win).map(f64::to_bits);
+    assert_eq!(bits("", false, false), None);
+    assert_eq!(bits(".", false, false), None);
+    assert_eq!(bits("p0", false, false), None);
+    assert_eq!(bits(".p0", false, false), None);
+    assert_eq!(bits("1.2.3", false, false), None);
+    assert_eq!(bits("1p", false, false), None);
+    assert_eq!(bits("1p+x", false, false), None);
+    assert_eq!(bits("1x.2p+0", false, false), None);
+    assert_eq!(bits("é", false, false), None);
+    assert_eq!(bits("1.é", false, false), None);
+    assert_eq!(bits("1.2p+3é", false, false), None);
+    assert_eq!(bits("0", true, false), Some((-0.0f64).to_bits()));
+    assert_eq!(bits("0.", false, false), Some(0.0f64.to_bits()));
+    assert_eq!(bits(".0", false, false), Some(0.0f64.to_bits()));
+    assert_eq!(bits("1.8p+0", false, false), Some(1.5f64.to_bits()));
+    assert_eq!(bits("1.8P+0", true, false), Some((-1.5f64).to_bits()));
+    assert_eq!(bits("1p+1024", false, false), Some(f64::INFINITY.to_bits()));
+    assert_eq!(bits("1p-1074", false, false), Some(f64::from_bits(1).to_bits()));
+    assert_eq!(bits("1p-1075", false, false), Some(0.0f64.to_bits()));
+    assert_eq!(bits("1.00000000000008p+0", false, false), Some(1.0f64.to_bits()));
+    assert_eq!(
+        bits("1.00000000000008001p+0", false, false),
+        Some(f64::from_bits(0x3ff0_0000_0000_0001).to_bits())
+    );
+    assert_eq!(
+        bits("1.00000000000018p+0", false, false),
+        Some(f64::from_bits(0x3ff0_0000_0000_0002).to_bits())
+    );
+    assert_eq!(bits("1.0p+5201", false, true), Some(f64::INFINITY.to_bits()));
+    assert_eq!(bits("1.0p-5201", false, true), Some(0.0f64.to_bits()));
+    assert_eq!(bits("0.3fffffffffffff8p-1020", false, true), Some(f64::from_bits(1 << 52).to_bits()));
+    assert_eq!(bits("0.7fffffffffffffp-1021", false, true), Some(f64::from_bits(2 << 52).to_bits()));
+    assert_eq!(bits("0.fffffffffffffcp-1022", false, true), Some(f64::from_bits(3 << 52).to_bits()));
+    assert_eq!(bits("1.fffffffffffff8p-1023", false, true), Some(f64::from_bits(4 << 52).to_bits()));
 }

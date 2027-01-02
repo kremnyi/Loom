@@ -68,43 +68,106 @@ impl Number {
     }
 }
 
+const HEX: [u8; 256] = {
+    let mut table = [0xff; 256];
+    let mut i = 0u8;
+    while i < 10 {
+        table[(b'0' + i) as usize] = i;
+        i += 1;
+    }
+    let mut i = 0u8;
+    while i < 6 {
+        table[(b'a' + i) as usize] = 10 + i;
+        table[(b'A' + i) as usize] = 10 + i;
+        i += 1;
+    }
+    table
+};
+
 pub fn parse_hex(hex: &str, negative: bool, windows: bool) -> Option<f64> {
     let sign = u64::from(negative) << 63;
-    let (digits, power) = hex.split_once(['p', 'P']).unwrap_or((hex, "0"));
-    let exponent_digits = power.strip_prefix(['+', '-']).unwrap_or(power);
-    if exponent_digits.is_empty() || !exponent_digits.bytes().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    let magnitude = exponent_digits
-        .bytes()
-        .fold(0i32, |n, c| (10 * n + i32::from(c - b'0')).min(8_388_608));
-    let power = if power.starts_with('-') {
-        -magnitude
-    } else {
-        magnitude
-    };
-    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
-    if whole.is_empty() && fraction.is_empty() {
-        return None;
-    }
+    let bytes = hex.as_bytes();
+    let mut i = 0usize;
+    let mut in_fraction = false;
+    let mut frac_start = 0usize;
     let mut significant = 0i32;
     let mut top = 0u64;
     let mut sticky = false;
-    for digit in whole.chars().chain(fraction.chars()) {
-        let nibble = digit.to_digit(16)?;
-        for bit in (0..4).rev() {
-            let one = (nibble >> bit) & 1;
-            if significant == 0 && one == 0 {
-                continue;
-            }
-            significant += 1;
-            if significant <= 54 {
-                top = top << 1 | u64::from(one);
+    let mut exp: &[u8] = &[];
+    let mut has_exp = false;
+    let mut digits_end = bytes.len();
+
+    while i < bytes.len() {
+        let byte = bytes[i];
+        let nibble = HEX[usize::from(byte)];
+        if nibble < 16 {
+            if significant == 0 {
+                if nibble != 0 {
+                    top = u64::from(nibble);
+                    significant = (u32::BITS - u32::from(nibble).leading_zeros()) as i32;
+                }
+            } else if significant <= 50 {
+                top = (top << 4) | u64::from(nibble);
+                significant += 4;
+            } else if significant < 54 {
+                let take = 54 - significant;
+                let drop = 4 - take;
+                top = (top << take) | (u64::from(nibble) >> drop);
+                sticky |= (nibble & ((1 << drop) - 1)) != 0;
+                significant += 4;
             } else {
-                sticky |= one != 0;
+                sticky |= nibble != 0;
+                significant += 4;
             }
+            i += 1;
+        } else if byte == b'.' && !in_fraction {
+            in_fraction = true;
+            frac_start = i + 1;
+            i += 1;
+        } else if byte | 0x20 == b'p' {
+            digits_end = i;
+            has_exp = true;
+            exp = &bytes[i + 1..];
+            break;
+        } else {
+            return None;
         }
     }
+
+    let fraction_len = if in_fraction { digits_end - frac_start } else { 0 };
+    let has_digits = if in_fraction {
+        frac_start > 1 || fraction_len > 0
+    } else {
+        digits_end > 0
+    };
+    if !has_digits {
+        return None;
+    }
+
+    let (power, magnitude) = if !has_exp {
+        (0i32, 0i32)
+    } else {
+        let (exp_neg, exp_digits) = match exp.first() {
+            Some(b'-') => (true, &exp[1..]),
+            Some(b'+') => (false, &exp[1..]),
+            _ => (false, exp),
+        };
+        if exp_digits.is_empty() {
+            return None;
+        }
+        let mut magnitude = 0i32;
+        for &c in exp_digits {
+            let d = c.wrapping_sub(b'0');
+            if d >= 10 {
+                return None;
+            }
+            if magnitude < 8_388_608 {
+                magnitude = (10 * magnitude + i32::from(d)).min(8_388_608);
+            }
+        }
+        (if exp_neg { -magnitude } else { magnitude }, magnitude)
+    };
+
     if significant == 0 {
         return Some(f64::from_bits(sign));
     }
@@ -113,7 +176,7 @@ pub fn parse_hex(hex: &str, negative: bool, windows: bool) -> Option<f64> {
             sign | if power > 0 { 0x7ff0_0000_0000_0000 } else { 0 },
         ));
     }
-    let high = power - 4 * i32::try_from(fraction.len()).ok()? + significant - 1;
+    let high = power - 4 * i32::try_from(fraction_len).ok()? + significant - 1;
     if high < -1075 {
         return Some(f64::from_bits(sign));
     }
