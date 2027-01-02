@@ -44,7 +44,6 @@ public final class LoomNativeSlotRegistry {
     private let factory: LoomNativeControlFactory
     private let attach: (LoomHost, LoomHost) -> Void
     private let onChange: (Element, Value) -> Void
-    var onPlaybackEvent: ((Element, Value) -> Void)?
     var onPlace: ((_ element: Element, _ control: LoomNativeControl, _ frame: CGRect, _ created: Bool) -> Void)?
     var animates = false
     private var slots: [ObjectIdentifier: Slot] = [:], owners: [ObjectIdentifier: Slot] = [:]
@@ -117,13 +116,6 @@ public final class LoomNativeSlotRegistry {
                 if let previous = owners.updateValue(slot, forKey: key) {
                     previous.host = nil
                     slot.takePlayback(from: previous)
-                    guard slot.host === host else { return false }
-                }
-                if let onPlaybackEvent, let player = control as? LoomMediaPlaybackControl {
-                    player.onPlaybackEvent = { [weak slot] event in
-                        guard let slot, let host = slot.host, slot.control?.mountHost === host else { return }
-                        onPlaybackEvent(slot.element, event)
-                    }
                     guard slot.host === host else { return false }
                 }
                 attach(parent, host)

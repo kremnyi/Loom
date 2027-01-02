@@ -153,8 +153,7 @@ final class HostedArtworkTests: XCTestCase {
     }
 }
 
-private final class TestNativePlayer: EmptyControl, LoomMediaPlaybackControl, LoomNativePlaybackControl {
-    var onPlaybackEvent: ((Value) -> Void)?
+private final class TestNativePlayer: EmptyControl, LoomNativePlaybackControl {
     var playable: [Bool] = []
     func setPlayable(_ playable: Bool) { self.playable.append(playable) }
 }
@@ -481,8 +480,7 @@ final class HostedPlaybackTests: VisibleWindowTestCase, LoomFrameSource {
     func testNativePlayersPlayWhileTheirDirectPageShowsThem() throws {
         let document = try LoomCompiler.compile("""
         state isFar = false
-        state told = ""
-        VStack { Media("near").frame(width: 30, height: 30).onChange { told = newValue.event }; Media("far").frame(width: 30, height: 30).offset(y: isFar ? 400 : 0) }
+        VStack { Media("near").frame(width: 30, height: 30); Media("far").frame(width: 30, height: 30).offset(y: isFar ? 400 : 0) }
         """)
         var made: [String: TestNativePlayer] = [:]
         var context = LoomUIContext(theme: .light, localize: { $0 })
@@ -505,9 +503,6 @@ final class HostedPlaybackTests: VisibleWindowTestCase, LoomFrameSource {
         app.platformView.isHidden = false
         settle()
         XCTAssertEqual(near.playable, [true, false, true])
-        near.onPlaybackEvent?(LoomMediaPlaybackEvent.ended(frame: 59))
-        settle()
-        XCTAssertEqual(app.platformView.value(of: "told"), "end")
     }
 
     func testStillHostedLayersRegisterNoPlayback() throws {

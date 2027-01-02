@@ -42,7 +42,6 @@ public extension LoomHostedMotionLayer {
 }
 
 public typealias LoomHostedLayerFactory = (_ element: LoomMediaSlot) -> LoomHostedLayer?
-public typealias LoomHostedLayerFilter = (_ element: LoomMediaSlot) -> Bool
 
 public protocol LoomScrollPathContent: LoomHostedLayer {
     var scrollPaths: [(layer: LoomHostLayer, path: LoomScrollPath)] { get }

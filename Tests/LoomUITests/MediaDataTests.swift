@@ -4,9 +4,8 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class MockLottieMedia: LoomMediaPlaybackControl {
+private final class MockLottieMedia: LoomNativeControl {
     let view = NSView()
-    var onPlaybackEvent: ((Value) -> Void)?
     var source: LoomMediaSource?
     var revisions: [Int] = []
     var payloadText: String?
@@ -95,28 +94,6 @@ final class MediaDataTests: XCTestCase {
         XCTAssertEqual(made.count, 1)
         XCTAssertTrue(control.source?.playing == false)
         XCTAssertEqual(control.source?.replay, "1")
-    }
-
-    func testTheEndEventRunsOnChangeAndNeverTapsTheParent() throws {
-        let source = LoomMediaData.register(mockJSON(60), id: id)
-        let view = try view("""
-        state ended = 0
-        state frame = -1
-        state taps = 0
-        ZStack {
-            Media("\(source):once").frame(width: 64, height: 64).onChange { if newValue.event == "end" { ended += 1; frame = newValue.frame } }
-            Media("\(source):once:still").frame(width: 32, height: 32)
-        }.onTap { taps += 1 }
-        """)
-        XCTAssertEqual(made.count, 2)
-        let withHandler = try XCTUnwrap(made.first { $0.source?.still == false })
-        let withoutHandler = try XCTUnwrap(made.first { $0.source?.still == true })
-        withHandler.onPlaybackEvent?(LoomMediaPlaybackEvent.ended(frame: 59))
-        withoutHandler.onPlaybackEvent?(LoomMediaPlaybackEvent.ended(frame: 59))
-        view.updateNow()
-        XCTAssertEqual(view.runtime.value(of: "ended"), .int(1))
-        XCTAssertEqual(view.runtime.value(of: "frame"), .int(59))
-        XCTAssertEqual(view.runtime.value(of: "taps"), .int(0))
     }
 
     func testFrameTriggersParse() throws {

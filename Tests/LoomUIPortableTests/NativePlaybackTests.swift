@@ -7,8 +7,7 @@ import LoomNavigation
 import XCTest
 
 final class NativePlaybackTests: XCTestCase {
-    private final class Player: LoomHostProvider, LoomNativePlaybackControl, LoomMediaPlaybackControl {
-        var onPlaybackEvent: ((Value) -> Void)?
+    private final class Player: LoomHostProvider, LoomNativePlaybackControl {
         var playsInBackgroundWindow = false
         var clipsToScrollViewport = true
         var changes: [Bool] = []
@@ -96,46 +95,17 @@ final class NativePlaybackTests: XCTestCase {
         XCTAssertEqual(second.changes, first.changes)
     }
 
-    func testPlaybackEventsFollowTheMountedControlAndIgnoreRetiredCallbacks() throws {
-        let first = Player(), next = Player()
-        let view = try view("""
-        state status = "idle"
-        Media("clip").frame(width: 40, height: 30).onChange { status = newValue }
-        """) { _, _ in first }
-        window.root.addSubview(view)
-        let old = try XCTUnwrap(first.onPlaybackEvent)
-        old(.string("started"))
-        XCTAssertEqual(view.runtime.value(of: "status"), .string("started"))
-        view.media = { _, _ in next }
-        XCTAssertEqual(first.changes, [true, false])
-        XCTAssertEqual(next.changes, [true])
-        let current = try XCTUnwrap(next.onPlaybackEvent)
-        current(.string("finished"))
-        old(.string("stale"))
-        view.media = nil
-        current(.string("removed"))
-        XCTAssertEqual(view.runtime.value(of: "status"), .string("finished"))
-        XCTAssertEqual(next.changes, [true, false])
-    }
-
-    func testReassigningTheSamePlayerTransfersEventsWithoutRestartingIt() throws {
+    func testReassigningTheSamePlayerDoesNotRestartIt() throws {
         let player = Player()
         let view = try view("""
         state overlay = false
-        state target = ""
         ZStack {
-            Media("first").frame(width: 40, height: 30).onChange { target = "first" }
-            if overlay { Media("second").frame(width: 40, height: 30).onChange { target = "second" } }
+            Media("first").frame(width: 40, height: 30)
+            if overlay { Media("second").frame(width: 40, height: 30) }
         }
         """) { _, _ in player }
         window.root.addSubview(view)
-        let first = try XCTUnwrap(player.onPlaybackEvent)
         view.runtime.set("overlay", .bool(true))
-        view.updateNow()
-        let second = try XCTUnwrap(player.onPlaybackEvent)
-        second(.string("ended"))
-        first(.string("stale"))
-        XCTAssertEqual(view.runtime.value(of: "target"), .string("second"))
         view.updateNow()
         XCTAssertEqual(player.changes, [true])
         view.media = nil
@@ -158,7 +128,6 @@ final class NativePlaybackTests: XCTestCase {
         let clip = try XCTUnwrap(view.element(id: "clip"))
         let native = try XCTUnwrap(view.nativeView(for: clip))
         XCTAssertEqual(native.cornerRadius, 7)
-        let oldNative = try XCTUnwrap(player.onPlaybackEvent)
         view.hostedLayers = { _ in preview }
         XCTAssertNil(view.nativeView(for: clip))
         XCTAssertEqual(native.cornerRadius, 0)
@@ -166,7 +135,6 @@ final class NativePlaybackTests: XCTestCase {
         XCTAssertTrue(preview.isPlayable)
         let oldLayer = try XCTUnwrap(preview.onPlaybackEvent)
         oldLayer(.string("layer"))
-        oldNative(.string("late"))
         XCTAssertEqual(view.runtime.value(of: "status"), .string("layer"))
 
         view.hostedLayers = nil
@@ -175,41 +143,8 @@ final class NativePlaybackTests: XCTestCase {
         XCTAssertTrue(view.nativeView(for: clip) === player.nativeHost)
         XCTAssertEqual(native.cornerRadius, 7)
         XCTAssertEqual(player.changes, [true, false, true])
-        player.onPlaybackEvent?(.string("native"))
         oldLayer(.string("late"))
-        XCTAssertEqual(view.runtime.value(of: "status"), .string("native"))
-    }
-
-    func testChangingTheFilterOnlyMovesTheAffectedPlayersAndRoutesEachMediaOnce() throws {
-        let a = Player(), b = Player(), c = Player()
-        let first = Preview(), second = Preview()
-        let view = try view("""
-        VStack {
-            Media("a").frame(width: 40, height: 30)
-            Media("b").frame(width: 40, height: 30)
-            Media("c").frame(width: 40, height: 30)
-        }
-        """) { element, _ in ["a": a, "b": b, "c": c][element.image] }
-        window.root.addSubview(view)
-        view.hostedLayerFilter = { $0.image == "a" }
-        view.hostedLayers = { $0.image == "a" ? first : second }
-        XCTAssertTrue(first.isPlayable)
-        XCTAssertEqual(a.changes, [true, false])
-        var visits: [String] = []
-        view.hostedLayerFilter = {
-            visits.append($0.image)
-            return $0.image == "b"
-        }
-        XCTAssertEqual(visits, ["a", "b", "c"])
-        XCTAssertNil(first.attachedHost)
-        XCTAssertTrue(second.isPlayable)
-        XCTAssertEqual(a.changes, [true, false, true])
-        XCTAssertEqual(b.changes, [true, false])
-        XCTAssertEqual(c.changes, [true])
-        visits.removeAll()
-        view.updateNow()
-        XCTAssertEqual(visits, ["a", "b", "c"])
-        XCTAssertEqual(c.changes, [true])
+        XCTAssertEqual(view.runtime.value(of: "status"), .string("layer"))
     }
 
     func testReorderingNativeMediaWithAnInsertionAndARemovalKeepsTheOtherPlayers() throws {

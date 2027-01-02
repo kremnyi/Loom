@@ -4764,7 +4764,6 @@ final class DesktopStageTests: LayerWindowTestCase {
             let source = "HStack(spacing: 0) { Rect().fill(\"#ff0000\").frame(width: 20, height: 60) Media(\"view\").frame(width: 30, height: 60)\(protection) Media(\"layer\").frame(width: 30, height: 60)\(protection) }"
             let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: page.bounds, media: { element, _ in element.image == "view" ? LoomViewSlot(slot) : nil },
                                 layers: { $0.image == "layer" ? LoomHostedArtwork(video) : nil }, trust: .app, rendersInitially: false)
-            view.hostedLayerFilter = { $0.image == "layer" }
             view.backgroundToken = "clear"
             page.addSubview(view)
             try show(page)

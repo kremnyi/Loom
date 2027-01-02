@@ -26,10 +26,6 @@ public extension LoomHostProvider {
     var mountHost: LoomHost { nativeHost }
 }
 
-public protocol LoomMediaPlaybackControl: LoomNativeControl {
-    var onPlaybackEvent: ((Value) -> Void)? { get set }
-}
-
 public protocol LoomNativePlaybackControl: LoomNativeControl {
     func setPlayable(_ playable: Bool)
     var playsInBackgroundWindow: Bool { get }

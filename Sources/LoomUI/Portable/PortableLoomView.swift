@@ -330,7 +330,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public internal(set) var windowAttachment: UInt64 = 0
     public var hostHitTest: ((CGPoint, () -> LoomHostView?) -> LoomHostView?)?
     public var hostedLayers: LoomHostedLayerFactory? { didSet { unmountHostedLayers(); mountMedia(); observeVisibleRect() } }
-    public var hostedLayerFilter: LoomHostedLayerFilter? { didSet { if hostedLayers != nil { mountMedia() } } }
     public var playsHostedLayers = true { didSet { if playsHostedLayers != oldValue { refreshInlinePlayback() } } }
     package var mountedLayers: [LoomMountedLayer] = [] { didSet { hostedLayerLookup = Dictionary(uniqueKeysWithValues: mountedLayers.map { (ObjectIdentifier($0.element), $0) }) } }
     private var hostedLayerLookup: [ObjectIdentifier: LoomMountedLayer] = [:]
@@ -958,10 +957,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             guard element.kind == .media else { return self.nativeChanged(element, value) }
             if let change = element.style.onChange { self.runtime.perform(action: change, on: element, arguments: [value], directInput: true) }
         })
-        slots?.onPlaybackEvent = { [weak self] element, event in
-            guard let self, let action = element.style.onChange else { return }
-            self.runtime.perform(action: action, on: element, arguments: [event])
-        }
         slots?.onPlace = { [weak self] element, control, frame, created in self?.moveSlot(control, of: element, to: frame, created: created) }
     }
 
@@ -1095,7 +1090,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         guard slots != nil || hostedLayers != nil else { return syncRaisedContent() }
         let drawnFaces = slots != nil && runtime.document.uses(.cube)
         let moving = collecting && mountedHierarchy == hierarchy && mounted.isEmpty && !mountedLayers.isEmpty && mountedLayers.count == pageSlots.mounts.count
-            && presentationRoutes.isEmpty && released.isEmpty && hostedLayers != nil && hostedLayerFilter == nil
+            && presentationRoutes.isEmpty && released.isEmpty && hostedLayers != nil
         mountedHierarchy = hierarchy
         let requested = nativeKinds.union([.media]).map { Value.int(Int($0.rawValue)) }
         let presented = presentationRoutes.values.compactMap { $0.host?.presentedElement }
@@ -1109,7 +1104,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         pendingChildViews.measuredLastPass = !pendingChildViews.measured.isEmpty
         var live = change == nil ? [] : pageSlots.elements
         if let hostedLayers {
-            mountHostedLayers(live.filter { $0.kind == .media && (hostedLayerFilter?($0.slot) ?? true) }, factory: hostedLayers, collecting: collecting, edits: edits)
+            mountHostedLayers(live.filter { $0.kind == .media }, factory: hostedLayers, collecting: collecting, edits: edits)
             if !mountedLayers.isEmpty { live.removeAll { mountedLayer($0) != nil } }
         }
         if let slots {
