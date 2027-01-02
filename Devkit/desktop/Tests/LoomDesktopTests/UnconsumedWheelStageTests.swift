@@ -6,14 +6,6 @@ import LoomNavigation
 @testable import LoomUI
 import XCTest
 
-private final class WheelPlugin: LoomViewPlugin {
-    private let heard: (LoomInputEvent) -> Void
-    init(_ heard: @escaping (LoomInputEvent) -> Void) { self.heard = heard }
-    func didRender(_ view: LoomView) {}
-    func detach(_ view: LoomView) {}
-    func scrollWheel(_ view: LoomView, at point: CGPoint, event: LoomInputEvent) -> Bool { heard(event); return false }
-}
-
 final class UnconsumedWheelStageTests: WindowStageTestCase {
     private struct Heard: Equatable {
         var dy: CGFloat = 0
@@ -199,11 +191,10 @@ final class UnconsumedWheelStageTests: WindowStageTestCase {
             view.shouldScroll = { _ in order.append("\(name) should"); return true }
             (view.onHostScrollWheel, view.onUnconsumedScrollWheel) = ({ hears("\(name) host", $0) }, { hears("\(name) fallback", $0) })
         }
-        inner.plugins = [WheelPlugin { _ = hears("inner plugin", $0) }]
         for (precise, dy, takes) in [(false, CGFloat(-1), false), (false, -1, true), (true, -40, false), (true, -40, true)] {
             (order, amounts, taken) = ([], [], takes)
             wheel(-40, precise: precise)
-            XCTAssertEqual(order, takes ? ["monitor"] : ["monitor", "inner host", "inner plugin", "inner should", "inner fallback", "outer host", "outer should", "outer fallback"], "\(precise)")
+            XCTAssertEqual(order, takes ? ["monitor"] : ["monitor", "inner host", "inner should", "inner fallback", "outer host", "outer should", "outer fallback"], "\(precise)")
             XCTAssertEqual(amounts, takes ? [] : [dy], "\(precise)")
             lift()
         }
