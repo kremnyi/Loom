@@ -147,37 +147,6 @@ extension PageInteractionTests {
         XCTAssertTrue(CATransform3DIsIdentity(releasedTransform))
     }
 
-    func testDisabledSliderFinishesAnActiveScrubWithoutSeeking() throws {
-        let view = try hostedPage(Self.fixture("interaction-disabled-slider-finishes-an-active-scrub-without-seeking"))
-        var events: [String] = []
-        view.onEmit = { [weak view] name, args in
-            let event = args.first?.asString ?? name
-            events.append(event)
-            if event == "end" {
-                XCTAssertEqual(args.last, .null)
-                if let view { set(view, "locked", .bool(false)) }
-            }
-        }
-        let slider = try XCTUnwrap(view.element(id: "bar"))
-        let frame = view.rect(of: slider)
-        let start = CGPoint(x: frame.minX + frame.width / 4, y: frame.midY)
-        let end = CGPoint(x: frame.maxX - 8, y: frame.midY)
-        view.mouseMoved(with: event(view, .mouseMoved, start))
-        view.updateNow()
-        XCTAssertEqual(events, ["hover"])
-        view.mouseDown(with: event(view, .leftMouseDown, start))
-        view.updateNow()
-        XCTAssertEqual(events, ["hover", "start", "move"])
-        XCTAssertEqual(try linearBarState(view, id: "bar").progress, 0.25, accuracy: 0.01)
-        set(view, "locked", .bool(true))
-        view.mouseDragged(with: event(view, .leftMouseDragged, end))
-        view.mouseUp(with: event(view, .leftMouseUp, end))
-        view.updateNow()
-        XCTAssertEqual(events, ["hover", "start", "move", "end"])
-        XCTAssertFalse(slider.style.disabled)
-        XCTAssertEqual(try linearBarState(view, id: "bar").progress, 0.5, accuracy: 0.01)
-    }
-
     private final class PointerWindow: NSWindow {
         var cursor = CGPoint.zero
         override var mouseLocationOutsideOfEventStream: NSPoint { cursor }

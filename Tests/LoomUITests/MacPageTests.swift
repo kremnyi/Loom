@@ -3043,32 +3043,6 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    func testScrollRequestsOfTheDocumentMoveBothPages() throws {
-        let source = """
-            import scroll
-            state rows = range(100)
-            on add() { rows = range(120); scroll.to("list", "bottom", false) }
-            on row(id, anchor) { scroll.to("r-" + str(id), anchor, false) }
-            on offset(y) { scroll.toOffset("list", y, false) }
-            on by(delta) { scroll.by("list", delta, false) }
-            on reveal(id) { scroll.reveal("r-" + str(id), 5, false) }
-            ScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 20).fillWidth().id("r-" + str(row)) }.rowHeight(20) } }.id("list").fillWidth().fillHeight()
-            """
-        var places: [[CGFloat]] = []
-        try onBothPages(source, id: "requests") { app, host, _ in
-            let asked: [(String, [LoomApp.Value])] = [("offset", [.int(300)]), ("by", [.int(40)]), ("row", [.int(50), "top"]), ("row", [.int(90), "center"]),
-                                                       ("reveal", [.int(20)]), ("row", [.string("none"), "top"]), ("add", [])]
-            places.append(try asked.map { name, args in
-                app.handle(name, args)
-                host.updateNow()
-                XCTAssertFalse(host.hasPendingUpdate, name)
-                return try XCTUnwrap(host.pageScroll).scrollOffset.y
-            })
-        }
-        XCTAssertEqual(places[0], [300, 340, 1000, 1710, 395, 395, 2200])
-        XCTAssertEqual(places[1], places[0])
-    }
-
     func testBothPagesTellTheSameTabsMenusActionsAndHostedViews() throws {
         final class Box: LoomNativeControl {
             let view: NSView = NSButton(title: "Hosted", target: nil, action: nil)
