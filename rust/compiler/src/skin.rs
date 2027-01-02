@@ -247,11 +247,9 @@ pub fn layout(source: &str, definition: &str) -> Result<String> {
     let original = Lexer::new(definition, 0, 1).tokens()?;
     let tokens = Lexer::new(source, 0, 1).tokens()?;
     let component = replacement(&original, &tokens, true)?;
-    let Some((header, body)) =
-        definition.split_once('{').and_then(|(h, b)| b.rsplit_once('}').map(|(inner, _)| (h, inner)))
-    else {
-        return Err(failure("Invalid component definition"));
-    };
+    let (left, right) = braces(&original).ok_or_else(|| failure("Invalid component definition"))?;
+    let header = &definition[..byte(definition, original[left].loc.offset)?];
+    let body = &definition[byte(definition, original[left].end)?..byte(definition, original[right].loc.offset)?];
     let content = if component.name == "SectionGap"
         && let [View::Call { name, args, children: None, trailing_action: None, modifiers, .. }] =
             component.body.as_slice()
@@ -306,5 +304,17 @@ mod tests {
         ] {
             assert!(layout(&format!("component Row() {{ {bad} }}"), base).is_err());
         }
+        let quoted = r#"component Row(label = "{") { Text(label) }"#;
+        let quoted_proposed = r#"component Row(label = "{") { VStack { BuiltIn() } }"#;
+        assert_eq!(
+            layout(quoted_proposed, quoted).unwrap(),
+            "component Row(label = \"{\") {\nVStack {\n Text(label) \n}\n}"
+        );
+        let commented = "component Row() { Text(1) } // }";
+        let commented_proposed = "component Row() { VStack { BuiltIn() } }";
+        assert_eq!(
+            layout(commented_proposed, commented).unwrap(),
+            "component Row() {\nVStack {\n Text(1) \n}\n}"
+        );
     }
 }
