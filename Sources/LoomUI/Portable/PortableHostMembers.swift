@@ -43,11 +43,6 @@ func inPaintOrder<Item>(_ items: [Item], _ depth: (Item) -> CGFloat) -> [Item] {
 }
 
 public extension LoomView {
-    func artworkImage(source: String, scale: CGFloat) -> LoomPixelImage? {
-        guard scale > 0, let artwork = element(id: source) else { return nil }
-        return surface.picture(of: artwork, in: artwork.frame.offsetBy(dx: artwork.style.offsetX, dy: artwork.style.offsetY), scale: scale)
-    }
-
     func setAccessibilityParent(_ parent: LoomHostView?) { accessibility.parent = parent }
     func setAccessibilityValue(_ value: Any?) {
         let previous = accessibility.value.map { String(describing: $0) }

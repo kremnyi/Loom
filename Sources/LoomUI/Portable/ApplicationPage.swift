@@ -315,7 +315,6 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     func attachmentLayers(id: String) -> [LoomPlatformLayer]
     func snapshot(id: String, scale: CGFloat?) -> LoomPixelImage?
     func snapshotPicture(in region: CGRect) -> LoomPixelImage?
-    func artworkImage(source: String, scale: CGFloat) -> LoomPixelImage?
     func setScrollInsets(top: CGFloat, bottom: CGFloat)
     var scrollElasticity: LoomScrollElasticity { get set }
     func followPageScroll(_ report: @escaping (any LoomScrollMetrics) -> Void)

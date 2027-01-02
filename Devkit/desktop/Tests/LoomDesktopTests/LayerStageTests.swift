@@ -57,21 +57,6 @@ final class LayerStageTests: LayerWindowTestCase {
         return view
     }
 
-    func testArtworkImageDrawsOneNamedElementOnItsOwn() throws {
-        let source = ##"VStack(spacing: 0) { VStack { Rect().fill("#ff0000").frame(width: 20, height: 10).id("hidden") }.opacity(0); Rect().fill("#ff0000").frame(width: 20, height: 10).offset(x: 6, y: 3).id("moved") }"##
-        let view = try self.page(source, frame: CGRect(x: 0, y: 0, width: 40, height: 40))
-        try show(view)
-        for id in ["hidden", "moved"] {
-            let image = try XCTUnwrap(view.artworkImage(source: id, scale: 2))
-            XCTAssertEqual([image.width, image.height], [40, 20], id)
-            for start in [0, image.pixels.count - 4] {
-                XCTAssertEqual(Array(image.pixels[start ..< start + 4]), [0, 0, 255, 255], id)
-            }
-        }
-        XCTAssertNil(view.artworkImage(source: "missing", scale: 2))
-        XCTAssertNil(view.artworkImage(source: "hidden", scale: 0))
-    }
-
     func testAGradientAndAShapeMaskTwoPictures() throws {
         let parent = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
         let strip = part(CGRect(x: 0, y: 0, width: 50, height: 20), red)

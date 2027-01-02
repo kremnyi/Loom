@@ -999,12 +999,6 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
 
     package var traceFrame: ((LoomMacPageView) -> Void)?
 
-    package func artworkImage(source: String, scale: CGFloat) -> LoomPixelImage? {
-        updateNow()
-        guard scale > 0, let layer, let frame = pageRect(id: source, skipHidden: false), let layers = namedLayers(target: .string(source), captures: true), let plane = layers.first?.superlayer else { return nil }
-        return LoomLayerSnapshot.image(of: layers, in: plane.convert(frame, from: layer), relativeTo: plane, scale: scale)
-    }
-
     package func reveal(id: String, animated: Bool, flash: Bool) -> Bool {
         guard !id.isEmpty, page?.closed == false, let handle = session.handle,
               handle.observe([.string("scrollEnqueue"), .string(id), .int(4), .string(""), .double(Double(text.scale)), .bool(animated && !reducedMotion), .double(.nan), .bool(true)]) != nil else { return false }

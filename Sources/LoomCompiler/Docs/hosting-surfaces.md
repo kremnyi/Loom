@@ -177,6 +177,4 @@ The view keeps the function, so capture the host weakly. Scrolls inside the docu
 Create a `LoomLayerHost` and add its `layer` to your layer tree. The layer holds the live subtree. `LoomLayerSnapshot.render(host, in: context)` draws it into a top-left context.
 For image-only APIs use `LoomLayerSnapshot.image(of: host)` at the host's backing scale. Set `sizesToFit` before the first update for intrinsic artwork sizing.
 
-Use `view.artworkImage(source:scale:)` for a bitmap of a named, laid-out element at the display scale. It renders the element and its descendants in isolation, including single-line text kerning. Put zero opacity on an enclosing stack to keep a source offscreen. Unsupported paint operations or out-of-range allocations return nil.
-
 For attributed attachments, pass `labels:` to context ink preparation. The keys are the IDs of explicitly sized `Text` elements. The host supplies the already shaped string and the document provides the frame, clipping and foreground color. `attachmentImage()` snapshots the prepared drawing commands for TextKit and leaves the runtime free for another layout.

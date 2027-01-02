@@ -20,27 +20,6 @@ final class DocumentDrawingTests: XCTestCase {
         }
     }
 
-    func testArtworkImageUsesOnlyTheNamedSubtree() throws {
-        let view = try openPage("""
-        ZStack(alignment: .topLeading) {
-            Rect().fill("#00ff00").frame(width: 240, height: 140)
-            ZStack(alignment: .topLeading) {
-                Rect().frame(width: 128, height: 128).gradient(type: "radial", colors: ["white", "white", "clear"], stops: [0, 0.78, 1])
-                    .offset(x: 10, y: 5).id("disc")
-            }.frame(width: 240, height: 140).opacity(0)
-        }.frame(width: 240, height: 140)
-        """, width: 240, height: 140, trust: .app)
-        let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(view.artworkImage(source: "disc", scale: 1)))
-        XCTAssertEqual(bitmap.pixelsWide, 128)
-        XCTAssertEqual(bitmap.colorAt(x: 64, y: 64)?.alphaComponent, 1)
-        XCTAssertEqual(bitmap.colorAt(x: 1, y: 1)?.alphaComponent, 0)
-        let scaled = try XCTUnwrap(view.artworkImage(source: "disc", scale: 2))
-        XCTAssertEqual(scaled.width, 256)
-        XCTAssertNil(view.artworkImage(source: "disc", scale: 0))
-        XCTAssertNil(view.artworkImage(source: "disc", scale: .infinity))
-        XCTAssertNil(view.artworkImage(source: "unknown", scale: 1))
-    }
-
     func testKernedArtworkUsesTheMeasuredWidth() throws {
         let document = try LoomCompiler.compile("""
         Text("Expires in 0:55").font(size: 12).kerning(-0.24).lineLimit(1)
