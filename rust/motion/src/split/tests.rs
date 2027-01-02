@@ -1274,3 +1274,343 @@ fn a_waiting_request_goes_on_when_the_replacement_ends() {
     let acts = scene.tell(Ask::Resume(VISIBLE));
     assert_eq!(acts, [Act::Own(10), Act::WillDisappear(8, true), Act::Layout]);
 }
+
+#[test]
+fn column_plan_updates_with_skin_metrics() {
+    let mut scene = Scene::new(700.);
+    scene.host.size.height = 400.;
+    scene.split.set_mode(Mode::Dual);
+    scene.add(400., 400.);
+    scene.add(300., FILLS);
+    scene.layout();
+    assert_eq!(scene.slot().0, 350.);
+    scene.split.tokens_mut().set("splitContentMinimum", 420.);
+    scene.split.tokens_mut().set("splitHandleWidth", 16.);
+    scene.layout();
+    assert_eq!(scene.frame(0).width(), 280.);
+    assert_eq!(scene.slot().0, 280.);
+    assert_eq!(scene.split.handle(), rect(272., 0., 16., 400.));
+    *scene.split.tokens_mut() = Tokens::default();
+    scene.layout();
+    assert_eq!(scene.slot().0, 350.);
+    assert_eq!(scene.split.handle().width(), 10.);
+}
+
+#[test]
+fn folder_accessory_frames_in_dual_collapsed_and_single_layouts() {
+    for rtl in [false, true] {
+        for trails in [false, true] {
+            let mut scene = Scene::new(1000.);
+            scene.split.set_range(Mode::Dual, Proportion { min: 650., max: 1250. });
+            scene.split.set_mode(Mode::Dual);
+            scene.change(|host| {
+                host.right_to_left = rtl;
+                host.hides_list = true;
+            });
+            let folders = scene.rail(90., 56., trails);
+            let leading = scene.add(300., 300.);
+            let _trailing = scene.add(380., FILLS);
+            let on_right = trails != rtl;
+            scene.insets[0] = Some(insets(8., if on_right { 0. } else { 8. }, 8., if on_right { 8. } else { 0. }));
+            let placed = |width: f64, r: Rect| {
+                if rtl { rect(width - r.max_x(), r.min_y(), r.width(), r.height()) } else { r }
+            };
+            let leading_slot = |scene: &Scene| if rtl { scene.slot().1 } else { scene.slot().0 };
+            let handle_x = |scene: &Scene| if rtl { scene.host.size.width - scene.split.handle().mid_x() } else { scene.split.handle().mid_x() };
+
+            scene.layout();
+            assert_eq!(scene.split.mode(), Mode::Dual);
+            assert_eq!(scene.frame(0), placed(1000., rect(if trails { 300. } else { 8. }, 8., 82., 584.)), "{rtl} {trails}");
+            assert_eq!(scene.frame(1), placed(1000., rect(if trails { 0. } else { 90. }, 0., 300., 600.)), "{rtl} {trails}");
+            assert_eq!(leading_slot(&scene), 390.);
+            assert_eq!(handle_x(&scene), 390.);
+
+            scene.change(|host| host.folds = true);
+            scene.split.fold();
+            scene.split.set_proportion(leading, Proportion { min: 90., max: 90. });
+            scene.layout();
+            assert_eq!(scene.split.mode(), Mode::Minimized);
+            assert_eq!(scene.frame(0), placed(1000., rect(if trails { 90. } else { 8. }, 8., 48., 584.)), "{rtl} {trails}");
+            assert_eq!(scene.frame(1), placed(1000., rect(if trails { 0. } else { 56. }, 0., 90., 600.)), "{rtl} {trails}");
+            assert_eq!(leading_slot(&scene), 146.);
+            assert_eq!(handle_x(&scene), 146.);
+
+            scene.change(|host| {
+                host.size.width = 500.;
+                host.folds = false;
+            });
+            scene.split.fold();
+            scene.split.remove(leading);
+            scene.insets.remove(1);
+            scene.layout();
+            assert_eq!(scene.split.mode(), Mode::Single);
+            assert_eq!(scene.frame(0), placed(500., rect(if trails { 410. } else { 8. }, 8., 82., 584.)), "{rtl} {trails} {folders}");
+            assert_eq!(leading_slot(&scene), if trails { 0. } else { 90. });
+            let (slot_l, slot_r) = scene.slot();
+            assert_eq!(scene.frame(1).width() - slot_l - slot_r, 410.);
+            assert_eq!(scene.frame(1).width(), 500.);
+            assert_eq!(scene.split.handle(), Rect::ZERO);
+        }
+    }
+}
+
+#[test]
+fn folder_accessory_follows_trailing_chat_list_and_keeps_trailing_overlay_in_chat() {
+    let mut scene = Scene::new(1200.);
+    scene.split.set_range(Mode::Dual, Proportion { min: 650., max: 1250. });
+    scene.split.set_mode(Mode::Dual);
+    scene.change(|host| host.list_trails = true);
+    let folders = scene.rail(90., 56., false);
+    scene.add(300., 300.);
+    scene.add(380., FILLS);
+    let topics = scene.name();
+    let request = Request { pane: Some(topics), width: 300., content_minimum: 380., animated: false, floats: false, is_pop: false };
+    scene.split.request(request, Docked::default());
+
+    for trails in [false, true] {
+        scene.accessory(Accessory { pane: folders, trails, collapsed_width: 56. }, 90.);
+        scene.layout();
+        assert_eq!(scene.frame(0).min_x(), if trails { 1110. } else { 810. });
+        assert_eq!(scene.frame(1).min_x(), if trails { 810. } else { 900. });
+        assert_eq!(scene.split.handle().mid_x(), 810.);
+        assert_eq!(scene.frame(2).width(), 1200.);
+        assert_eq!(scene.slot(), (0., 690.));
+        assert_eq!(scene.dock().max_x(), 810.);
+    }
+}
+
+struct DragDriver {
+    scene: Scene,
+    leading: u64,
+    rail_width: f64,
+    full_width: f64,
+    compact: bool,
+    resize_points: Vec<f64>,
+    anchor_x: f64,
+}
+
+impl DragDriver {
+    fn new(width: f64, rail: f64, collapsed_rail: Option<f64>, list_trails: bool, folders_trail: bool) -> Self {
+        let mut scene = Scene::new(width);
+        scene.host.size.height = 300.;
+        scene.host.hides_list = true;
+        scene.host.list_trails = list_trails;
+        scene.split.set_range(Mode::Dual, Proportion { min: 650., max: 1250. });
+        scene.split.set_mode(Mode::Dual);
+        if rail > 0. {
+            scene.rail(rail, collapsed_rail.unwrap_or(rail), collapsed_rail.is_some() && folders_trail);
+        }
+        let leading = scene.add(300., 300.);
+        scene.add(380., FILLS);
+        scene.layout();
+        scene.steps();
+        assert_eq!(scene.split.handle().width(), 10.);
+        Self { scene, leading, rail_width: rail, full_width: 300., compact: false, resize_points: Vec::new(), anchor_x: 0. }
+    }
+
+    fn leading_index(&self) -> usize {
+        usize::from(self.rail_width > 0.)
+    }
+
+    fn width(&self) -> f64 {
+        self.scene.frame(self.leading_index()).width()
+    }
+
+    fn apply(&mut self, acts: Vec<Act>) {
+        for act in acts {
+            match act {
+                Act::Resize(x) => {
+                    self.resize_points.push(x);
+                    if !self.compact {
+                        let width = (x - self.rail_width).clamp(300., self.scene.host.size.width - 380. - self.rail_width).round();
+                        self.full_width = width;
+                        self.scene.split.set_proportion(self.leading, Proportion { min: width, max: width });
+                    }
+                }
+                Act::Fold(folds) => {
+                    self.compact = folds;
+                    self.scene.change(|host| host.folds = folds);
+                    self.scene.split.fold();
+                    let width = if folds { 90. } else { self.full_width };
+                    self.scene.split.set_proportion(self.leading, Proportion { min: width, max: width });
+                }
+                _ => {}
+            }
+        }
+        self.scene.layout();
+        self.scene.steps();
+    }
+
+    fn begin(&mut self) {
+        let mid = self.scene.split.handle().mid_x();
+        self.anchor_x = mid;
+        let grab = Point { x: 5., y: 150. };
+        let acts = self.scene.tell(Ask::Drag(Drag { begins: true, grab, moved: Point::default() }, true));
+        self.apply(acts);
+        self.drag(mid - 10.);
+    }
+
+    fn drag(&mut self, x: f64) {
+        let moved = Point { x: x - self.anchor_x, y: 0. };
+        let acts = self.scene.tell(Ask::Drag(Drag { begins: false, grab: Point::default(), moved }, true));
+        self.apply(acts);
+    }
+
+    fn release(&mut self) {
+        let acts = self.scene.tell(Ask::Release);
+        self.apply(acts);
+    }
+}
+
+#[test]
+fn continuous_drag_cycles_collapse_expansion_reversal_limits_and_fixed_sidebar() {
+    let mut driver = DragDriver::new(1000., 0., None, false, true);
+    driver.begin();
+    driver.drag(80.);
+    assert_eq!((driver.width(), driver.scene.split.mode()), (90., Mode::Minimized));
+    driver.drag(220.);
+    assert_eq!(driver.scene.split.mode(), Mode::Dual);
+    assert_ne!(driver.scene.split.handle(), Rect::ZERO);
+    let before = driver.resize_points.len();
+    driver.drag(500.);
+    assert_eq!((driver.resize_points.len(), driver.width()), (before + 1, 500.));
+    driver.drag(350.);
+    assert_eq!(driver.width(), 350.);
+    driver.release();
+
+    let mut cycles = DragDriver::new(1000., 0., None, false, true);
+    cycles.begin();
+    for _ in 0..3 {
+        cycles.drag(80.);
+        assert_eq!(cycles.scene.split.mode(), Mode::Minimized);
+        cycles.drag(220.);
+        assert_eq!(cycles.scene.split.mode(), Mode::Dual);
+        cycles.drag(480.);
+        assert_eq!(cycles.width(), 480.);
+    }
+    cycles.release();
+
+    let mut reverse = DragDriver::new(1000., 0., None, false, true);
+    reverse.begin();
+    reverse.drag(80.);
+    reverse.drag(220.);
+    reverse.drag(900.);
+    assert_eq!(reverse.width(), 620.);
+    reverse.drag(450.);
+    assert_eq!(reverse.width(), 450.);
+    reverse.release();
+
+    let mut fixed = DragDriver::new(1000., 70., None, false, true);
+    fixed.begin();
+    fixed.drag(80.);
+    fixed.drag(220.);
+    fixed.drag(570.);
+    assert_eq!(fixed.width(), 500.);
+    fixed.drag(430.);
+    assert_eq!(fixed.width(), 360.);
+    fixed.release();
+
+    let mut limits = DragDriver::new(1000., 0., None, false, true);
+    limits.begin();
+    limits.drag(450.);
+    assert_eq!(limits.width(), 450.);
+    limits.drag(150.);
+    assert_eq!(limits.width(), 300.);
+    limits.drag(950.);
+    assert_eq!(limits.width(), 620.);
+    limits.release();
+}
+
+#[test]
+fn folder_thresholds_and_trailing_sidebar_drag_and_overlay() {
+    let mut stable = DragDriver::new(1000., 90., Some(56.), false, true);
+    stable.begin();
+    stable.drag(180.);
+    assert_eq!((stable.scene.split.mode(), stable.scene.split.handle().mid_x()), (Mode::Minimized, 146.));
+    stable.drag(175.);
+    assert_eq!(stable.scene.split.mode(), Mode::Minimized);
+    stable.drag(200.);
+    assert_eq!(stable.scene.split.mode(), Mode::Dual);
+    stable.drag(205.);
+    assert_eq!(stable.scene.split.mode(), Mode::Dual);
+    stable.release();
+
+    for folders in [90., 0.] {
+        let mut fold = DragDriver::new(1000., folders, Some(folders), false, false);
+        assert_eq!(fold.scene.split.handle().mid_x(), folders + 300.);
+        fold.begin();
+        for (width, mode) in [
+            (150., Mode::Dual),
+            (101., Mode::Dual),
+            (100., Mode::Minimized),
+            (99., Mode::Minimized),
+            (100., Mode::Dual),
+            (100., Mode::Minimized),
+            (150., Mode::Dual),
+        ] {
+            fold.drag(folders + width);
+            assert_eq!(fold.scene.split.mode(), mode, "{folders} {width}");
+        }
+        fold.release();
+    }
+
+    let mut trailing = DragDriver::new(1000., 70., None, true, true);
+    assert_eq!(trailing.scene.split.handle().mid_x(), 630.);
+    assert_eq!(trailing.scene.frame(2).width(), 1000.);
+    assert_eq!(trailing.scene.slot(), (0., 370.));
+    trailing.begin();
+    trailing.drag(478.);
+    assert_eq!(trailing.width(), 452.);
+    trailing.drag(904.);
+    assert_eq!((trailing.scene.split.mode(), trailing.scene.split.handle().mid_x()), (Mode::Minimized, 840.));
+    trailing.drag(810.);
+    assert_eq!(trailing.scene.split.mode(), Mode::Dual);
+    trailing.release();
+
+    let topics = trailing.scene.name();
+    let request = Request { pane: Some(topics), width: 400., content_minimum: 380., animated: false, floats: true, is_pop: false };
+    trailing.scene.split.request(request, Docked::default());
+    trailing.scene.layout();
+    assert!(trailing.scene.split.trailing().overlays);
+    assert_eq!(trailing.scene.dock().max_x(), trailing.scene.split.handle().mid_x());
+    trailing.scene.change(|host| host.list_trails = false);
+    trailing.scene.layout();
+    assert_eq!(trailing.scene.frame(2).width(), 1000.);
+    assert_eq!(trailing.scene.slot().0, 370.);
+    assert_eq!(trailing.scene.dock().max_x(), 1000.);
+
+    let mut rtl = DragDriver::new(1000., 70., None, false, true);
+    rtl.scene.change(|host| host.right_to_left = true);
+    rtl.scene.layout();
+    let rtl_topics = rtl.scene.name();
+    let rtl_req = Request { pane: Some(rtl_topics), width: 400., content_minimum: 380., animated: false, floats: true, is_pop: false };
+    rtl.scene.split.request(rtl_req, Docked::default());
+    rtl.scene.layout();
+    assert!(rtl.scene.split.trailing().overlays);
+    assert_eq!(rtl.scene.dock().min_x(), 0.);
+    assert!(rtl.scene.dock().max_x() <= rtl.scene.split.handle().mid_x());
+}
+
+#[test]
+fn expansion_in_narrow_window_chooses_single_and_triple_removes_handle() {
+    let mut scene = Scene::dual(1000., 300.);
+    scene.change(|host| {
+        host.hides_list = true;
+        host.folds = true;
+    });
+    scene.split.fold();
+    scene.layout();
+    scene.change(|host| {
+        host.size.width = 600.;
+        host.folds = false;
+    });
+    scene.split.fold();
+    scene.layout();
+    assert_eq!((scene.split.mode(), scene.split.handle()), (Mode::Single, Rect::ZERO));
+    scene.change(|host| host.size.width = 1000.);
+    scene.split.set_range(Mode::Dual, Proportion { min: 650., max: 800. });
+    scene.split.set_range(Mode::Triple, Proportion { min: 800., max: FILLS });
+    scene.split.fold();
+    scene.layout();
+    assert_eq!((scene.split.mode(), scene.split.handle()), (Mode::Triple, Rect::ZERO));
+}
