@@ -218,6 +218,8 @@ fn hungarian_compounds_before_a_hyphen_have_fewer_rules() {
         "vázautók vázautózik vázautózikat váz–autó",
         "vázautókat autókváz",
     );
+    let hu_hyphen = dictionary(&affixes.replace("hu_HU", "hu-HU"), words);
+    check(&hu_hyphen, "elektromosautó-töltő írnyelv-töltő", "elektromosautó írnyelv");
     let non_hu = dictionary(&affixes.replace("hu_HU", "hun_HU"), words);
     check(&non_hu, "vázautó-töltő", "elektromosautó-váz írnyelv-töltő");
 }

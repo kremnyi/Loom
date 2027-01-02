@@ -372,7 +372,8 @@ impl<'a> Reading<'a> {
         let flag = || self.sets.flag(value);
         match name {
             b"LANG" if is_first => {
-                rules.opens_at_hyphen = value == b"hu" || value.starts_with(b"hu_");
+                rules.opens_at_hyphen =
+                    value == b"hu" || value.starts_with(b"hu_") || value.starts_with(b"hu-");
             }
             b"AF" if !is_first => self.sets.add_alias(value)?,
             b"TRY" => rules.tried = line(value),
