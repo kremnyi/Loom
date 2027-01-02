@@ -588,6 +588,21 @@ fn a_search_text_starts_at_the_edge_its_first_letter_asks_for() {
 }
 
 #[test]
+fn a_press_beside_a_search_text_puts_the_caret_at_its_end() {
+    let _guard = exclusive();
+    for right_to_left in [false, true] {
+        for (text, starts_right) in [("שלום", true), ("hello", false), ("سلام", true), ("123", false)] {
+            let mut seat = Seat::open("SearchField", "", 300., "", right_to_left);
+            seat.type_text(text);
+            seat.place(0);
+            let [from, to] = seat.text_ends();
+            seat.pointer(if starts_right { from - 20. } else { to + 20. }, false);
+            assert_eq!(seat.at(), units(text), "{text} {right_to_left}");
+        }
+    }
+}
+
+#[test]
 fn the_caret_of_an_empty_search_field_is_seen_beside_a_long_prompt() {
     let _guard = exclusive();
     let (latin, hebrew) = ("Search messages, people, groups and channels", "חיפוש הודעות, אנשים, קבוצות וערוצים");
