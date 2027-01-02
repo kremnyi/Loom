@@ -1457,7 +1457,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             if let motion = hosted as? LoomHostedMotionLayer, shownLayers.updateValue(isVisible, forKey: ObjectIdentifier(motion)) != isVisible { motion.setShown(isVisible) }
             guard hosted.playsMedia else { return }
             let layer = hosted.layer, followsAncestor = hosted.playbackVisibleAncestorID != nil
-            let isSeen = isVisible && layer.superlayer != nil && FlatLevels.overlaps(layer.convert(layer.bounds, to: content), visible)
+            let isSeen = isVisible && layer.superlayer != nil && !layer.convert(layer.bounds, to: content).intersection(visible).isEmpty
             play(hosted, inBackground: hosted.playsInBackgroundWindow || followsAncestor && !isCovered, again: followsAncestor, isSeen: isSeen, hosted.setPlayable)
         }
         for mount in slots.mounts.values {

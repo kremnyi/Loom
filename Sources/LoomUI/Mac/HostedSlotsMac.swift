@@ -126,7 +126,7 @@ extension LoomPageLayers {
                     layer.hostedRect = content.map { layer.convert(layer.bounds, to: $0) } ?? .null
                 }
                 let area = LoomHostedPlayback.area(visible, playing: layer.hostedPlaying)
-                playable = FlatLevels.overlaps(layer.hostedRect ?? .null, area)
+                playable = !(layer.hostedRect ?? .null).intersection(area).isEmpty
             }
             guard playable != layer.hostedPlaying else { continue }
             layer.hostedPlaying = playable

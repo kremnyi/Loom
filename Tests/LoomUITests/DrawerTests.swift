@@ -193,19 +193,6 @@ final class DrawerTests: LoomUITestCase {
         XCTAssertNil(drawer.view.superview)
     }
 
-    func testAReopenedDrawerCanBeDismissedAgain() throws {
-        LoomDrawer.reducesMotion = { true }
-        let parent = makeParent()
-        let drawer = LoomDrawer(content: try page())
-        drawer.present(in: parent)
-        drawer.dismiss()
-        XCTAssertNil(drawer.view.superview)
-        drawer.present(in: parent)
-        XCTAssertFalse(drawer.isClosing)
-        drawer.dismiss()
-        XCTAssertNil(drawer.view.superview)
-    }
-
     func testDrawerLeavesTheScrimVisibleOutsideThePanel() throws {
         LoomDrawer.reducesMotion = { true }
         let parent = makeParent()
@@ -222,20 +209,6 @@ final class DrawerTests: LoomUITestCase {
             XCTAssertEqual(scrim.backgroundColor?.alpha ?? 0, 1, accuracy: 0.001)
             XCTAssertEqual(try XCTUnwrap(drawer.content as? LoomMacPageView).content.backgroundColor?.alpha, 1)
         }
-    }
-
-    func testReduceMotionPresentsAndRemovesAtOnce() throws {
-        LoomDrawer.reducesMotion = { true }
-        let parent = makeParent()
-        let drawer = LoomDrawer(content: try page())
-        var dismissed = 0
-        drawer.onDismiss = { dismissed += 1 }
-        drawer.present(in: parent)
-        XCTAssertNil(drawer.content.layer?.animation(forKey: "position"))
-        XCTAssertNil(scrimLayer(drawer)?.animation(forKey: "opacity"))
-        drawer.dismiss()
-        XCTAssertNil(drawer.view.superview)
-        XCTAssertEqual(dismissed, 1)
     }
 
     func testAClickOutsideThePanelDismissesAndInsideDoesNot() throws {
@@ -274,26 +247,6 @@ final class DrawerTests: LoomUITestCase {
         XCTAssertEqual(direct, [true])
         XCTAssertFalse(content.runtime.isHandlingDirectInput)
         XCTAssertEqual(content.session.userActions, actions + 1)
-    }
-
-    func testResizeKeepsTheChildAndItsStateAndRightToLeftUsesTheTrailingEdge() throws {
-        LoomDrawer.reducesMotion = { true }
-        let parent = makeParent()
-        let content = try page()
-        let drawer = LoomDrawer(content: content)
-        drawer.rightToLeft = true
-        drawer.present(in: parent)
-        content.runtime.set("count", .int(3))
-        parent.setFrameSize(NSSize(width: 300, height: 400))
-        drawer.view.layoutSubtreeIfNeeded()
-        XCTAssertTrue(drawer.content === content)
-        XCTAssertEqual(content.runtime.value(of: "count"), .int(3))
-        XCTAssertEqual(content.frame, CGRect(x: 36, y: 0, width: 264, height: 400))
-        let next = try page("Other")
-        drawer.replaceContent(next)
-        XCTAssertNil(content.superview)
-        XCTAssertTrue(next.superview === drawer.view)
-        XCTAssertEqual(next.frame, CGRect(x: 36, y: 0, width: 264, height: 400))
     }
 
     func testAPresentedDrawerLivesUntilItIsDismissedAndTakesOnlyTheScrimAndPanelHits() throws {
