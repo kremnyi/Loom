@@ -7065,6 +7065,11 @@ fn the_row_query_prefers_the_fitting_list_and_obeys_a_host_scope() {
     assert_eq!(find(Input::Int(lists[0].1 as i64)), Some(lists[0].0));
     assert_eq!(find(Input::Int(lists[1].0 as i64)), Some(lists[1].0));
     assert_eq!(find(Input::Int(-1)), None);
+    for (list, _) in [lists[1], lists[0]] {
+        assert_eq!(find(Input::Null), Some(list));
+        ask(page, &[text("projectChanges"), int(list as usize), int(497), int(497)]).unwrap();
+    }
+    assert_eq!(find(Input::Null), None);
 }
 
 #[test]
