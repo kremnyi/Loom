@@ -187,3 +187,20 @@ fn a_translucent_bitmap_comes_back_and_40_byte_bitfields_are_read() {
     assert!(converted(&fields).is_some());
     assert_eq!(converted(&fields), encoded(1, 1, &[30, 20, 10, 255]));
 }
+
+#[test]
+fn an_alpha_mask_with_no_alpha_in_any_pixel_is_an_opaque_picture() {
+    let masks = [0xff_0000, 0xff00, 0xff, 0xff00_0000];
+    let rows = [10, 20, 30, 0, 40, 50, 60, 0];
+    let (upper, lower) = ([30, 20, 10, 255], [60, 50, 40, 255]);
+    for (header, compression) in [(124, 0), (124, 3), (108, 3), (56, 3)] {
+        for (height, colors) in [(-2, [upper, lower]), (2, [lower, upper])] {
+            let bitmap = plain(header, 1, height, 32, compression, &masks, &rows);
+            assert_eq!(rgba(&bitmap), Some(colors.concat()), "{header} {compression} {height}");
+        }
+        let one = plain(header, 2, 1, 32, compression, &masks, &[10, 20, 30, 0, 40, 50, 60, 255]);
+        assert_eq!(rgba(&one), Some([[0; 4], lower].concat()), "{header} {compression}");
+    }
+    let named = plain(40, 1, 1, 32, 6, &masks, &[10, 20, 30, 0]);
+    assert_eq!(rgba(&named), Some(vec![0; 4]));
+}
