@@ -35,26 +35,28 @@ final class NavigationMotionTests: XCTestCase {
         func settle(animated: Bool) { log.append("settle \(animated)") }
     }
 
+    private func beginSwipe(_ delta: CGFloat = 5) -> LoomSwipeTracker {
+        LoomSwipeTracker(InputEventStub(dx: delta, phase: .began, at: 0), inverted: true)!
+    }
+
     private func dragged(_ distance: CGFloat) -> LoomSwipeTracker {
-        var swipe = LoomSwipeTracker(fingerDelta: 5, at: 0)
-        swipe.track(fingerDelta: 0, at: 0.01)
-        swipe.track(fingerDelta: distance, at: 0.02)
-        return swipe
+        let first = beginSwipe().advanced(by: InputEventStub(dx: 0, phase: .changed, at: 0.01), inverted: true, width: 0, flings: false)!
+        return first.advanced(by: InputEventStub(dx: distance, phase: .changed, at: 0.02), inverted: true, width: 0, flings: false)!
     }
 
     func testASwipeStartsOnlyOnAnIdleUncoveredPage() {
         for block in [\Stage.pageIsMoving, \Stage.isCovered, \Stage.pointerIsClaimed] {
             let stage = Stage()
             stage[keyPath: block] = true
-            var swipe = LoomSwipeTracker(fingerDelta: 5, at: 0)
+            var swipe = beginSwipe()
             XCTAssertFalse(swipe.navigate(stage, animated: true))
             XCTAssertEqual(stage.log, [])
         }
         let stage = Stage()
-        var forward = LoomSwipeTracker(fingerDelta: -5, at: 0)
+        var forward = beginSwipe(-5)
         XCTAssertFalse(forward.navigate(stage, animated: true))
         XCTAssertEqual(stage.log, [])
-        var swipe = LoomSwipeTracker(fingerDelta: 5, at: 0)
+        var swipe = beginSwipe()
         XCTAssertTrue(swipe.navigate(stage, animated: true))
         XCTAssertEqual(stage.log, ["announce began 0", "begin"])
         stage.log = []
@@ -75,7 +77,7 @@ final class NavigationMotionTests: XCTestCase {
 
     func testACompletedSwipeGoesBackUnlessSomethingCoversThePage() {
         let stage = Stage()
-        var swipe = dragged(300).ending(width: 800, at: 1, cancelled: false, flings: false)
+        var swipe = dragged(300).advanced(by: InputEventStub(phase: .ended, at: 1), inverted: true, width: 800, flings: false)!
         XCTAssertFalse(swipe.navigate(stage, animated: true))
         XCTAssertEqual(stage.log, ["announce committed 300", "unlock", "back"])
         stage.log = []
@@ -87,7 +89,7 @@ final class NavigationMotionTests: XCTestCase {
 
     func testACancelledSwipeReturns() {
         let stage = Stage()
-        var swipe = dragged(30).ending(width: 800, at: 1, cancelled: false, flings: false)
+        var swipe = dragged(30).advanced(by: InputEventStub(phase: .ended, at: 1), inverted: true, width: 800, flings: false)!
         XCTAssertFalse(swipe.navigate(stage, animated: false))
         XCTAssertEqual(stage.log, ["announce cancelled 30", "settle false"])
     }
