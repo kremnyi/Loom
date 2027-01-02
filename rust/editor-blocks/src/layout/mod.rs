@@ -9,7 +9,7 @@ mod query;
 mod table;
 
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use loom_runtime::{controls::Point, model::Frame};
 
@@ -91,6 +91,10 @@ pub trait Measure {
     fn button(&mut self, number: u32, width: f64, padding: f64) -> Fit<()>;
     /// The bottom of the lowest tile of a collage of this width.
     fn mosaic_bottom(&mut self, media_ids: &[String], width: f64) -> Option<f64>;
+    /// Whether a size was not known since the last call. A block laid out with one is laid out again next time.
+    fn missed(&mut self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -159,10 +163,10 @@ pub struct TableNode {
 
 #[derive(Default)]
 pub struct Layout {
-    blocks: Vec<Rc<Node>>,
+    blocks: Vec<Arc<Node>>,
     /// The frame and first position of each block in the page.
     places: Vec<(usize, Frame)>,
-    kept: HashMap<BlockId, (Rc<Node>, Key)>,
+    kept: HashMap<BlockId, (Arc<Node>, Key)>,
     media_heights: HashMap<BlockId, f64>,
     stale: HashSet<BlockId>,
     ordinals: Vec<u32>,
@@ -219,6 +223,7 @@ impl Layout {
         self.stale.extend(changed.iter().cloned());
         self.ordinals = ordinals(document);
         let mut kept = HashMap::with_capacity(document.blocks.len());
+        let mut unsure = Vec::new();
         self.blocks.clear();
         for (block, &ordinal) in document.blocks.iter().zip(&self.ordinals) {
             let key = Key { width, menu, ordinal };
@@ -233,7 +238,11 @@ impl Layout {
                         media_heights: &self.media_heights,
                         before: old.as_ref().map(|(node, _)| node.as_ref()),
                     };
-                    Rc::new(builder.block(block, width, ordinal))
+                    let node = Arc::new(builder.block(block, width, ordinal));
+                    if measure.missed() {
+                        unsure.push(block.id.clone());
+                    }
+                    node
                 }
             };
             kept.insert(block.id.clone(), (node.clone(), key));
@@ -241,6 +250,7 @@ impl Layout {
         }
         self.kept = kept;
         self.stale.clear();
+        self.stale.extend(unsure);
         let origin = Point { x: metrics.page_margin, y: 0. };
         let heights: Vec<f64> = self.blocks.iter().map(|node| node.frame.height).collect();
         let spacing = &metrics.spacing;
@@ -249,7 +259,7 @@ impl Layout {
         for (node, place) in self.blocks.iter_mut().zip(placed.into_iter().flatten()) {
             let inset = place.content_y - place.frame.y;
             if matches!(node.content, Content::Paragraph { text_y, .. } if text_y != inset)
-                && let Content::Paragraph { text_y, .. } = &mut Rc::make_mut(node).content
+                && let Content::Paragraph { text_y, .. } = &mut Arc::make_mut(node).content
             {
                 *text_y = inset;
                 if let Some((kept, _)) = self.kept.get_mut(&node.id) {

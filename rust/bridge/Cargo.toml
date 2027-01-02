@@ -15,6 +15,7 @@ page-tests = ["dep:loom-tools"]
 
 [dependencies]
 loom-code-editor = { path = "../code-editor" }
+loom-editor-blocks = { path = "../editor-blocks" }
 loom-compiler = { path = "../compiler" }
 loom-tools = { path = "../tools", optional = true }
 loom-asset-values = { path = "../asset-values" }

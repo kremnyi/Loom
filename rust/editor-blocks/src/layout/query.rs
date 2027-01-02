@@ -2,7 +2,7 @@
 //! `DocumentEditor`, in page coordinates.
 
 use std::ops::Range;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use loom_runtime::{controls::Point, model::Frame};
 
@@ -144,7 +144,7 @@ impl<M: Measure> Finder<'_, M> {
 
 impl Layout {
     fn top(&self, index: usize) -> Option<Placed<'_>> {
-        let node: &Rc<Node> = self.blocks.get(index)?;
+        let node: &Arc<Node> = self.blocks.get(index)?;
         let &(start, frame) = self.places.get(index)?;
         Some(Placed { start, frame, node })
     }
@@ -289,7 +289,7 @@ impl Layout {
         let top = self.blocks[index].id.clone();
         let kept = self.kept.remove(&top);
         let key = kept.map(|(_, key)| key);
-        let changed = find(Rc::make_mut(&mut self.blocks[index]), id).is_some_and(|table| change(&mut table.columns));
+        let changed = find(Arc::make_mut(&mut self.blocks[index]), id).is_some_and(|table| change(&mut table.columns));
         if let Some(key) = key {
             self.kept.insert(top, (self.blocks[index].clone(), key));
         }

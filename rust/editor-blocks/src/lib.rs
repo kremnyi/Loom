@@ -11,6 +11,7 @@ mod editor;
 mod format;
 mod keys;
 pub mod layout;
+mod marks;
 mod media;
 mod model;
 mod navigate;
@@ -22,14 +23,17 @@ mod tables;
 mod tracked;
 mod tree;
 mod typing;
+mod wire;
 
 pub use answer::{Answer, Changes};
 pub use clipboard::{Clip, ClipMedia};
 pub use diff::Edit;
 pub use editor::{Command, Editor};
 pub use format::Target;
+pub use marks::{Atom, Button, ButtonAction, ButtonColor, Mark, Marks, MeaningOf, NumberOf};
 pub use navigate::{Movement, Offer, Vertical};
 pub use tables::{TableAction, TableColumns, TableSelection};
+pub use wire::BlockEditor;
 
 pub use loom_runtime::controls::numbers::{Attribute, EmptyTexts, Numbers};
 pub use model::{

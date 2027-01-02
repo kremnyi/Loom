@@ -67,6 +67,11 @@ pub(crate) fn numbers_of(blocks: &[Block], into: &mut HashSet<u32>) {
 }
 
 impl Editor {
+    /// The numbers the last answer counted as held.
+    pub(crate) fn told_numbers(&self) -> &HashSet<u32> {
+        &self.told.numbers
+    }
+
     /// Sets another document. It is no step of undo, and the steps before it are dropped: they replace blocks
     /// of the old document.
     pub(crate) fn open(&mut self, document: Document) {

@@ -8,6 +8,7 @@ use loom_render::text::editor::{
 use loom_runtime::{controls::{Point, text_checking::{self, Span}}, model::Frame};
 use loom_runtime::controls::{editor_menu, history::{self, History, request}};
 use loom_runtime::controls::numbers::{Attribute, EmptyTexts, Look, Run};
+use loom_editor_blocks::BlockEditor;
 use loom_spelling::{Speller, Turn};
 use std::{
     ops::Range,
@@ -16,6 +17,9 @@ use std::{
 };
 
 mod buttons;
+
+/// The first byte of an `open` that makes a block editor.
+const BLOCKS: u8 = 2;
 
 struct Input<'a>(&'a [u8]);
 
@@ -584,6 +588,10 @@ fn answer(id: u64, work: impl FnOnce(&mut Editor, &mut Output) -> Option<()>) ->
 type Undo = Mutex<(History<u64>, u64)>;
 
 pub fn open(previous: u64, input: &[u8]) -> LoomBridgeAnswer {
+    if let [BLOCKS, packet @ ..] = input {
+        let made = || BlockEditor::open(packet).map(Mutex::new).filter(|_| previous == 0);
+        return keep(|_: &Mutex<BlockEditor>| 0, made);
+    }
     if let [1, limit] = input {
         return keep(|_: &Undo| 0, || Some(Mutex::new((History::new(usize::from(*limit).max(1)), 1))));
     }
@@ -749,6 +757,9 @@ pub fn lay(id: u64, input: &[u8]) -> LoomBridgeAnswer {
             editor_menu::menu(guesses, *lookup != 0, *share != 0, *spelling_only != 0, |item| output.menu_item(item));
             Some(output.0)
         });
+    }
+    if let Some(blocks) = find::<Mutex<BlockEditor>>(id) {
+        return bytes(|| blocks.lock().unwrap_or_else(PoisonError::into_inner).lay(input));
     }
     answer(id, |editor, output| {
         if let Some(bytes) = input.strip_prefix(&[7]) {

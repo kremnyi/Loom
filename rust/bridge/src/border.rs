@@ -3483,6 +3483,9 @@ control_calls! {
 }
 
 #[cfg(test)]
+mod block_editor;
+
+#[cfg(test)]
 mod callers;
 #[cfg(test)]
 mod markdown;

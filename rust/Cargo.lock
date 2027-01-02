@@ -50,6 +50,7 @@ dependencies = [
  "loom-charts",
  "loom-code-editor",
  "loom-compiler",
+ "loom-editor-blocks",
  "loom-game",
  "loom-glass",
  "loom-gltf",

@@ -34,8 +34,8 @@ pub enum TableAction {
 }
 
 const NEW_COLUMN: f64 = 100.;
-const MOST_ROWS: usize = 200;
-const MOST_COLUMNS: usize = 50;
+pub(crate) const MOST_ROWS: usize = 200;
+pub(crate) const MOST_COLUMNS: usize = 50;
 const DEFAULT_COLUMN: f64 = 120.;
 const MIN_COLUMN_WIDTH: f64 = 110.;
 const REVEAL_MARGIN: f64 = 16.;
