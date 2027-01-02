@@ -14,23 +14,26 @@ static LETTERS: [u64; 1024] = {
     result
 };
 
+#[inline(always)]
 pub(crate) fn is_letter(letter: u16) -> bool {
+    if letter < 0x80 {
+        return (letter | 0x20).wrapping_sub(0x61) < 26;
+    }
     let letter = usize::from(letter);
     LETTERS[letter / 64] >> (letter % 64) & 1 == 1
 }
 
+#[inline(always)]
 pub(crate) fn is_digit(letter: u16) -> bool {
     (0x30..=0x39).contains(&letter)
 }
 
+#[inline(always)]
 pub(crate) fn is_upper(letter: u16) -> bool {
-    let mut mapped = char::from_u32(letter.into())
-        .into_iter()
-        .flat_map(char::to_lowercase);
-    match (mapped.next(), mapped.next()) {
-        (Some(lower), None) => u32::from(lower) != letter.into(),
-        _ => letter == 0x130,
+    if letter < 0x80 {
+        return (0x41..=0x5A).contains(&letter);
     }
+    Letters::usual().is_upper(letter)
 }
 
 const RUNS: [u16; 822] = [
@@ -579,3 +582,26 @@ const PAIRS: [u16; 3477] = [
     0x1F7C, 0x1FF2, 0x345, 0x1F7D, 0x1FF4, 0x345, 0x1FB6, 0x1FB7, 0x345, 0x1FC6, 0x1FC7, 0x345,
     0x1FF6, 0x1FF7, 0x345, 0x2126, 0x1FFC,
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::{LETTERS, is_letter, is_upper};
+
+    #[test]
+    fn fast_char_predicates_match_full_range() {
+        for code in 0u16..=u16::MAX {
+            let idx = usize::from(code);
+            let ref_letter = LETTERS[idx / 64] >> (idx % 64) & 1 == 1;
+            assert_eq!(is_letter(code), ref_letter, "is_letter mismatch at {code:#x}");
+
+            let mut mapped = char::from_u32(code.into())
+                .into_iter()
+                .flat_map(char::to_lowercase);
+            let ref_upper = match (mapped.next(), mapped.next()) {
+                (Some(lower), None) => u32::from(lower) != code.into(),
+                _ => code == 0x130,
+            };
+            assert_eq!(is_upper(code), ref_upper, "is_upper mismatch at {code:#x}");
+        }
+    }
+}

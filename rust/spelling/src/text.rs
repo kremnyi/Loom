@@ -32,13 +32,31 @@ pub enum Script {
 impl Script {
     pub const COUNT: usize = Self::Hangul as usize + 1;
 
+    #[inline]
     pub fn of(letter: u16) -> Option<Self> {
+        if letter < 0x80 {
+            return ((letter | 0x20).wrapping_sub(0x61) < 26).then_some(Self::Latin);
+        }
+        if letter < 0x100 {
+            return (letter >= 0xC0 && letter != 0xD7 && letter != 0xF7
+                || letter == 0xAA
+                || letter == 0xBA)
+                .then_some(Self::Latin);
+        }
+        if letter <= 0x2AF {
+            return Some(Self::Latin);
+        }
+        if (0x400..=0x52F).contains(&letter) {
+            return Some(Self::Cyrillic);
+        }
+        Self::of_other(letter)
+    }
+
+    fn of_other(letter: u16) -> Option<Self> {
         Some(match letter {
-            0x41..=0x5A | 0x61..=0x7A | 0xAA | 0xBA => Self::Latin,
-            0xC0..=0xD6 | 0xD8..=0xF6 | 0xF8..=0x2AF => Self::Latin,
             0x1E00..=0x1EFF | 0xFB00..=0xFB06 => Self::Latin,
             0x370..=0x3FF | 0x1F00..=0x1FFF => Self::Greek,
-            0x400..=0x52F | 0x1C80..=0x1C8F | 0x2DE0..=0x2DFF | 0xA640..=0xA69F => Self::Cyrillic,
+            0x1C80..=0x1C8F | 0x2DE0..=0x2DFF | 0xA640..=0xA69F => Self::Cyrillic,
             0x530..=0x58F => Self::Armenian,
             0x590..=0x5FF => Self::Hebrew,
             0x600..=0x6FF | 0x750..=0x77F | 0x8A0..=0x8FF => Self::Arabic,
@@ -240,20 +258,42 @@ pub fn finished(letters: &[u16]) -> Option<Finished> {
     })
 }
 
+const ADDR_MASK: u64 = (1u64 << (0x23 - 0x23))
+    | (1u64 << (0x2E - 0x23))
+    | (1u64 << (0x2F - 0x23))
+    | (1u64 << (0x40 - 0x23))
+    | (1u64 << (0x5C - 0x23));
+
+#[inline(always)]
+fn addr_bit(letter: u16) -> u64 {
+    let shifted = letter.wrapping_sub(0x23);
+    if shifted < 64 {
+        (ADDR_MASK >> shifted) & 1
+    } else {
+        0
+    }
+}
+
 pub fn words(letters: &[u16], range: Range<usize>) -> Vec<Word> {
     let end = range.end.min(letters.len());
     let mut result = Vec::new();
     let mut at = range.start.min(end);
     while at < end {
-        let length = letters[at..end]
-            .iter()
-            .position(|&letter| is_space(letter))
-            .unwrap_or(end - at);
-        let run = at..at + length;
-        if length > 0 && length <= LONGEST_RUN && !is_address(&letters[run.clone()]) {
-            gather(letters, run, &mut result);
+        let mut scan = at;
+        let mut addr = 0u64;
+        while scan < end {
+            let letter = letters[scan];
+            if is_space(letter) {
+                break;
+            }
+            addr |= addr_bit(letter);
+            scan += 1;
         }
-        at += length + 1;
+        let length = scan - at;
+        if length > 0 && length <= LONGEST_RUN && (addr == 0 || !is_address(&letters[at..scan])) {
+            gather(letters, at..scan, &mut result);
+        }
+        at = scan + 1;
     }
     result
 }
@@ -294,20 +334,14 @@ pub fn in_turn<'a>(
     end
 }
 
+#[inline(always)]
 pub(crate) fn is_space(letter: u16) -> bool {
+    if letter < 0x85 {
+        return letter == 0x20 || (0x09..=0x0D).contains(&letter);
+    }
     matches!(
         letter,
-        0x09..=0x0D
-            | 0x20
-            | 0x85
-            | 0xA0
-            | 0x1680
-            | 0x2000..=0x200A
-            | 0x2028
-            | 0x2029
-            | 0x202F
-            | 0x205F
-            | 0x3000
+        0x85 | 0xA0 | 0x1680 | 0x2000..=0x200A | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000
     )
 }
 
@@ -409,6 +443,86 @@ fn joins(before: u16, sign: u16, after: u16) -> bool {
     }
 }
 
+#[inline(always)]
+fn needs_compose(letter: u16) -> bool {
+    if letter < 0x300 {
+        return letter == 0xAD;
+    }
+    if letter <= 0x36F {
+        return true;
+    }
+    letter >= 0x5F3
+        && matches!(
+            letter,
+            0x5F3 | 0x5F4 | 0x1161..=0x1175 | 0x11A8..=0x11C2 | 0x2011
+        )
+}
+
+#[derive(Clone, Copy)]
+struct WordScan {
+    script: Option<Script>,
+    mixed: bool,
+    letters: usize,
+    capitals: usize,
+    has_hyphen: bool,
+    needs_compose: bool,
+}
+
+impl WordScan {
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            script: None,
+            mixed: false,
+            letters: 0,
+            capitals: 0,
+            has_hyphen: false,
+            needs_compose: false,
+        }
+    }
+
+    #[inline(always)]
+    fn push_ascii_letter(&mut self, letter: u16) {
+        if self.script.is_some() && self.script != Some(Script::Latin) {
+            self.mixed = true;
+        } else {
+            self.script = Some(Script::Latin);
+            self.letters += 1;
+            self.capitals += usize::from(letter <= 0x5A);
+        }
+    }
+
+    #[inline(always)]
+    fn push_letter(&mut self, letter: u16) {
+        if letter < 0x80 {
+            self.push_ascii_letter(letter);
+            return;
+        }
+        if needs_compose(letter) {
+            self.needs_compose = true;
+        }
+        match Script::of(letter) {
+            None if (0x300..=0x36F).contains(&letter) => {}
+            None => self.mixed = true,
+            script if self.script.is_some() && self.script != script => self.mixed = true,
+            script => {
+                self.script = script;
+                self.letters += 1;
+                self.capitals += usize::from(Letters::usual().is_upper(letter));
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn finish_script(self) -> Option<Script> {
+        if self.mixed {
+            return None;
+        }
+        self.script
+            .filter(|_| self.letters > 1 && (self.capitals < self.letters || self.letters > 5))
+    }
+}
+
 fn gather(letters: &[u16], run: Range<usize>, result: &mut Vec<Word>) {
     let word_letter = |at: usize| {
         is_letter(letters[at])
@@ -416,17 +530,29 @@ fn gather(letters: &[u16], run: Range<usize>, result: &mut Vec<Word>) {
     };
     let mut at = run.start;
     while at < run.end {
-        if !word_letter(at) || matches!(letters[at], 0xFE0E | 0xFE0F) {
+        let first_char = letters[at];
+        if !word_letter(at) || matches!(first_char, 0xFE0E | 0xFE0F) {
             at += 1;
             continue;
         }
         let start = at;
         let mut first = start;
         let saved = result.len();
+        let mut scan = WordScan::new();
+        scan.push_letter(first_char);
         at += 1;
         while at < run.end {
             let letter = letters[at];
-            if word_letter(at) {
+            if letter < 0x80 {
+                if (letter | 0x20).wrapping_sub(0x61) < 26 {
+                    scan.push_ascii_letter(letter);
+                    at += 1;
+                    continue;
+                }
+            } else if is_letter(letter)
+                && !(letter == 0x2139 && letters.get(at + 1) == Some(&0xFE0F))
+            {
+                scan.push_letter(letter);
                 at += 1;
                 continue;
             }
@@ -437,12 +563,21 @@ fn gather(letters: &[u16], run: Range<usize>, result: &mut Vec<Word>) {
                 if !joins(letters[at - 1], letter, letters[at + 1]) {
                     break;
                 }
-                piece(letters, first..at, &run, result);
+                piece_scanned(letters, first..at, &run, result, scan);
                 first = at + 1;
+                scan = WordScan::new();
+            } else {
+                if is_hyphen(letter) {
+                    scan.has_hyphen = true;
+                }
+                if matches!(letter, 0xAD | 0x2011) {
+                    scan.needs_compose = true;
+                }
             }
+            scan.push_letter(letters[at + 1]);
             at += 2;
         }
-        piece(letters, first..at, &run, result);
+        piece_scanned(letters, first..at, &run, result, scan);
         if first != start
             && at - start <= LONGEST_WORD
             && result.len() > saved
@@ -456,25 +591,45 @@ fn gather(letters: &[u16], run: Range<usize>, result: &mut Vec<Word>) {
     }
 }
 
-fn piece(letters: &[u16], range: Range<usize>, run: &Range<usize>, result: &mut Vec<Word>) {
+fn piece_scanned(
+    letters: &[u16],
+    range: Range<usize>,
+    run: &Range<usize>,
+    result: &mut Vec<Word>,
+    scan: WordScan,
+) {
     if range.start > run.start && is_code(letters[range.start - 1])
         || range.end < run.end && is_code(letters[range.end])
     {
         return;
     }
-    let Some(script) = script(&letters[range.clone()]) else {
+    let Some(script) = scan.finish_script() else {
         return;
     };
     let mut parts = Vec::new();
-    let mut first = range.start;
-    for at in range.clone().filter(|&at| is_hyphen(letters[at])) {
-        parts.push(word(letters, first..at, script, Vec::new()));
-        first = at + 1;
+    if scan.has_hyphen {
+        let mut first = range.start;
+        for at in range.clone().filter(|&at| is_hyphen(letters[at])) {
+            parts.push(word_with(
+                letters,
+                first..at,
+                script,
+                Vec::new(),
+                scan.needs_compose,
+            ));
+            first = at + 1;
+        }
+        if first != range.start {
+            parts.push(word_with(
+                letters,
+                first..range.end,
+                script,
+                Vec::new(),
+                scan.needs_compose,
+            ));
+        }
     }
-    if first != range.start {
-        parts.push(word(letters, first..range.end, script, Vec::new()));
-    }
-    result.push(word(letters, range, script, parts));
+    result.push(word_with(letters, range, script, parts, scan.needs_compose));
 }
 
 fn joined(letters: &[u16], range: Range<usize>) -> Option<Joined> {
@@ -500,20 +655,34 @@ fn joined(letters: &[u16], range: Range<usize>) -> Option<Joined> {
 
 fn word(letters: &[u16], range: Range<usize>, script: Script, parts: Vec<Word>) -> Word {
     let raw = &letters[range.clone()];
-    let mut shown = if raw.iter().all(|&letter| letter < 0x300 && letter != 0xAD) {
+    let compose = raw.iter().copied().any(needs_compose);
+    word_with(letters, range, script, parts, compose)
+}
+
+#[inline]
+fn word_with(
+    letters: &[u16],
+    range: Range<usize>,
+    script: Script,
+    parts: Vec<Word>,
+    compose: bool,
+) -> Word {
+    let raw = &letters[range.clone()];
+    let shown = if !compose {
         raw.to_vec()
     } else {
-        composed(raw.iter().filter_map(|&letter| match letter {
+        let mut shown = composed(raw.iter().filter_map(|&letter| match letter {
             0xAD => None,
             0x2011 => Some(0x2D),
             0x5F3 => Some(0x27),
             0x5F4 => Some(0x22),
             _ => Some(letter),
-        }))
+        }));
+        if script == Script::Cyrillic {
+            drop_stress(&mut shown);
+        }
+        shown
     };
-    if script == Script::Cyrillic {
-        drop_stress(&mut shown);
-    }
     Word {
         letters: shown,
         range,
