@@ -232,6 +232,130 @@ pub fn simulate(
     step: f64,
 ) -> (Vec<f64>, Vec<f64>, usize) {
     let width = selection.len();
+    if width == 0 {
+        return (selection, radius, 1);
+    }
+    if radius.len() != width {
+        return simulate_unaligned(selection, radius, selected, step, width);
+    }
+    let selected_in_bounds = selected.filter(|&index| index < width);
+    if is_settled(&selection, &radius, selected_in_bounds, step) {
+        return (selection, radius, 1);
+    }
+    let extra = if step > 0.0 && step.is_finite() {
+        let single_phase = selected_in_bounds.is_some()
+            && selection
+                .iter()
+                .enumerate()
+                .all(|(index, &value)| Some(index) == selected_in_bounds || value == 0.0);
+        let base = (1.0 / step).ceil() as usize;
+        let frames = if single_phase { base.saturating_add(2) } else { base.saturating_mul(2).saturating_add(2) };
+        frames.min(MAX_FRAMES - 1)
+    } else {
+        1
+    };
+    selection.reserve(width.saturating_mul(extra));
+    radius.reserve(width.saturating_mul(extra));
+    let mut frames = 1;
+    while frames < MAX_FRAMES {
+        let end = selection.len();
+        let row = end - width;
+        selection.resize(end + width, 0.0);
+        radius.resize(end + width, 0.0);
+        let (sel_prev, sel_curr) = selection.split_at_mut(end);
+        let sel_prev = &sel_prev[row..];
+        let (rad_prev, rad_curr) = radius.split_at_mut(end);
+        let rad_prev = &rad_prev[row..];
+        let mut any = false;
+        let mut unchanged = true;
+        if let Some(sel) = selected_in_bounds {
+            for (&value, out) in sel_prev[..sel].iter().zip(&mut sel_curr[..sel]) {
+                let next = if value > 0.0 { max(0.0, value - step) } else { 0.0 };
+                any |= next > 0.0;
+                unchanged &= next == value;
+                *out = next;
+            }
+            let value = sel_prev[sel];
+            let next = min(value + step, 1.0);
+            any |= next > 0.0;
+            unchanged &= next == value;
+            sel_curr[sel] = next;
+            for (&value, out) in sel_prev[sel + 1..].iter().zip(&mut sel_curr[sel + 1..]) {
+                let next = if value > 0.0 { max(0.0, value - step) } else { 0.0 };
+                any |= next > 0.0;
+                unchanged &= next == value;
+                *out = next;
+            }
+        } else {
+            for (&value, out) in sel_prev.iter().zip(sel_curr.iter_mut()) {
+                let next = if value > 0.0 { max(0.0, value - step) } else { 0.0 };
+                any |= next > 0.0;
+                unchanged &= next == value;
+                *out = next;
+            }
+        }
+        if any {
+            for ((&value, &sel_next), out) in rad_prev.iter().zip(sel_curr.iter()).zip(rad_curr.iter_mut()) {
+                let next = if sel_next == 0.0 { min(value + step, 1.0) } else { max(value - step, 0.0) };
+                unchanged &= next == value;
+                *out = next;
+            }
+        } else {
+            for (&value, out) in rad_prev.iter().zip(rad_curr.iter_mut()) {
+                let next = max(value - step, 0.0);
+                unchanged &= next == value;
+                *out = next;
+            }
+        }
+        if unchanged {
+            selection.truncate(end);
+            radius.truncate(end);
+            break;
+        }
+        frames += 1;
+    }
+    (selection, radius, frames)
+}
+
+fn is_settled(selection: &[f64], radius: &[f64], selected: Option<usize>, step: f64) -> bool {
+    let mut any = false;
+    for (index, &value) in selection.iter().enumerate() {
+        let next = if Some(index) == selected {
+            min(value + step, 1.0)
+        } else if value > 0.0 {
+            max(0.0, value - step)
+        } else {
+            0.0
+        };
+        if next != value {
+            return false;
+        }
+        any |= next > 0.0;
+    }
+    if any {
+        for (&value, &sel_next) in radius.iter().zip(selection) {
+            let next = if sel_next == 0.0 { min(value + step, 1.0) } else { max(value - step, 0.0) };
+            if next != value {
+                return false;
+            }
+        }
+    } else {
+        for &value in radius {
+            if max(value - step, 0.0) != value {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn simulate_unaligned(
+    mut selection: Vec<f64>,
+    mut radius: Vec<f64>,
+    selected: Option<usize>,
+    step: f64,
+    width: usize,
+) -> (Vec<f64>, Vec<f64>, usize) {
     let mut frames = 1;
     while frames < MAX_FRAMES {
         let row = selection.len() - width;
