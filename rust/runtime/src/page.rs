@@ -2243,7 +2243,7 @@ impl<'doc> Page<'doc> {
         let view = &mut self.interaction.as_mut()?.view;
         let AccessAction::Menu(segment) = action else { return view.tap_at(node.instance, None) };
         let owner = std::iter::successors(Some(node.instance), |&at| self.session.instances().get(at as usize)?.parent)
-            .find(|&at| view.targets().get(at as usize).is_some_and(|target| target.on_menu.is_some()))?;
+            .find(|&at| view.targets().get(at as usize).is_some_and(|target| target.on_menu.is_some() && !target.control.disabled))?;
         let Some(segment) = segment else { return view.tap_at(owner, None) };
         let slot = access::segments(&self.session, &self.layout, self.display.drawing(), node).ok()?.items.get(segment)?.frame?;
         let tap = view.tap_at(node.instance, Some(Point { x: slot.x + slot.width / 2., y: slot.y + slot.height / 2. }))?;
@@ -2585,8 +2585,7 @@ impl<'doc> Page<'doc> {
                 let mut owner = instance;
                 loop {
                     let item = scene.targets.get(owner as usize).ok_or(Error::InvalidReference)?;
-                    if item.control.disabled { return Ok(false); }
-                    if let Some(action) = item.on_menu {
+                    if let Some(action) = item.on_menu && !item.control.disabled {
                         if item.control.busy { return Ok(false); }
                         break Some(Change::ContextMenu { instance: owner, action, local: tap.local, window: tap.window, segment });
                     }

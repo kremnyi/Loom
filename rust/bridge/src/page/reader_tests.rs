@@ -360,6 +360,29 @@ fn a_part_offers_the_menu_around_it() {
 }
 
 #[test]
+fn a_part_opens_the_outer_menu_past_a_disabled_stack() {
+    let mut page = Reader::open(r#"
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                HStack { Text("Song") }.disabled(true)
+                HStack { Text("Artist") }.frame(width: 80, height: 20).disabled(true).onMenu { emit("inner") }
+                Text("Off").disabled(true)
+                HStack { Text("Busy") }.busy(true).onMenu { emit("busy") }
+            }.frame(width: 200, height: 100).onMenu { emit("row", x, y) }
+            HStack { Text("Outside") }.disabled(true).onMenu { emit("outside") }
+        }
+    "#);
+    for label in ["Song", "Artist"] {
+        assert!(page.row(label).has(Allowed::MENU), "{label}");
+        assert!(page.act(label, MENU), "{label}");
+    }
+    for label in ["Off", "Busy", "Outside"] {
+        assert!(!page.act(label, MENU), "{label}");
+    }
+    assert_eq!(page.events, ["row 100 50", "row 100 50"]);
+}
+
+#[test]
 fn an_empty_menu_is_not_offered_and_still_hides_the_menu_around_it() {
     let page = Reader::open(r#"
         VStack(spacing: 0) {
