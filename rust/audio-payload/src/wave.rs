@@ -13,16 +13,21 @@ pub fn open_wave(input: &[u8], limits: Limits) -> Result<Sound, Error> {
         return Err(Error::BadMagic);
     }
     let declared = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+    let streamed = declared == u32::MAX as usize;
     match declared.cmp(&(input.len() - 8)) {
         std::cmp::Ordering::Less => return Err(Error::TrailingBytes),
-        std::cmp::Ordering::Greater => return Err(Error::Truncated),
+        std::cmp::Ordering::Greater if !streamed => return Err(Error::Truncated),
         _ => {}
     }
     let mut format = None;
     let mut audio = None;
     while !chunks.is_empty() {
         let (head, rest) = chunks.split_first_chunk::<8>().ok_or(Error::Truncated)?;
-        let length = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        let mut length = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        let open_ended = streamed && &head[..4] == b"data" && length == u32::MAX as usize;
+        if open_ended {
+            length = rest.len();
+        }
         let (body, rest) = rest.split_at_checked(length).ok_or(Error::Truncated)?;
         match &head[..4] {
             b"fmt " if format.is_none() => format = Some(Format::parse(body, limits)?),
@@ -30,7 +35,8 @@ pub fn open_wave(input: &[u8], limits: Limits) -> Result<Sound, Error> {
             b"fmt " | b"data" => return Err(Error::BadFormat),
             _ => {}
         }
-        chunks = rest.get(length % 2..).ok_or(Error::Truncated)?;
+        let pad = if open_ended { 0 } else { length % 2 };
+        chunks = rest.get(pad..).ok_or(Error::Truncated)?;
     }
     format
         .ok_or(Error::BadFormat)?

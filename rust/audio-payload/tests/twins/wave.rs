@@ -254,6 +254,25 @@ fn truncation_chunk_boundaries_and_ambiguity() {
 }
 
 #[test]
+fn a_file_written_to_a_pipe_has_unknown_sizes_and_plays_to_its_end() {
+    let fmt = plain(16);
+    let body = chunk("data", &[0, 64, 0, 192]);
+    let mut file = wave(&[&fmt, &body]);
+    let data = file.len() - 8;
+    file[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    file[data..data + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(samples(&file, Limits::PLUGIN), [0.5, -0.5]);
+    reject_as(&file[..file.len() - 1], Error::BadFormat);
+    let odd = [plain(8), b"data\xff\xff\xff\xff\xc0".to_vec()].concat();
+    let mut odd = wave(&[&odd]);
+    odd[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(samples(&odd, Limits::PLUGIN), [0.5]);
+    let mut closed = wave(&[&fmt, &body]);
+    closed[data..data + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    reject_as(&closed, Error::Truncated);
+}
+
+#[test]
 fn truncated_extensions_cannot_read_into_following_chunk() {
     let body = chunk("data", &[0; 4]);
     let whole = format(32, 1, 3, Some(32), 0);
