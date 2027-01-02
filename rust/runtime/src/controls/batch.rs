@@ -4373,9 +4373,12 @@ impl Controls {
             && ((matches!(tracking, Tracking::Color | Tracking::Titles(_)) || state.ends_with_button
                 || matches!(tracking, Tracking::None) && due.is_some())
                 && !crate::access::can_adjust(session, *instance).unwrap_or(false)
-                || matches!(tracking, Tracking::Color | Tracking::Titles(_) | Tracking::None) && hidden(*instance))
+                || matches!(tracking, Tracking::Color | Tracking::Titles(_) | Tracking::Steps | Tracking::None) && hidden(*instance))
         {
-            if state.ends_with_button || matches!(tracking, Tracking::None) {
+            if matches!(tracking, Tracking::Steps) {
+                self.steps.cancel();
+            }
+            if state.ends_with_button || matches!(tracking, Tracking::None | Tracking::Steps) {
                 self.press_look = None;
             }
             if matches!(tracking, Tracking::Switch(..))

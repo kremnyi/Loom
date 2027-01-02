@@ -87,6 +87,30 @@ fn a_step_slider_that_disappeared_forgets_the_step_under_the_pointer() {
 }
 
 #[test]
+fn a_step_slider_hidden_and_shown_again_needs_a_fresh_press() {
+    for gone in ["hidden", "hidden parent"] {
+        for dragged in [false, true] {
+            let mut screen = open(CONTROLS[5]);
+            screen.down(if dragged { 15. } else { 185. }, 47.);
+            if dragged {
+                screen.drag_to(185., 47.);
+            }
+            screen.set("gone", Input::Text(gone));
+            screen.frame_at(0.1);
+            screen.set("gone", Input::Text(""));
+            screen.frame_at(0.2);
+            assert_eq!(screen.spoken().value.as_deref(), Some("A"), "{gone} {dragged}");
+            screen.up(185., 47.);
+            screen.frame_at(1.);
+            assert!(screen.take().is_empty(), "{gone} {dragged}");
+            screen.click(185., 47.);
+            screen.frame_at(1.5);
+            assert_eq!(screen.take(), ["change"], "{gone} {dragged}");
+        }
+    }
+}
+
+#[test]
 fn a_drag_goes_on_when_the_slider_is_no_longer_busy() {
     let mut screen = open(CONTROLS[0]);
     screen.down(15., 47.);
