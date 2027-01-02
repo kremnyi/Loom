@@ -1112,3 +1112,217 @@ fn sprite_sheet_matches_scalar_reference_across_layouts_and_edges() {
         assert_eq!(got, want, "colliding layout={layout:?}");
     }
 }
+
+#[test]
+fn group_prefix_and_palette_lut_match_independent_frames() {
+    fn ase(depth: u16, transparent: u8, groups: bool, frames: &[Vec<Vec<u8>>]) -> Vec<u8> {
+        let mut data = vec![0u8; 128];
+        let flags: u32 = 1 | if groups { 2 } else { 0 };
+        data[4..6].copy_from_slice(&0xa5e0u16.to_le_bytes());
+        data[6..8].copy_from_slice(&(frames.len() as u16).to_le_bytes());
+        data[8..10].copy_from_slice(&12u16.to_le_bytes());
+        data[10..12].copy_from_slice(&12u16.to_le_bytes());
+        data[12..14].copy_from_slice(&depth.to_le_bytes());
+        data[14..18].copy_from_slice(&flags.to_le_bytes());
+        data[18..20].copy_from_slice(&100u16.to_le_bytes());
+        data[28] = transparent;
+        for chunks in frames {
+            let start = data.len();
+            data.extend_from_slice(&[0u8; 16]);
+            data[start + 4..start + 6].copy_from_slice(&0xf1fau16.to_le_bytes());
+            data[start + 8..start + 10].copy_from_slice(&100u16.to_le_bytes());
+            data[start + 12..start + 16].copy_from_slice(&(chunks.len() as u32).to_le_bytes());
+            for c in chunks {
+                data.extend_from_slice(c);
+            }
+            let flen = (data.len() - start) as u32;
+            data[start..start + 4].copy_from_slice(&flen.to_le_bytes());
+        }
+        let total = data.len() as u32;
+        data[..4].copy_from_slice(&total.to_le_bytes());
+        data
+    }
+
+    fn layer_cfg(level: u8, group: bool, opacity: u8, blend: u16, bg: bool) -> Vec<u8> {
+        let mut data = [0u8; 18];
+        let flags: u16 = 1 | if bg { 8 } else { 0 };
+        data[0..2].copy_from_slice(&flags.to_le_bytes());
+        data[2] = u8::from(group);
+        data[4] = level;
+        data[10..12].copy_from_slice(&blend.to_le_bytes());
+        data[12] = opacity;
+        chunk(0x2004, &data)
+    }
+
+    fn placed(layer_idx: u8, x: i16, y: i16, size: u16, opacity: u8, z: i16, px: &[u8]) -> Vec<u8> {
+        let mut data = vec![0u8; 16];
+        data[0] = layer_idx;
+        data[2..4].copy_from_slice(&x.to_le_bytes());
+        data[4..6].copy_from_slice(&y.to_le_bytes());
+        data[6] = opacity;
+        data[9..11].copy_from_slice(&z.to_le_bytes());
+        data.extend_from_slice(&size.to_le_bytes());
+        data.extend_from_slice(&size.to_le_bytes());
+        data.extend_from_slice(px);
+        chunk(0x2005, &data)
+    }
+
+    fn pal_chunk(colors: &[[u8; 4]]) -> Vec<u8> {
+        let mut data = Vec::with_capacity(20 + colors.len() * 6);
+        data.extend_from_slice(&(colors.len() as u32).to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&((colors.len() - 1) as u32).to_le_bytes());
+        data.extend_from_slice(&[0u8; 8]);
+        for c in colors {
+            data.extend_from_slice(&0u16.to_le_bytes());
+            data.extend_from_slice(c);
+        }
+        chunk(0x2019, &data)
+    }
+
+    fn linked(layer_idx: u8, frame: u16, x: i16, y: i16, opacity: u8, z: i16) -> Vec<u8> {
+        let mut data = vec![0u8; 18];
+        data[0] = layer_idx;
+        data[2..4].copy_from_slice(&x.to_le_bytes());
+        data[4..6].copy_from_slice(&y.to_le_bytes());
+        data[6] = opacity;
+        data[7] = 1;
+        data[9..11].copy_from_slice(&z.to_le_bytes());
+        data[16..18].copy_from_slice(&frame.to_le_bytes());
+        chunk(0x2005, &data)
+    }
+
+    let rgba = |w: usize, seed: u8, alpha: u8| -> Vec<u8> {
+        (0..w * w)
+            .flat_map(|i| {
+                let v = seed.wrapping_add((i * 19) as u8);
+                [v, v.wrapping_mul(5), 255u8.wrapping_sub(v), alpha]
+            })
+            .collect()
+    };
+
+    let layers = vec![
+        layer_cfg(0, true, 190, 0, false),
+        layer_cfg(1, true, 210, 0, false),
+        layer_cfg(2, false, 255, 0, false),
+        layer_cfg(2, false, 255, 1, false),
+        layer_cfg(1, false, 200, 0, false),
+        layer_cfg(0, false, 255, 0, false),
+    ];
+    let c2a = rgba(12, 11, 255);
+    let c2b = rgba(12, 77, 255);
+    let c3 = rgba(8, 29, 220);
+    let c4 = rgba(6, 53, 180);
+    let fg_specs: &[(usize, i16, i16, u8, &[u8], i16, i16, i16)] = &[
+        (0, 1, 1, 255, &c2a, 0, 0, 0),
+        (1, 3, 2, 200, &c2a, 0, 0, 0),
+        (2, 5, 4, 255, &c2a, 0, 0, 0),
+        (3, 5, 4, 255, &c2a, 1, 0, 0),
+        (4, 2, 3, 255, &c2a, 1, 0, 2),
+        (5, 2, 3, 255, &c2b, 1, 0, 2),
+    ];
+    let mut frames = Vec::new();
+    for &(fi, fx, fy, fop, child2, dx, dy, cz) in fg_specs {
+        let mut chunks = if fi == 0 { layers.clone() } else { Vec::new() };
+        if fi == 0 {
+            chunks.push(placed(2, 0, 0, 12, 255, cz, child2));
+            chunks.push(placed(3, 1 + dx, 1 + dy, 8, 255, 0, &c3));
+            chunks.push(placed(4, 2, 2, 6, 255, 0, &c4));
+        } else {
+            if fi == 5 {
+                chunks.push(placed(2, 0, 0, 12, 255, cz, child2));
+            } else {
+                chunks.push(linked(2, 0, 0, 0, 255, cz));
+            }
+            chunks.push(linked(3, 0, 1 + dx, 1 + dy, 255, 0));
+            chunks.push(linked(4, 0, 2, 2, 255, 0));
+        }
+        chunks.push(placed(5, fx, fy, 4, fop, 0, &rgba(4, 100 + fi as u8 * 7, 230)));
+        frames.push(chunks);
+    }
+    let multi = ase(32, 0, true, &frames);
+    let doc = parse(&multi).unwrap();
+    let mut actual = Vec::new();
+    doc.compose_frames(|_, c| actual.push(c.to_vec())).unwrap();
+    for (fi, &(_, fx, fy, fop, child2, dx, dy, cz)) in fg_specs.iter().enumerate() {
+        let mut solo = layers.clone();
+        solo.push(placed(2, 0, 0, 12, 255, cz, child2));
+        solo.push(placed(3, 1 + dx, 1 + dy, 8, 255, 0, &c3));
+        solo.push(placed(4, 2, 2, 6, 255, 0, &c4));
+        solo.push(placed(5, fx, fy, 4, fop, 0, &rgba(4, 100 + fi as u8 * 7, 230)));
+        let solo_bytes = ase(32, 0, true, &[solo]);
+        let sdoc = parse(&solo_bytes).unwrap();
+        let mut expected = Vec::new();
+        sdoc.compose_frames(|_, c| expected.push(c.to_vec())).unwrap();
+        assert_eq!(actual[fi], expected[0], "group frame {fi}");
+    }
+
+    let p0: Vec<[u8; 4]> = (0..16u8)
+        .map(|i| [i.wrapping_mul(15), i.wrapping_mul(9), 255 - i.wrapping_mul(11), 255])
+        .collect();
+    let p1: Vec<[u8; 4]> = (0..16u8)
+        .map(|i| [255 - i.wrapping_mul(13), i.wrapping_mul(14), i.wrapping_mul(7), 200])
+        .collect();
+    let idx_layers = vec![
+        layer_cfg(0, true, 220, 0, false),
+        layer_cfg(1, false, 255, 0, true),
+        layer_cfg(1, false, 255, 0, false),
+        layer_cfg(0, false, 255, 0, false),
+    ];
+    let bg_idx: Vec<u8> = (0..144u8).map(|i| i % 16).collect();
+    let fg_idx: Vec<u8> = (0..144u8).map(|i| i.wrapping_mul(3) % 16).collect();
+    let top0: Vec<u8> = (0..16u8).map(|i| (i + 2) % 16).collect();
+    let top1: Vec<u8> = (0..16u8).map(|i| (i + 7) % 16).collect();
+    let idx_frames = vec![
+        vec![
+            pal_chunk(&p0),
+            idx_layers[0].clone(),
+            idx_layers[1].clone(),
+            idx_layers[2].clone(),
+            idx_layers[3].clone(),
+            placed(1, 0, 0, 12, 255, 0, &bg_idx),
+            placed(2, 0, 0, 12, 255, 0, &fg_idx),
+            placed(3, 1, 1, 4, 255, 0, &top0),
+        ],
+        vec![
+            linked(1, 0, 0, 0, 255, 0),
+            linked(2, 0, 0, 0, 255, 0),
+            placed(3, 4, 2, 4, 255, 0, &top1),
+        ],
+        vec![
+            pal_chunk(&p1),
+            linked(1, 0, 0, 0, 255, 0),
+            linked(2, 0, 0, 0, 255, 0),
+            placed(3, 4, 2, 4, 255, 0, &top1),
+        ],
+        vec![
+            linked(1, 0, 0, 0, 255, 0),
+            linked(2, 0, 0, 0, 255, 0),
+            placed(3, 2, 5, 4, 255, 0, &top0),
+        ],
+    ];
+    let idx_bytes = ase(8, 3, true, &idx_frames);
+    let idoc = parse(&idx_bytes).unwrap();
+    let mut iactual = Vec::new();
+    idoc.compose_frames(|_, c| iactual.push(c.to_vec())).unwrap();
+    for (fi, (pal, tx, ty, top)) in [
+        (&p0, 1i16, 1i16, &top0),
+        (&p0, 4, 2, &top1),
+        (&p1, 4, 2, &top1),
+        (&p1, 2, 5, &top0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut solo = vec![pal_chunk(pal)];
+        solo.extend(idx_layers.clone());
+        solo.push(placed(1, 0, 0, 12, 255, 0, &bg_idx));
+        solo.push(placed(2, 0, 0, 12, 255, 0, &fg_idx));
+        solo.push(placed(3, tx, ty, 4, 255, 0, top));
+        let solo_bytes = ase(8, 3, true, &[solo]);
+        let sdoc = parse(&solo_bytes).unwrap();
+        let mut expected = Vec::new();
+        sdoc.compose_frames(|_, c| expected.push(c.to_vec())).unwrap();
+        assert_eq!(iactual[fi], expected[0], "indexed frame {fi}");
+    }
+}
