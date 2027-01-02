@@ -512,13 +512,10 @@ final class PortableLoomViewTests: HeldMotionTestCase {
 
     func testAHostAnswersAnAccessibilityHitInsteadOfItsDocument() {
         window.origin = CGPoint(x: 1000, y: 500)
-        let point = CGPoint(x: 1015, y: 515), body = LoomHostView(frame: CGRect(x: 0, y: 0, width: 20, height: 20)), other = LoomHostView(frame: .zero)
+        let point = CGPoint(x: 1015, y: 515), body = LoomHostView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
         XCTAssertIdentical(view.accessibilityHitTest(point) as? LoomHostView, view)
-        view.accessibilityHitFallback = { _ in other }
-        XCTAssertIdentical(view.accessibilityHitTest(point) as? LoomHostView, other)
         view.addSubview(body)
         XCTAssertIdentical(window.root.accessibilityHitTest(point) as? LoomHostView, body)
-        XCTAssertIdentical(view.accessibilityHitTest(CGPoint(x: 1050, y: 550)) as? LoomHostView, other)
         var asked: [CGPoint] = []
         view.hostAccessibilityHitTest = { asked.append($0); return $1() }
         XCTAssertIdentical(view.accessibilityHitTest(point) as? LoomHostView, body)

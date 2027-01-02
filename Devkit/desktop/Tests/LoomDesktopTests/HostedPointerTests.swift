@@ -166,15 +166,6 @@ final class HostedPointerTests: HostedStageTestCase {
         XCTAssertEqual(rightClick(50, 75), ["kid host 50 75"])
     }
 
-    func testAViewCanPassTheRightClickOverTheViewAroundIt() throws {
-        try show(Self.row, ["kid": "Media(\"deep\").fillWidth().fillHeight().onMenu { emit(\"menu\") }", "deep": Self.plain])
-        XCTAssertEqual(move(50, 50), ["page hover true"])
-        XCTAssertEqual(rightClick(50, 50), ["kid menu"])
-        hosted["deep"]?.bypassesLoomParentResponder = true
-        XCTAssertEqual(rightClick(50, 50), ["page menu 50 50 50 50"])
-        XCTAssertEqual(move(51, 50), [])
-    }
-
     func testAHostedViewThatIsRemovedLeavesNoHoverBehind() throws {
         let page = try show("""
         state shown = true

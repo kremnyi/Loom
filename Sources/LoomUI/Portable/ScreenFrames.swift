@@ -61,7 +61,6 @@ public final class LoomScreenFrames {
     private var stopObserving: (() -> Void)?
     private var delivering = false
     private var needsRefresh = false
-    public private(set) var deliveredFrames = 0
     public private(set) var frameTime: Double = 0
     public private(set) var vsyncPeriod: Double = 0
     var givesPassedTime = LoomPlatformScreens.givesPassedTime
@@ -139,7 +138,6 @@ public final class LoomScreenFrames {
 
     func deliver(now time: Double, period: Double) {
         let now = givesPassedTime ? max(time, frameTime) : time
-        deliveredFrames += 1
         frameTime = now
         delivering = true
         let due = entries.compactMap(\.link).filter { $0.isActive && $0.isDue(at: now, elapsed: givesPassedTime) }

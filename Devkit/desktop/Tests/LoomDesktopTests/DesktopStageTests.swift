@@ -710,19 +710,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertFalse(view.slotsLag)
     }
 
-    func testAPageCanBeDrawnBehindTheKeyboard() throws {
-        let view = try shownView("Media(\"mark\").frame(width: 40, height: 20).margin(top: 700)")
-        window.coveredHeight = 200
-        let screen = try XCTUnwrap(view.surface as? Screen)
-        for (below, reach) in [(0, 600.0), (200, 800), (0, 600)] {
-            view.drawsBelow = CGFloat(below)
-            draw()
-            XCTAssertEqual([window.root.frame.height, window.coveredHeight], [600, 200])
-            XCTAssertEqual(shown("id").last?["clipHeight"], .double(reach))
-            XCTAssertEqual(try XCTUnwrap(screen.hostedPage?.presentedArt()).filter { $0.name == "mark" }.map { $0.place.ty }, below > 0 ? [700] : [])
-        }
-    }
-
     func testAPaneGetsTheKeysAndAPressBesideItEndsThat() throws {
         let window = LoomViewWindow(size: CGSize(width: 200, height: 100)), pane = Pane(frame: CGRect(x: 10, y: 10, width: 50, height: 50))
         let stage = try DesktopStage(window, title: "Panes")

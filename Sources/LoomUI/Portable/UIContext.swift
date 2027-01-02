@@ -73,17 +73,6 @@ public extension LoomUIContext {
     }
 }
 
-protocol LoomContextTextSystem: AnyObject {
-    var theme: LoomTheme { get set }
-    func spanSize(_ spans: Value, style: Style, maxWidth: CGFloat, lineLimit: Int?) -> (size: CGSize, lines: Int)?
-    func drawnWidth(_ spans: Value, style: Style) -> CGFloat?
-}
-
-extension TextSystem: LoomContextTextSystem {}
-
-extension LoomPlatformContext {
-    static func textSystem(theme: LoomTheme) -> LoomContextTextSystem? { TextSystem(theme: theme, hostTextRegistry: nil) }
-}
 final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanTextLayout {
     var theme: LoomTheme {
         didSet {
@@ -91,8 +80,8 @@ final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanT
             detachedTextSystem?.theme = theme
         }
     }
-    weak var textSystem: LoomContextTextSystem?
-    private var detachedTextSystem: LoomContextTextSystem?
+    weak var textSystem: TextSystem?
+    private var detachedTextSystem: TextSystem?
     private var localize: (String) -> String = { $0 }
     private var locale: Locale?
     private var timeZone: TimeZone?
@@ -121,12 +110,12 @@ final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanT
         measuringTextSystem()?.spanSize(spans, style: style, maxWidth: maxWidth, lineLimit: lineLimit)
     }
     func loomDrawnWidth(_ spans: Value, style: Style) -> CGFloat? { measuringTextSystem()?.drawnWidth(spans, style: style) }
-    private func measuringTextSystem() -> LoomContextTextSystem? {
+    private func measuringTextSystem() -> TextSystem? {
         if let textSystem {
             detachedTextSystem = nil
             return textSystem
         }
-        if detachedTextSystem == nil { detachedTextSystem = LoomPlatformContext.textSystem(theme: theme) }
+        if detachedTextSystem == nil { detachedTextSystem = TextSystem(theme: theme, hostTextRegistry: nil) }
         return detachedTextSystem
     }
 }

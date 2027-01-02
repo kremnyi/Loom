@@ -365,8 +365,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var claimsHitBeforeSubviews: ((CGPoint) -> Bool)?
     public var claimsUnhandledHit: ((CGPoint) -> Bool)?
     public var passesThroughNonInteractive = false
-    public var drawsBelow: CGFloat = 0
-    public var bypassesLoomParentResponder = false
     public var onUpdate: ((LoomMetrics) -> Void)?
     public private(set) var metrics = LoomMetrics()
     public var nativeParagraphText: LoomCoreTextBackend.Label?
@@ -382,7 +380,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var onKeyboardFocus: ((Bool) -> Void)?
     public var requiresHorizontalRevealStart = false
     public var onClaimedRevealScroll: ((LoomInputEvent) -> Void)?
-    public var revealScrollInverted: (() -> Bool)?
     public var onRevealChange: ((String?) -> Void)? { didSet { adoptSwipeHooks() } }
     public var makeRevealIcon: LoomRevealIconFactory? { didSet { adoptSwipeHooks() } }
     public var onHostHide: (() -> Void)?
@@ -392,7 +389,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var onLiveResize: ((LoomLiveResizeEvent) -> Void)?
     public var accessibility = LoomHostAccessibility() { didSet { if accessibility.isSecure != oldValue.isSecure { followSecrecy() } } }
     public static var readHostAccessibility: (Any) -> LoomHostAccessibility? = { _ in nil }
-    public var accessibilityHitFallback: ((CGPoint) -> Any?)?
     public var usesAppKitAccessibility = false
     public var companions: [ObjectIdentifier: AnyObject] = [:]
     public let contentLayer = LoomContentLayer()
@@ -1375,13 +1371,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     public override func accessibilityHitTest(_ point: CGPoint) -> Any? {
-        if let hostAccessibilityHitTest { return hostAccessibilityHitTest(point) { defaultAccessibilityHitTest(point) } }
-        return defaultAccessibilityHitTest(point)
-    }
-
-    private func defaultAccessibilityHitTest(_ point: CGPoint) -> Any? {
-        let hit = super.accessibilityHitTest(point)
-        return hit as? LoomHostView === self ? accessibilityHitFallback?(point) ?? self : hit
+        if let hostAccessibilityHitTest { return hostAccessibilityHitTest(point) { super.accessibilityHitTest(point) } }
+        return super.accessibilityHitTest(point)
     }
 
     public override func viewWillMove(toWindow window: LoomViewWindow?) {
@@ -1425,11 +1416,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         observeVisibleRect()
         (documentTextInput as? LoomTextEditor)?.visibilityChanged()
         notifyWindowAttachment()
-    }
-
-    public override var nextResponder: LoomHostView? {
-        get { bypassesLoomParentResponder ? (superview as? LoomView)?.superview ?? super.nextResponder : super.nextResponder }
-        set { super.nextResponder = newValue }
     }
 
     public override func rightMouseDown(with event: LoomInputEvent) {

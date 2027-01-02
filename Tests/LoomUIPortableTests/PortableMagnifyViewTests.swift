@@ -123,7 +123,7 @@ final class PortableMagnifyViewTests: HeldMotionTestCase {
         XCTAssertFalse(send(.primaryDragged, at: outside))
     }
 
-    func testACancelledPinchTellsItsSizeAndAPinchOnTheWheelMovesNothing() {
+    func testAPinchOnTheWheelMovesNothing() {
         final class WheelCatcher: LoomHostView {
             var turns = 0
             override func scrollWheel(with event: LoomInputEvent) { turns += 1 }
@@ -131,8 +131,6 @@ final class PortableMagnifyViewTests: HeldMotionTestCase {
         let parent = WheelCatcher(frame: window.root.bounds)
         window.root.addSubview(parent)
         parent.addSubview(zoom)
-        var sizes: [CGSize] = []
-        zoom.onSmartSize = { sizes.append($0) }
         let center = CGPoint(x: 100, y: 100)
         send(.magnify, at: center) { ($0.magnification, $0.eventPhase) = (2, .cancelled) }
         let before = content.frame
@@ -146,8 +144,6 @@ final class PortableMagnifyViewTests: HeldMotionTestCase {
                 XCTAssertEqual(parent.turns, 0)
             }
         }
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))
-        XCTAssertEqual(sizes, [CGSize(width: 300, height: 300)])
     }
 
     func testAViewThatIsGoneTellsNothing() {

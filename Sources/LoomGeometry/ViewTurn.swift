@@ -34,8 +34,6 @@ public struct LoomViewTurn: Equatable {
 }
 
 package extension CGRect {
-    func lowered(by height: CGFloat) -> CGRect { isNull ? self : CGRect(x: minX, y: minY, width: width, height: self.height + height) }
-
     @inlinable
     func box(_ place: (CGPoint) -> CGPoint) -> CGRect {
         guard !isNull else { return self }

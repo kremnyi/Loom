@@ -1350,7 +1350,7 @@ public final class DesktopStage: LoomWindowSystem {
             (surface.routesKeys, surface.routesShortcutKeys, surface.passesThroughNonInteractive) = (view.routesKeys, view.routesShortcutKeys, view.passesThroughNonInteractive)
             surface.isAccessibilityHidden = view.hidesElementsFromAccessibility || reachable.map { roots in !roots.contains { view.isDescendant(of: $0) } } == true
             if surface.viewSpeech == nil { surface.viewSpeech = { [weak view] in (view?.accessibilityRole(), view?.accessibilityLabel()) } }
-            (surface.isSecret, surface.painter.below, surface.slid) = (view.isInSecureTextField, view.drawsBelow, Self.slid(view))
+            (surface.isSecret, surface.slid) = (view.isInSecureTextField, Self.slid(view))
             hosted[id] = surface
             let planes = raising[ObjectIdentifier(view)]
             surface.painter.holdRaised(planes != nil, over: planes ?? [])
@@ -1609,13 +1609,13 @@ public final class DesktopStage: LoomWindowSystem {
         guard !view.isHidden, opacity > 0 else { return }
         let content = view.shownContent.map { Self.scaled($0, scale).offsetBy(dx: frame.minX, dy: frame.minY) }, whole = content ?? frame, ground = content == nil ? nil : frame
         defer { if !curves.contains(where: { $0.1 >= 9 }), let mask = view.shownMask { Self.cover(from: first, of: &placed, with: mask, on: view, at: frame.origin, scale: scale) } }
-        let document = view as? LoomView, below = document?.drawsBelow ?? 0, clip = clip.lowered(by: below)
+        let document = view as? LoomView
         if document == nil { view.layoutIfNeeded() }
         let cornerRadius = curves.contains(where: { $0.1 == 6 }) ? 0 : view.shownCornerRadius, clips = view.masksToBounds
         let shape = cornerRadius > 0 ? Rounding(rect: frame, radius: cornerRadius * min(scale.width, scale.height), corners: view.maskedCorners) : rounding
         let rounding = clips ? shape : rounding
         defer { if clips, cornerRadius > 0 { Self.round(&placed[first...], by: Cut(shape)) } }
-        let own = frame.lowered(by: below).intersection(clip), inPlace = document.map { putInPlace($0) } ?? []
+        let own = frame.intersection(clip), inPlace = document.map { putInPlace($0) } ?? []
         let lifted = document.map { Self.lifted(in: $0, besides: inPlace) } ?? []
         let standing = inPlace.union(lifted.flatMap(\.views).map(ObjectIdentifier.init)), isInFront = document?.raisesInForeground == true
         let subviews = standing.isEmpty ? view.paintedSubviews : view.paintedSubviews.filter { !standing.contains(ObjectIdentifier($0)) }

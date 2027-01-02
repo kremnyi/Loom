@@ -126,7 +126,6 @@ public struct LoomPlacement {
 
 #if LOOM_PORTABLE
 public extension LoomView {
-    var showsRustRows: Bool { presentedPage != nil }
     func attachmentLayers(id: String) -> [LoomPlatformLayer] { attachmentLayer(id: id).map { [$0] } ?? [] }
     fileprivate func part(_ query: String, _ id: String) -> LoomRustReader? { presentedPage?.observe([.string(query), .string(id)]) }
     func placement(of item: Element) -> LoomPlacement { LoomPlacement(view: self, target: item) }

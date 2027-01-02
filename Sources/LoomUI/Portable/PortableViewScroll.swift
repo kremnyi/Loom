@@ -25,7 +25,6 @@ public extension LoomView {
         scrollReplies.entry(element) != nil ? visualScrollOffset(of: element).y : (isGliding(element) ? element.scrollOffset.y : nil)
     }
 
-    var displayRate: Int? { nil }
     func isGliding(_ element: Element) -> Bool { surface.isGliding(element) }
     func isScrollTouched(_ element: Element) -> Bool { window != nil && surface.isScrollTouched(element) }
 

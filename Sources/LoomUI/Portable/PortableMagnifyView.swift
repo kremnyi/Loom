@@ -13,7 +13,6 @@ public final class LoomMagnifyView: LoomPlatformView {
     public var onLayout: (() -> Void)?
     public var onRelease: ((LoomPlatformEvent) -> Void)?
     public var onMagnify: ((CGFloat) -> Void)?
-    public var onSmartSize: ((CGSize) -> Void)?
     #if LOOM_PORTABLE
     private var glide: LoomFrameMotion? { didSet { oldValue.map(LoomHostMotion.stop); glide.map(LoomHostMotion.play) } }
     #endif
@@ -49,7 +48,6 @@ public final class LoomMagnifyView: LoomPlatformView {
             guard let self else { return }
             let plan = self.ask("report", ticket)
             if let zoom = plan["zoom"]?.asDouble { self.onMagnify?(zoom) }
-            if let size = plan["size"]?.asList?.compactMap(\.asDouble), size.count == 2 { self.onSmartSize?(CGSize(width: size[0], height: size[1])) }
         }
     }
 

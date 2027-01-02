@@ -154,26 +154,11 @@ final class MagnifyTests: XCTestCase {
         wait(for: [settled], timeout: seconds + 2)
     }
 
-    func testAResetDropsTheSizeOfTheContentBeforeIt() throws {
-        let (view, _, window) = make()
-        defer { window.close() }
-        var sizes: [NSSize] = []
-        view.onSmartSize = { sizes.append($0) }
-        view.smartMagnify(with: try mouse(.leftMouseDown, view, NSPoint(x: 120, y: 80)))
-        view.swapView(NSView(frame: .zero))
-        wait(0.4)
-        XCTAssertEqual(sizes, [])
-        view.smartMagnify(with: try mouse(.leftMouseDown, view, NSPoint(x: 120, y: 80)))
-        wait(0.4)
-        XCTAssertEqual(sizes, [NSSize(width: 320, height: 200)])
-    }
-
     func testACancelledPinchReportsTheZoomItLeft() {
         let (view, content, window) = make()
         defer { window.close() }
-        var zooms: [CGFloat] = [], sizes: [NSSize] = []
+        var zooms: [CGFloat] = []
         view.onMagnify = { zooms.append($0) }
-        view.onSmartSize = { sizes.append($0) }
         let point = view.convert(NSPoint(x: 120, y: 80), to: nil)
         view.magnify(with: PinchEvent(0, .began, at: point))
         view.magnify(with: PinchEvent(1, .changed, at: point))
@@ -181,6 +166,5 @@ final class MagnifyTests: XCTestCase {
         wait(0.5)
         XCTAssertEqual(content.frame.size, NSSize(width: 320, height: 200))
         XCTAssertEqual(zooms, [2])
-        XCTAssertEqual(sizes, [NSSize(width: 320, height: 200)])
     }
 }
