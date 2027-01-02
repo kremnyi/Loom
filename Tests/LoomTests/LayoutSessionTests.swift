@@ -253,12 +253,17 @@ final class LayoutSessionTests: XCTestCase {
         VStack {
             Text(str(text.measure("ab", 17, 81, 2)[0]))
             Text(str(text.size([["text": "ab"]], ["size": 17], 81, 2)[0]))
+            Text(str(text.measure([["text": "ab"]], ["size": 17, "rendered": true], 81, 2)[0]))
             Text(str(text.measure("", 17)[2]))
+            Text(str(count(text.clusters("ab", 17))))
         }
         """, libraries: .standard)
         let session = LoomLayoutSession(document: doc, measurer: Host())
-        let root = session.layout(in: CGSize(width: 200, height: 80))
-        XCTAssertEqual(root.layoutChildren.map { $0.style.text }, ["16", "15.5", "0"])
+        let texts = session.layout(in: CGSize(width: 200, height: 80)).layoutChildren.map { $0.style.text }
+        XCTAssertEqual(texts.prefix(4), ["16", "15.5", "15.5", "0"])
+        #if canImport(AppKit) && canImport(CoreText)
+        XCTAssertEqual(texts.last, "2")
+        #endif
     }
 
     private static let chat = """

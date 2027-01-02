@@ -81,7 +81,8 @@ public enum LoomStandardLibrary {
         l.implementAction("time.cancelAwaits") { _, call in call.cancelPendingAwaits() }
         l.implement("time.media") { _ in .double(LoomTraceClock.uptime()) }
         for name in LoomTextMeasure.standardQueryNames {
-            l.implement(name) { LoomTextMeasure.query(name, $0) }
+            let isHosts = name == "text.drawingSize" || name == "text.containerSize"
+            l.implement(name) { isHosts ? LoomTextMeasure.query(name, $0) : VM.library(name, $0) }
         }
         #if canImport(AppKit) && canImport(CoreText)
         l.implement("text.glyphCount") { args in LoomTextMeasure.glyphCount(args.first?.text ?? "").map(Value.int) ?? .null }

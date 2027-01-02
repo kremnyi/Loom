@@ -337,6 +337,130 @@ mod tests {
         assert_eq!(ASKED.load(Relaxed), 1);
     }
 
+    #[cfg(target_os = "macos")]
+    const MENLO: &[u8] = br#"<plist version="1.0"><dict><key>NSFontNameAttribute</key><string>Menlo-Regular</string><key>NSFontSizeAttribute</key><real>13</real></dict></plist>"#;
+
+    #[cfg(target_os = "macos")]
+    fn answer_of(name: &str, args: &[Input<'_>], asker: Asker) -> Vec<u8> {
+        take(evaluate(Some(&[]), 0, false, Some(&input(&[List(&[]), List(args), Text(name)])), asker))[4..].to_vec()
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_known_text_answer_is_measured_again_only_after_the_fonts_change() {
+        use crate::core_text::Fonts;
+        extern "C" fn swift(revision: u64, kind: u32, request: u64, _: usize) {
+            let reply = match kind {
+                host::FONTS => input(&[Bool(revision == 0), Int(revision as i64), Null]),
+                host::FONT => [&[1], MENLO].concat(),
+                host::FUNCTION => input(&[Int(1), Int(2)]),
+                _ => input(&[Int(1); 6]),
+            };
+            host::answer(request, Some(&reply));
+        }
+        let loose = [("kern", Double(f64::NAN)), ("size", Double(f64::NAN))];
+        let questions: [(&str, &[Input<'_>]); 11] = [
+            ("text.clusters", &[Text("8"), Int(13), Int(40), Int(1)]),
+            ("text.lines", &[Text("8"), Int(13), Int(40)]),
+            ("text.ink", &[Text("8"), Int(13), Int(2)]),
+            ("text.font", &[Int(13)]),
+            ("text.measure", &[Text("8"), Int(13)]),
+            ("text.size", &[Text("8"), Int(13)]),
+            ("text.drawingSize", &[Text("8"), Int(13)]),
+            ("text.containerSize", &[Text("8"), Int(13)]),
+            ("text.frames", &[Text("8"), Int(13), Int(40)]),
+            ("text.size", &[Text("8"), Double(f64::NAN)]),
+            ("text.size", &[Text("8"), Record(&loose)]),
+        ];
+        for (at, (name, args)) in questions.into_iter().enumerate() {
+            let [before, after] = [1, 2].map(|step| Asker::new(at as u64 * 2 + step, swift));
+            let fonts = Fonts::of(before).unwrap();
+            let mut question = Writer(fonts.sign.clone());
+            question.string(name).unwrap();
+            args.iter().for_each(|&arg| library::input(&mut question, arg).unwrap());
+            let known = input(&[Int(77)]);
+            fonts.keep(question.0.clone(), known.clone());
+            let answers = [before, after, before].map(|asker| answer_of(name, args, asker));
+            assert_eq!(answers[0], known[4..], "{name}");
+            assert!(answers[1] != known[4..] && answers[1] == answers[2] && answers[1] != [0], "{name}");
+            assert_eq!(Fonts::of(after).unwrap().known(&question.0).unwrap()[4..], answers[1], "{name}");
+            assert!(fonts.known(&question.0).is_none(), "{name}");
+        }
+        let source = program("import text\nstate marks = []\nText(text: text.size(textRuns(\"ab\", marks), 13))");
+        let mark = Record(&[("length", Int(1)), ("offset", Int(0)), ("weight", Text("bold"))]);
+        let (slots, asker) = (input(&[List(&[List(&[mark])]), List(&[]), Text("text.size")]), Asker::new(23, swift));
+        let parsed = take(evaluate(Some(&source), 0, false, Some(&slots), asker));
+        let fonts = Fonts::of(asker).unwrap();
+        let mut question = Writer(fonts.sign.clone());
+        question.string("text.size").unwrap();
+        let spans = List(&[Record(&[("text", Text("a")), ("weight", Text("bold"))]), Record(&[("text", Text("b"))])]);
+        [spans, Int(13)].into_iter().for_each(|arg| library::input(&mut question, arg).unwrap());
+        assert_eq!(fonts.known(&question.0).unwrap()[4..], parsed[4..]);
+        assert!(Fonts::of(Asker::new(0, swift)).unwrap().sign.is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_host_is_asked_first_only_for_sizes_that_it_knows_better() {
+        use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+        const IS_EXACT: u64 = 1;
+        const MEASURES: u64 = 2;
+        const ANSWERS: u64 = 4;
+        static ASKED: [AtomicU32; 36] = [const { AtomicU32::new(0) }; 36];
+        extern "C" fn swift(host: u64, kind: u32, request: u64, _: usize) {
+            ASKED[kind as usize].fetch_add(1, Relaxed);
+            let reply = match kind {
+                host::FONTS => Some(input(&[Bool(host & MEASURES != 0), Int(0), Bool(false)])),
+                host::FONT => Some([&[(host & IS_EXACT) as u8], MENLO].concat()),
+                host::FUNCTION => (host & ANSWERS != 0).then(|| input(&[Int(77)])),
+                _ => Some(input(&[Int(1); 6])),
+            };
+            host::answer(request, reply.as_deref());
+        }
+        let ask = |name, args: &[Input<'_>], host| {
+            let answer = answer_of(name, args, Asker::new(host, swift));
+            let [fonts, font, names] = [host::FONTS, host::FONT, host::FUNCTION].map(|kind| ASKED[kind as usize].swap(0, Relaxed));
+            (answer, fonts + font, names)
+        };
+        let (known, null) = (input(&[Int(77)])[4..].to_vec(), vec![0]);
+        let font = Record(&[("size", Int(13)), ("kern", Int(3))]);
+        let drawn = Record(&[("size", Int(13)), ("rendered", Bool(true))]);
+        let span = List(&[Record(&[("text", Text("ab"))])]);
+        for (name, text) in [("text.measure", Text("ab")), ("text.size", span), ("text.clusters", Text("ab")), ("text.lines", Text("ab")), ("text.frames", span), ("text.ink", Text("ab"))] {
+            let (own, _, asked) = ask(name, &[text, font], IS_EXACT | ANSWERS);
+            assert!(own != known && own != null && asked == 0, "{name}");
+            let is_size = matches!(name, "text.measure" | "text.size");
+            for host in [0, MEASURES, IS_EXACT | MEASURES, ANSWERS, MEASURES | ANSWERS, IS_EXACT | MEASURES | ANSWERS] {
+                let (answer, _, asked) = ask(name, &[text, font], host);
+                assert_eq!(answer, if is_size && host & ANSWERS != 0 { &known[..] } else { &own[..] }, "{name} {host}");
+                assert_eq!(asked, u32::from(is_size), "{name} {host}");
+            }
+        }
+        assert_eq!(ask("text.measure", &[span, drawn], IS_EXACT | ANSWERS), (known.clone(), 0, 1));
+        for name in ["text.drawingSize", "text.containerSize"] {
+            assert_eq!(ask(name, &[Text("ab"), font], ANSWERS), (known.clone(), 1, 1));
+            assert_eq!(ask(name, &[Text("ab"), font], 0), (null.clone(), 1, 1));
+        }
+        for name in ["text.measure", "text.size", "text.clusters", "text.lines", "text.frames"] {
+            let (answer, fonts, asked) = ask(name, &[Text(""), font], 0);
+            assert!(answer != null && (fonts, asked) == (1, 0), "{name}");
+        }
+        assert_eq!(ask("text.ink", &[Text("a"), font, Double(1e-308)], IS_EXACT).0, null);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_line_at_the_limit_reads_right_to_left_when_any_of_its_letters_does() {
+        extern "C" fn font(_: u64, kind: u32, request: u64, _: usize) {
+            let fonts = input(&[Bool(false), Int(0), Bool(false)]);
+            host::answer(request, Some(&if kind == host::FONTS { fonts } else { [&[1], MENLO].concat() }));
+        }
+        for (limit, reads) in [(Null, 1), (Int(1), 2), (Int(2), 1)] {
+            let answer = answer_of("text.frames", &[Text("ab \u{5d0}\u{5d1}"), Int(13), Null, limit], Asker::new(0, font));
+            assert!(answer.windows(4).any(|at| at == [b'r', b't', b'l', reads]));
+        }
+    }
+
     #[test]
     fn standalone_amounts_use_the_same_locale_fields_as_pages() {
         extern "C" fn separators(_: u64, kind: u32, request: u64, _: usize) {

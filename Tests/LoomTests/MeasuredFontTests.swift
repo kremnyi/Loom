@@ -1,22 +1,36 @@
 #if canImport(AppKit) && canImport(CoreText)
+import AppKit
 import XCTest
 @testable import LoomCore
 
 final class MeasuredFontTests: XCTestCase {
-    private typealias Question = (_ source: Value, _ font: Value, _ fonts: LoomTextFontProvider?) -> Value
+    private typealias Question = (_ source: Value, _ font: Value, _ fonts: LoomEnvironment?) -> Value
 
     private let questions: [(name: String, ask: Question)] = [
-        ("measure", { LoomTextMeasure.query("text.measure", [$0, $1], environment: $2) }),
-        ("wrapped", { LoomTextMeasure.query("text.measure", [$0, $1, 60], environment: $2) }),
-        ("cut", { LoomTextMeasure.query("text.size", [$0, $1, 60, 1], environment: $2) }),
+        ("measure", { VM.library("text.measure", [$0, $1], env: $2) }),
+        ("wrapped", { VM.library("text.measure", [$0, $1, 60], env: $2) }),
+        ("cut", { VM.library("text.size", [$0, $1, 60, 1], env: $2) }),
         ("drawing", { LoomTextMeasure.query("text.drawingSize", [$0, $1], environment: $2) }),
         ("container", { LoomTextMeasure.query("text.containerSize", [$0, $1], environment: $2) }),
         ("wrapped container", { LoomTextMeasure.query("text.containerSize", [$0, $1, 60], environment: $2) }),
-        ("frames", { LoomTextMeasure.query("text.frames", [$0, $1, 60, 2], environment: $2) }),
+        ("frames", { VM.library("text.frames", [$0, $1, 60, 2], env: $2) }),
+        ("clusters", { VM.library("text.clusters", [$0, $1, 60], env: $2) }),
+        ("wide clusters", { VM.library("text.clusters", [$0, $1], env: $2) }),
+        ("narrow clusters", { VM.library("text.clusters", [$0, $1, 2], env: $2) }),
+        ("cut clusters", { VM.library("text.clusters", [$0, $1, 60, 1], env: $2) }),
+    ]
+
+    private let unstyled: [(name: String, ask: Question)] = [
+        ("lines", { VM.library("text.lines", [$0, $1, 60], env: $2) }),
+        ("wide lines", { VM.library("text.lines", [$0, $1], env: $2) }),
+        ("narrow lines", { VM.library("text.lines", [$0, $1, 2], env: $2) }),
+        ("ink", { VM.library("text.ink", [$0, $1, 2], env: $2) }),
+        ("font", { VM.library("text.font", [$1], env: $2) }),
     ]
 
     private let sources: [Value] = [
-        "Telegram Desktop", "Привет, **мир** и другие", "", 12, [], [["text": "12"], ["text": " files", "size": 20]], ["plain", ["text": " styled", "style": "title"]],
+        .null, "Telegram Desktop", "Привет, **мир** и другие", "", 12, "office", "caf\u{e9}", "cafe\u{301}", "\u{5e9}\u{5dc}\u{5d5}\u{5dd} 12", "👨‍👩‍👧 family", "one\ntwo",
+        [], [["text": "12"], ["text": " files", "size": 20]], ["plain", ["text": " styled", "style": "title"]], [["text": "caf\u{e9}"]], [["text": "cafe\u{301}"]],
     ]
 
     private let fonts: [Value] = [
@@ -35,15 +49,17 @@ final class MeasuredFontTests: XCTestCase {
 
     func testRememberedAnswersAreThoseOfANewMeasurement() {
         for provider in [Fonts(), nil] {
-            for source in sources {
-                for (name, ask) in questions {
-                    let measured = fonts.map { font -> Value in
+            for (name, ask) in questions + unstyled {
+                let measured = sources.map { source in
+                    fonts.map { font -> Value in
                         LoomTextMeasure.setHostFont(nil)
                         return ask(source, font, provider)
                     }
-                    LoomTextMeasure.setHostFont(nil)
-                    for _ in 0..<2 {
-                        XCTAssertEqual(fonts.map { ask(source, $0, provider) }, measured, "\(name) of \(source)")
+                }
+                LoomTextMeasure.setHostFont(nil)
+                for _ in 0..<2 {
+                    for (source, answers) in zip(sources, measured) {
+                        XCTAssertEqual(fonts.map { ask(source, $0, provider) }, answers, "\(name) of \(source)")
                     }
                 }
             }
@@ -52,22 +68,45 @@ final class MeasuredFontTests: XCTestCase {
 
     func testANamedStyleIsMeasuredAgainWhenItsFontChanges() {
         let provider = Fonts()
-        for (name, ask) in questions {
-            provider.family = "Georgia"
-            let first = ask("ill", ["style": "title"], provider)
-            provider.family = "Menlo"
-            let second = ask("ill", ["style": "title"], provider)
-            XCTAssertNotEqual(first, second, name)
-            LoomTextMeasure.setHostFont(nil)
-            XCTAssertEqual(ask("ill", ["style": "title"], provider), second, name)
+        for (source, font) in [("ill", ["style": "title"]), ([["text": "ill", "style": "title"]], 13)] as [(Value, Value)] {
+            for (name, ask) in questions where font != 13 || !["drawing", "container", "wrapped container"].contains(name) {
+                provider.family = "Georgia"
+                let first = ask(source, font, provider)
+                provider.family = "Menlo"
+                let second = ask(source, font, provider)
+                XCTAssertNotEqual(first, second, name)
+                LoomTextMeasure.setHostFont(nil)
+                XCTAssertEqual(ask(source, font, provider), second, name)
+            }
         }
     }
 
-    func testAFontThatIsNotANumberIsFoundAgain() throws {
-        for font: Value in [.double(.nan), ["size": .double(.nan), "kern": .double(.nan)]] {
-            _ = LoomTextMeasure.query("text.size", ["ill", font])
-            XCTAssertNotNil(LoomTextMeasure.details.answer(to: try XCTUnwrap(TextDetails.Question("text.size", ["ill", font]))))
+    func testEveryTextFunctionOfTheLibraryAnswersInTheFontOfTheApp() {
+        let asked: [(name: String, args: [Value])] = [
+            ("text.clusters", ["ill", 13, 40, 1]), ("text.lines", ["ill", 13, 40]), ("text.ink", ["ill", 13, 2]), ("text.font", [13]), ("text.measure", ["ill", 13]),
+            ("text.size", ["ill", 13]), ("text.drawingSize", ["ill", 13]), ("text.containerSize", ["ill", 13]), ("text.frames", ["ill", 13, 40]),
+        ]
+        func answers() -> [Value] { asked.map { LoomLibraries.standard.callPure($0.name, $0.args) } }
+        let system = answers()
+        LoomTextMeasure.setHostFont { size, _ in LoomFont.named("Menlo-Regular", size: size) ?? .systemFont(ofSize: size) }
+        for (index, answer) in answers().enumerated() {
+            XCTAssertNotEqual(system[index], .null, asked[index].name)
+            XCTAssertFalse([system[index], .null].contains(answer), asked[index].name)
         }
+        LoomTextMeasure.setHostFont(nil)
+        XCTAssertEqual(answers(), system)
+    }
+
+    func testAFontWithItsOwnFallbackListIsAnsweredInTheNearestFont() throws {
+        let menlo = try XCTUnwrap(NSFont(name: "Menlo-Regular", size: 13)), georgia = NSFontDescriptor(name: "Georgia", size: 13)
+        let own = try XCTUnwrap(NSFont(descriptor: menlo.fontDescriptor.addingAttributes([.cascadeList: [georgia]]), size: 13))
+        XCTAssertEqual([menlo, own].map { ($0 as LoomFont).described?.first }, [1, 0])
+        let answers = [menlo, own].map { font -> [Value] in
+            LoomTextMeasure.setHostFont { _, _ in font as LoomFont }
+            return (questions + unstyled).map { $0.ask("ill", 13, nil) }
+        }
+        XCTAssertEqual(answers[0], answers[1])
+        XCTAssertFalse(answers[0].contains(.null))
     }
 }
 #endif

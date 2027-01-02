@@ -825,6 +825,65 @@ impl Library {
     }
 }
 
+#[cfg(target_os = "macos")]
+impl Library {
+    fn measure(&self, name: &str, args: &[Value], call: &mut LibraryCall<'_, '_>) -> Result<()> {
+        use crate::core_text::{self, Fonts};
+        let ask = |call: &mut LibraryCall<'_, '_>| {
+            self.ask(FUNCTION, |w| w.string(name), args, call)?;
+            Ok::<_, Error>(!call.reopens())
+        };
+        let is_drawn = name == "text.measure" && core_text::asks_renderer(call.values(), args)?;
+        if is_drawn && ask(call)? {
+            return Ok(());
+        }
+        let Some(fonts) = self.asker.and_then(Fonts::of) else {
+            return if is_drawn { Ok(()) } else { ask(call).map(drop) };
+        };
+        let is_size = matches!(name, "text.measure" | "text.size");
+        let is_hosts = is_size && fonts.host_measures;
+        if is_hosts && !is_drawn && ask(call)? {
+            return Ok(());
+        }
+        let is_asked = is_drawn || is_hosts;
+        let mut question = Writer(fonts.sign.clone());
+        let mut write = || question.string(name).and_then(|()| args.iter().try_for_each(|&arg| question.value(call.values(), arg, 0)));
+        let is_kept = fonts.keeps(call.values(), name, args) && write().is_some();
+        if is_kept && let Some(known) = fonts.known(&question.0) {
+            note(&self.row, Some(()));
+            return packet(&known, |input| Some(call.answer(input))).ok_or(Error::InvalidReference)?;
+        }
+        match name {
+            "text.drawingSize" | "text.containerSize" => {
+                ask(call)?;
+            }
+            "text.ink" => {
+                if let Some(ink) = core_text::ink(call.values(), args, &fonts) {
+                    call.answer(match &ink.map(|sides| sides.map(Input::Double)) {
+                        Some(sides) => Input::List(sides),
+                        None => Input::Null,
+                    })?;
+                }
+            }
+            _ => {
+                call.answer_letters(name, args, &|query| core_text::facts(query, &fonts, is_asked))?;
+            }
+        }
+        note(&self.row, Some(()));
+        let Some(answer) = call.answered() else {
+            if is_size && !is_asked && !ask(call)? {
+                call.answer_letters(name, args, &|query| core_text::facts(query, &fonts, true))?;
+            }
+            return Ok(());
+        };
+        let mut packet = Writer(b"LPI1".to_vec());
+        if is_kept && !core_text::has_many_records(call.values(), answer) && packet.value(call.values(), answer, 0).is_some() {
+            fonts.keep(question.0, packet.0);
+        }
+        Ok(())
+    }
+}
+
 impl Library {
     pub(super) fn released_rows(&self, session: Option<&loom_runtime::session::Session<'_>>) -> Option<Vec<u64>> {
         let mut held = self.leased.lock().ok()?;
@@ -868,7 +927,15 @@ impl LibraryHost for Library {
         if self.asker.is_some() {
             if asks_letters(name) && let Some(&queries) = LETTERS.get() {
                 let _question = self.question(Some(self.measured.clone()));
-                return call.answer_letters(name, args, queries);
+                return match call.answer_letters(name, args, &queries)? {
+                    Some(_) => Ok(()),
+                    None => call.answer(Input::Null),
+                };
+            }
+            #[cfg(target_os = "macos")]
+            if asks_letters(name) {
+                self.measure(name, args, call)?;
+                return if call.answered().is_some() { Ok(()) } else { call.answer(Input::Null) };
             }
             return self.ask(FUNCTION, |w| w.string(name), args, call);
         }

@@ -37,6 +37,7 @@ final class TextFontInkTests: XCTestCase {
             (["size": 11, "weight": "medium"], .systemFont(ofSize: 11, weight: .medium)),
             (["size": 15, "name": "Menlo-Regular"], try XCTUnwrap(NSFont(name: "Menlo-Regular", size: 15))),
             (13, .systemFont(ofSize: 13)),
+            (["size": 13, "digits": true, "features": ["tnum", "ss01"]], .monospacedDigitSystemFont(ofSize: 13, weight: .regular)),
         ]
         for (value, font) in cases {
             guard case let .record(r) = try run("text.font(a)", [value]) else { return XCTFail("no record for \(value)") }
@@ -45,6 +46,18 @@ final class TextFontInkTests: XCTestCase {
                 XCTAssertEqual(try XCTUnwrap(r[name]?.asDouble), Double(expected), accuracy: 0.0001, "\(name) \(value)")
             }
             XCTAssertLessThan(r["descender"]?.asDouble ?? 0, 0)
+        }
+    }
+
+    func testAFontFromAFileHasItsOwnWidthsByNameAndAsTheFontOfTheApp() throws {
+        let root = (0 ..< 3).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
+        LoomFont.register(root.appendingPathComponent("Devkit/gpui/fonts/IBMPlexSans-SemiBold.ttf"))
+        let name = "IBMPlexSans-SmBld", font = try XCTUnwrap(NSFont(name: name, size: 17))
+        defer { LoomTextMeasure.setHostFont(nil) }
+        for value: Value in [["size": 17, "name": .string(name)], 17] {
+            let width = try XCTUnwrap(run("text.size(a, b)", ["Loading", value]).asList?.first?.asDouble)
+            XCTAssertEqual(width, Double(NSAttributedString(string: "Loading", attributes: [.font: font]).size().width), accuracy: 0.0001)
+            LoomTextMeasure.setHostFont { size, _ in LoomFont.named(name, size: size) ?? .systemFont(ofSize: size) }
         }
     }
 
@@ -71,14 +84,16 @@ final class TextFontInkTests: XCTestCase {
     }
 
     func testScaledInkEqualsTheGlyphMaskOutlineBox() throws {
-        let value: Value = ["size": 34, "weight": "bold", "design": "rounded"]
+        let value: Value = ["size": 34, "weight": "bold", "design": "rounded", "kern": 2]
         for scale in [1, 2, 3] {
-            for c in "0123456789.," {
-                let expected = try XCTUnwrap(LoomTextMeasure.outline(String(c), font: rounded(34, .bold), scale: CGFloat(scale))).rect
-                assertSame(try rect(run("text.ink(a, b, c)", [.string(String(c)), value, .int(scale)])), expected, "\(c) \(scale)")
+            for text in "0123456789.,".map(String.init) + ["8   ", "Ta\u{306}\u{301}, \u{915}\u{94d}\u{937}\u{93f}"] {
+                let expected = try XCTUnwrap(GlyphMaskTests.reference(text, font: rounded(34, .bold), scale: CGFloat(scale))).rect
+                assertSame(try rect(run("text.ink(a, b, c)", [.string(text), value, .int(scale)])), expected, "\(text) \(scale)")
             }
         }
-        XCTAssertEqual(try run("text.ink(a, b, c)", [" ", value, 2]), .null)
+        let other: Value = ["size": 24, "weight": "bold", "design": "rounded", "features": ["cv09"]]
+        assertSame(try rect(run("text.ink(a, b, c)", ["$", other, 2])), try XCTUnwrap(GlyphMaskTests.reference("$", font: LoomTextMeasure.font(other), scale: 2)).rect, "$")
+        for text in [" ", "\u{1f44d}"] { XCTAssertEqual(try run("text.ink(a, b, c)", [.string(text), value, 2]), .null) }
         XCTAssertEqual(try run("text.ink(a, b, c)", ["1", value, 0]), .null)
     }
 
@@ -95,7 +110,7 @@ final class TextFontInkTests: XCTestCase {
         let value: Value = ["size": 26, "weight": "medium"]
         for text in ["Zoe\u{308}", "x\u{308}\u{323}y", "office", "👨‍👩‍👧‍👦a", "مُحَمَّد", "ab مر cd", "one\ntwo"] {
             let records = try XCTUnwrap(run("text.clusters(a, b)", [.string(text), value]).asList)
-            let shaped = try XCTUnwrap(LoomTextMeasure.shape(text, font: LoomTextMeasure.font(value), maxWidth: .greatestFiniteMagnitude, lineLimit: nil))
+            let shaped = try XCTUnwrap(TextSystem.shapeAttributedText(LoomTypesetter.Text(text, font: LoomTextMeasure.font(value)).bridged, maxWidth: .greatestFiniteMagnitude, alignment: .leading))
             for (li, line) in shaped.lines.enumerated() {
                 let own = records.filter { $0["line"] == .int(li) }
                 XCTAssertEqual(own.compactMap { $0["glyphs"]?.asInt }.reduce(0, +), CTLineGetGlyphCount(line), text)
