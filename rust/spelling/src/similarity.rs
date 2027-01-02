@@ -158,16 +158,21 @@ impl<U: Excluded> Search<'_, U> {
             return;
         }
         let max_reach = (self.reach * 5) as i32;
-        let most = if self.best.len() < self.limit {
-            max_reach
+        let full = self.best.len() == self.limit;
+        let last = if full {
+            self.best.last().map_or(0, |&(_, cost)| cost)
         } else {
-            let last = self.best.last().map_or(0, |&(_, cost)| cost);
+            0
+        };
+        let most = if full {
             max_reach.min((last - 1) / 2)
+        } else {
+            max_reach
         };
         if (word.len().abs_diff(self.wanted.len()) * 4) as i32 > most {
             return;
         }
-        let Some(cost) = self.distance(word, most) else {
+        let Some(cost) = self.distance(word, most, full.then_some(last)) else {
             return;
         };
         let place = self
@@ -191,13 +196,29 @@ impl<U: Excluded> Search<'_, U> {
         }
     }
 
-    fn distance(&mut self, raw: &[u16], limit: i32) -> Option<i32> {
+    fn distance(&mut self, raw: &[u16], mut limit: i32, cap: Option<i32>) -> Option<i32> {
         let letters = self.dictionary.rules.letters;
         let count = raw.len();
         let wanted_len = self.wanted.len();
+        let first_low = letters.lower(raw[0]);
+        let first_penalty = if Some(&first_low) == self.wanted.first() {
+            0
+        } else {
+            if let Some(last) = cap {
+                if last < 4 {
+                    return None;
+                }
+                limit = limit.min((last - 4) / 2);
+                if (count.abs_diff(wanted_len) * 4) as i32 > limit {
+                    return None;
+                }
+            }
+            3
+        };
         if count <= STACK_WIDTH {
-            let mut form_mask = 0u64;
-            for (slot, &letter) in self.word_buf[..count].iter_mut().zip(raw) {
+            let mut form_mask = 1u64 << (first_low & 63);
+            self.word_buf[0] = first_low;
+            for (slot, &letter) in self.word_buf[1..count].iter_mut().zip(&raw[1..]) {
                 let low = letters.lower(letter);
                 *slot = low;
                 form_mask |= 1u64 << (low & 63);
@@ -206,7 +227,6 @@ impl<U: Excluded> Search<'_, U> {
                 return None;
             }
             let word = &self.word_buf[..count];
-            let first_penalty = if word.first() == self.wanted.first() { 0 } else { 3 };
             let (wanted, word) = trim_common(self.wanted, word);
             if wanted.is_empty() || word.is_empty() {
                 let cost = (wanted.len() + word.len()) as i32 * 4;
@@ -225,8 +245,9 @@ impl<U: Excluded> Search<'_, U> {
         }
         self.lowered.clear();
         self.lowered.reserve(count);
-        let mut form_mask = 0u64;
-        for &letter in raw {
+        let mut form_mask = 1u64 << (first_low & 63);
+        self.lowered.push(first_low);
+        for &letter in &raw[1..] {
             let low = letters.lower(letter);
             self.lowered.push(low);
             form_mask |= 1u64 << (low & 63);
@@ -234,11 +255,6 @@ impl<U: Excluded> Search<'_, U> {
         if !passes_mask_bound(wanted_len, count, self.wanted_mask, form_mask, limit) {
             return None;
         }
-        let first_penalty = if self.lowered.first() == self.wanted.first() {
-            0
-        } else {
-            3
-        };
         let (wanted, word) = trim_common(self.wanted, &self.lowered);
         if wanted.is_empty() || word.is_empty() {
             let cost = (wanted.len() + word.len()) as i32 * 4;
@@ -299,17 +315,46 @@ fn distance_in<'a>(
     mut curr: &'a mut [i32],
     mut next: &'a mut [i32],
 ) -> Option<i32> {
+    let wanted_count = wanted.len();
     let word_count = word.len();
-    for (j, cell) in curr.iter_mut().enumerate().take(word_count + 1) {
+    let diff = wanted_count as isize - word_count as isize;
+    let slack = (limit / 4) - diff.unsigned_abs() as i32;
+    if slack < 0 {
+        return None;
+    }
+    let half_slack = (slack / 2) as isize;
+    let diag_lo = diff.min(0) - half_slack;
+    let diag_hi = diff.max(0) + half_slack;
+    let inf = limit.saturating_add(64);
+    let mut hi_prev = (-diag_lo).min(word_count as isize) as usize;
+    for (j, cell) in curr.iter_mut().enumerate().take(hi_prev + 1) {
         *cell = (j * 4) as i32;
     }
+    if hi_prev < word_count {
+        curr[hi_prev + 1] = inf;
+    }
+    let mut prev_least = 0i32;
     let mut prev_wanted = 0u16;
     for (i, &letter) in wanted.iter().enumerate() {
-        let mut least = ((i + 1) * 4) as i32;
-        next[0] = least;
-        let mut left = least;
-        let mut prev_other = 0u16;
-        for (j, &other) in word.iter().enumerate() {
+        let row = (i + 1) as isize;
+        let lo = (row - diag_hi).max(0) as usize;
+        let hi = (row - diag_lo).min(word_count as isize) as usize;
+        let mut least = inf;
+        let mut left;
+        let start_j;
+        if lo == 0 {
+            let edge = ((i + 1) * 4) as i32;
+            next[0] = edge;
+            left = edge;
+            least = edge;
+            start_j = 0;
+        } else {
+            next[lo - 1] = inf;
+            left = inf;
+            start_j = lo - 1;
+        }
+        let mut prev_other = if start_j > 0 { word[start_j - 1] } else { 0 };
+        for (j, &other) in word.iter().enumerate().take(hi).skip(start_j) {
             let sub = curr[j] + if letter == other { 0 } else { 5 };
             let del = curr[j + 1] + 4;
             let ins = left + 4;
@@ -322,10 +367,18 @@ fn distance_in<'a>(
             least = least.min(cost);
             prev_other = other;
         }
-        if least > limit + 5 {
+        if hi < word_count {
+            next[hi + 1] = inf;
+        }
+        if hi < hi_prev && hi_prev < word_count {
+            curr[hi_prev + 1] = inf;
+        }
+        if least > limit && prev_least.saturating_add(4) > limit {
             return None;
         }
+        prev_least = least;
         prev_wanted = letter;
+        hi_prev = hi;
         std::mem::swap(&mut before, &mut curr);
         std::mem::swap(&mut curr, &mut next);
     }
@@ -465,10 +518,10 @@ impl<'a> Query<'a> {
         let mut score = 0i32;
         for &raw in &word[1..] {
             let place = usize::from(self.page_byte[usize::from(raw)]);
-            score += i32::from((self.follows_fast[last & 63] >> place) & 1 != 0) * 3;
+            score += ((self.follows_fast[last & 63] >> place) & 1) as i32;
             last = place;
         }
-        score * 4 - pen
+        score * 12 - pen
     }
 
     #[inline(always)]
@@ -508,10 +561,10 @@ impl<'a> Query<'a> {
                     .checked_shr(place as u32)
                     .is_some_and(|bits| bits & 1 != 0)
             };
-            score += i32::from(matched) * 3;
+            score += i32::from(matched);
             last = place;
         }
-        score * 4 - pen
+        score * 12 - pen
     }
 
     #[inline(always)]
@@ -612,6 +665,22 @@ impl RootHeap {
     }
 }
 
+struct PageCache {
+    page: usize,
+    max_strange: usize,
+    bits: [u64; 4],
+}
+
+impl PageCache {
+    fn new() -> Self {
+        Self {
+            page: usize::MAX,
+            max_strange: usize::MAX,
+            bits: [0; 4],
+        }
+    }
+}
+
 fn rank_roots<const FAST: bool, const BYTES: bool>(
     words: &Words,
     query: &Query<'_>,
@@ -622,6 +691,7 @@ fn rank_roots<const FAST: bool, const BYTES: bool>(
     let max_stored_len = (similar.buckets.len().saturating_sub(1) / SUB_BUCKETS).saturating_sub(1);
     let wanted_sub_mask = (query.mask | (query.mask >> 32)) as u32;
     let mut heap = RootHeap::new();
+    let mut cache = PageCache::new();
     for delta in DELTAS {
         let length = wanted_count as isize + delta;
         if length < 1 || length as usize > max_stored_len {
@@ -630,7 +700,9 @@ fn rank_roots<const FAST: bool, const BYTES: bool>(
         let length = length as usize;
         let bucket = length * SUB_BUCKETS + first_sub;
         let pen = (delta.unsigned_abs() * 2 + delta.max(0) as usize * 2) as i32;
-        scan_range::<FAST, BYTES, true, false>(words, query, length, pen, bucket, &mut heap);
+        scan_range::<FAST, BYTES, true, false>(
+            words, query, length, pen, bucket, &mut heap, &mut cache,
+        );
     }
     for delta in DELTAS {
         let length = wanted_count as isize + delta;
@@ -654,6 +726,7 @@ fn rank_roots<const FAST: bool, const BYTES: bool>(
                 pen,
                 base + sub,
                 &mut heap,
+                &mut cache,
             );
         }
     }
@@ -680,6 +753,7 @@ fn rank_roots<const FAST: bool, const BYTES: bool>(
                 pen,
                 base + sub,
                 &mut heap,
+                &mut cache,
             );
             if needed_bigrams_no_prefix(heap.floor.max(1), pen) > length - 2 {
                 break;
@@ -711,6 +785,7 @@ fn scan_range<const FAST: bool, const BYTES: bool, const WITH_PREFIX: bool, cons
     pen: i32,
     bucket: usize,
     heap: &mut RootHeap,
+    cache: &mut PageCache,
 ) {
     let wanted_count = query.goal.len();
     let max_possible_bigrams = length - 1;
@@ -746,26 +821,59 @@ fn scan_range<const FAST: bool, const BYTES: bool, const WITH_PREFIX: bool, cons
     };
     let mut min_bigrams = required(heap.floor);
     if !similar.groups.is_empty() {
-        let mut absent = (!query.mask >> 32) as u32 & similar.used_letters;
-        if STRANGE_FIRST {
-            absent &= !(1 << (bucket % SUB_BUCKETS));
-        }
+        let absent = (!query.mask >> 32) as u32 & similar.used_letters;
         let first = range_start / LetterGroup::WIDTH;
         let end = range_end.div_ceil(LetterGroup::WIDTH);
         for (page, group) in similar.groups[first..end].iter().enumerate() {
             if min_bigrams > max_matchable {
                 break;
             }
-            let candidates = group.candidates::<STRANGE_FIRST>(absent);
-            for (k, mut bits) in candidates.into_iter().enumerate() {
-                let base = (first + page) * LetterGroup::WIDTH + k * 64;
-                while bits != 0 {
-                    let at = base + bits.trailing_zeros() as usize;
-                    bits &= bits - 1;
-                    if at < range_start || at >= range_end {
-                        continue;
+            let max_strange = if min_bigrams == 0 {
+                2
+            } else {
+                2.min(max_possible_bigrams - min_bigrams)
+            };
+            if STRANGE_FIRST && max_strange == 0 {
+                break;
+            }
+            let group_index = first + page;
+            let page_base = group_index * LetterGroup::WIDTH;
+            let active = if page_base >= range_start && page_base + LetterGroup::WIDTH <= range_end
+            {
+                [u64::MAX; 4]
+            } else {
+                let mut mask = [0u64; 4];
+                for (k, slot) in mask.iter_mut().enumerate() {
+                    let word_base = page_base + k * 64;
+                    let word_end = word_base + 64;
+                    if word_end > range_start && word_base < range_end {
+                        let lo = range_start.saturating_sub(word_base);
+                        let hi = (range_end - word_base).min(64);
+                        let hi_mask = if hi == 64 { u64::MAX } else { (1u64 << hi) - 1 };
+                        *slot = hi_mask & (u64::MAX << lo);
                     }
-                    let i = at - range_start;
+                }
+                mask
+            };
+            let bits = if cache.page == group_index && cache.max_strange == max_strange {
+                cache.bits
+            } else {
+                let computed = match max_strange {
+                    0 => group.candidates_masked::<0>(absent, [u64::MAX; 4]),
+                    1 => group.candidates_masked::<1>(absent, [u64::MAX; 4]),
+                    _ => group.candidates_masked::<2>(absent, [u64::MAX; 4]),
+                };
+                cache.page = group_index;
+                cache.max_strange = max_strange;
+                cache.bits = computed;
+                computed
+            };
+            for (k, slot) in bits.into_iter().enumerate() {
+                let mut masked = slot & active[k];
+                let base = page_base + k * 64;
+                while masked != 0 {
+                    let i = base + masked.trailing_zeros() as usize - range_start;
+                    masked &= masked - 1;
                     if min_bigrams > 0
                         && !passes_bigrams(
                             slice.bigrams[i],

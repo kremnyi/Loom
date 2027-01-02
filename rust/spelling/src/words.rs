@@ -294,23 +294,50 @@ pub(crate) struct LetterGroup([[u64; 4]; 32]);
 impl LetterGroup {
     pub(crate) const WIDTH: usize = 256;
 
-    pub(crate) fn candidates<const STRANGE_FIRST: bool>(&self, mut absent: u32) -> [u64; 4] {
-        let mut one = [0; 4];
-        let mut two = [0; 4];
-        let mut three = [0; 4];
+    pub(crate) fn candidates_masked<const MAX_STRANGE: u8>(
+        &self,
+        mut absent: u32,
+        active: [u64; 4],
+    ) -> [u64; 4] {
+        let mut one = [0u64; 4];
+        let mut two = [0u64; 4];
+        let mut three = [0u64; 4];
         while absent != 0 {
             let row = self.0[absent.trailing_zeros() as usize];
             absent &= absent - 1;
+            let mut alive = 0u64;
             for i in 0..4 {
-                if !STRANGE_FIRST {
+                if MAX_STRANGE == 0 {
+                    one[i] |= row[i];
+                    alive |= active[i] & !one[i];
+                } else if MAX_STRANGE == 1 {
+                    two[i] |= row[i] & one[i];
+                    one[i] |= row[i];
+                    alive |= active[i] & !two[i];
+                } else {
                     three[i] |= row[i] & two[i];
+                    two[i] |= row[i] & one[i];
+                    one[i] |= row[i];
+                    alive |= active[i] & !three[i];
                 }
-                two[i] |= row[i] & one[i];
-                one[i] |= row[i];
+            }
+            if alive == 0 {
+                return [0; 4];
             }
         }
-        let rejected = if STRANGE_FIRST { two } else { three };
-        rejected.map(|bits| !bits)
+        let rejected = if MAX_STRANGE == 0 {
+            one
+        } else if MAX_STRANGE == 1 {
+            two
+        } else {
+            three
+        };
+        [
+            active[0] & !rejected[0],
+            active[1] & !rejected[1],
+            active[2] & !rejected[2],
+            active[3] & !rejected[3],
+        ]
     }
 
     fn new(masks: &[u32]) -> Self {
