@@ -733,6 +733,28 @@ fn plain_text_of_one_line_replaces_and_of_several_lines_makes_paragraphs() {
 }
 
 #[test]
+fn a_format_goes_to_the_cells_of_the_chosen_rows_or_columns() {
+    let chosen = |block: Block, columns: bool, place: usize| {
+        let mut editor = editor(vec![paragraph("before", "x"), block, paragraph("after", "y")], 1, 1);
+        editor.execute(Command::SelectTable { table: BlockId("table".into()), columns, first: place, last: place });
+        let targets = editor.selection_targets();
+        let found: Vec<_> = targets.iter().map(|target| (target.id.0.to_string(), target.from, target.to)).collect();
+        (editor, targets, found)
+    };
+    let (mut first, targets, found) = chosen(table(["one", "two"]), false, 0);
+    assert_eq!(found, [("ap".into(), 0, 3), ("bp".into(), 0, 3)]);
+    first.execute(Command::Restyle(targets.into_iter().map(|target| Target { number: 5, ..target }).collect()));
+    assert_eq!(numbers(&first.document().blocks), [0, 5, 5, 0]);
+    assert!(first.table_selection().is_some(), "the row stays chosen for the next format");
+    first.execute(Command::Undo);
+    assert_eq!(numbers(&first.document().blocks), [0, 0, 0, 0]);
+    assert_eq!(chosen(table(["one", "two"]), true, 1).2, [("bp".into(), 0, 3)]);
+    assert_eq!(chosen(table(["", "two"]), false, 0).2, [("bp".into(), 0, 3)], "an empty cell has nothing to format");
+    first.execute(Command::Select { anchor: 1, head: 1 });
+    assert!(first.selection_targets().is_empty(), "a caret chooses no cell");
+}
+
+#[test]
 fn rows_pasted_into_a_table_of_the_same_width_go_under_the_caret() {
     let mut editor = editor(vec![table(["a", "b"])], 0, 0);
     editor.execute(Command::SelectTable { table: BlockId("table".into()), columns: false, first: 0, last: 0 });

@@ -56,10 +56,11 @@ impl Editor {
     }
 
     fn selected_texts(&self) -> Vec<(Text, usize, usize)> {
-        let (low, high) = (self.from(), self.to());
+        let chosen = self.chosen_blocks();
+        let (low, high) = if chosen.is_some() { (0, usize::MAX) } else { (self.from(), self.to()) };
         let texts = self.document.all_texts().into_iter();
         texts
-            .filter(|region| !self.is_code(region))
+            .filter(|region| !self.is_code(region) && chosen.as_ref().is_none_or(|blocks| blocks.contains(&region.id)))
             .filter_map(|region| {
                 let (from, to) = (region.start.max(low), (region.start + region.length).min(high));
                 let (start, to) = (region.start, to);

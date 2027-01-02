@@ -1,13 +1,16 @@
 //! Copy, cut and paste. The crate gives and takes blocks and plain text; reading and writing the clipboard,
 //! and making new numbers for what is pasted, is the app's.
 
+use std::collections::HashSet;
+use std::ops::RangeInclusive;
+
 use crate::editor::Joins;
 use crate::positions::length;
 use crate::repair::Mend;
 use crate::runs::{join, slice};
 use crate::tables::{Map, TableSelection};
 use crate::tree::{Stack, starts};
-use crate::{Block, Editor, Field, Group, Kind, Media, Paragraph, Run, Table};
+use crate::{Block, BlockId, Editor, Field, Group, Kind, Media, Paragraph, Run, Table};
 
 /// Whether pictures and other media may go to the clipboard. Only the app knows whether the chat is secret or
 /// protects its content, so it has to say it at each copy and cut.
@@ -120,7 +123,7 @@ fn unquoted(blocks: &[Block]) -> Vec<Block> {
 fn selection_range(
     table: &Table,
     selection: &TableSelection,
-) -> Option<(std::ops::RangeInclusive<usize>, std::ops::RangeInclusive<usize>)> {
+) -> Option<(RangeInclusive<usize>, RangeInclusive<usize>)> {
     if table.rows.is_empty() || table.column_widths.is_empty() {
         return None;
     }
@@ -241,16 +244,30 @@ impl Editor {
         found
     }
 
-    /// The rows or columns that are selected, as a table of their own.
-    fn selected_table(&mut self) -> Option<Block> {
-        let selection = self.table_selection.clone()?;
+    /// The table whose rows or columns are selected, with the range of both.
+    fn chosen_cells(&self) -> Option<(usize, RangeInclusive<usize>, RangeInclusive<usize>)> {
+        let selection = self.table_selection.as_ref()?;
         let (index, ..) = self.active_table()?;
         let block = &self.document.blocks[index];
         let Kind::Table(table) = &block.kind else { return None };
-        if block.id != selection.table {
-            return None;
-        }
-        let (rows, columns) = selection_range(table, &selection)?;
+        let (rows, columns) = selection_range(table, selection).filter(|_| block.id == selection.table)?;
+        Some((index, rows, columns))
+    }
+
+    /// The blocks in the cells of the selected rows or columns, each cell once.
+    pub(crate) fn chosen_blocks(&self) -> Option<HashSet<&BlockId>> {
+        let (index, rows, columns) = self.chosen_cells()?;
+        let Kind::Table(table) = &self.document.blocks[index].kind else { return None };
+        let cells = Map::new(table).clip_rows(rows, columns).into_iter().flatten();
+        let cells = cells.map(|clipped| &table.rows[clipped.source.0].cells[clipped.source.1]);
+        Some(cells.flat_map(|cell| &cell.blocks).map(|block| &block.id).collect())
+    }
+
+    /// The rows or columns that are selected, as a table of their own.
+    fn selected_table(&mut self) -> Option<Block> {
+        let (index, rows, columns) = self.chosen_cells()?;
+        let block = &self.document.blocks[index];
+        let Kind::Table(table) = &block.kind else { return None };
         let clipped = Map::new(table).clip_rows(rows.clone(), columns.clone());
         let mut selected = table.clone();
         selected.column_widths = table.column_widths[columns].to_vec();
@@ -277,14 +294,8 @@ impl Editor {
     }
 
     fn selected_cells_text(&self) -> Option<String> {
-        let selection = self.table_selection.as_ref()?;
-        let (index, ..) = self.active_table()?;
-        let block = &self.document.blocks[index];
-        let Kind::Table(table) = &block.kind else { return None };
-        if block.id != selection.table {
-            return None;
-        }
-        let (rows, columns) = selection_range(table, selection)?;
+        let (index, rows, columns) = self.chosen_cells()?;
+        let Kind::Table(table) = &self.document.blocks[index].kind else { return None };
         let clipped = Map::new(table).clip_rows(rows, columns);
         let rows = clipped.into_iter().map(|row| {
             let texts = row.into_iter().map(|clipped| {
