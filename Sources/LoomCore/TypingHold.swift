@@ -26,8 +26,6 @@ public final class LoomTypingHold {
 
     public func end(opened: Bool) { Self.end(id, opened: opened) }
 
-    public static var hasTyped: Bool { !waiting.isEmpty }
-
     public static func keeps(isReturn: Bool = false, _ type: @escaping () -> Void) -> Bool {
         guard newest != 0 else { return false }
         waiting.append((isReturn, type))

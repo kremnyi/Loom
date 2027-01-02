@@ -3,8 +3,6 @@ import LoomGeometry
 import Foundation
 import LoomBridge
 
-package let loomRustControls = true
-
 package struct LoomPageScope {
     package let generation, revision: UInt64
 

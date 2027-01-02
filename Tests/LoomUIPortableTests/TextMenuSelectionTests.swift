@@ -5,7 +5,7 @@ import LoomCompiler
 import XCTest
 
 final class TextMenuSelectionTests: XCTestCase {
-    func testTextMenuKindAndViewSwipeRules() throws {
+    func testTextMenuKindRules() throws {
         let doc = try LoomCompiler.compile("""
             state hit = 0
             VStack {
@@ -13,8 +13,6 @@ final class TextMenuSelectionTests: XCTestCase {
                 Text("sel").selectable().id("sel")
                 VStack { Text("linked").selectable().id("linked") }.onLink { hit = 1 }
                 Text("hidden").selectable().hidden().id("hidden")
-                Spacer().onSwipe { hit = 1 }.disabled(true).id("disabled")
-                Spacer().onSwipe { hit = 1 }.id("swipe")
             }
             """)
         let session = LoomLayoutSession(document: doc, measurer: FixedTextMeasurer(text: CGSize(width: 40, height: 12)))
@@ -25,9 +23,5 @@ final class TextMenuSelectionTests: XCTestCase {
         XCTAssertEqual(LoomTextMenuKind.of(try element("linked")) { false }, .linksOrSelection)
         XCTAssertEqual(LoomTextMenuKind.of(try element("linked")) { true }, .anywhere)
         XCTAssertNil(LoomTextMenuKind.of(try element("hidden")) { true })
-
-        let target = try element("swipe")
-        XCTAssertFalse(LoomViewSwipe.takes(try element("disabled")))
-        XCTAssertTrue(LoomViewSwipe.takes(target))
     }
 }

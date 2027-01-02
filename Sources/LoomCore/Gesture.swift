@@ -19,11 +19,6 @@ package extension LoomGestureHost {
 
     func gestureRotate(at p: CGPoint, phase: LoomEventPhase, degrees: CGFloat) -> Bool { gesturePinch(.rotate, at: p, phase: phase, amount: degrees) }
 
-    func lookTarget(at p: CGPoint) -> Element? {
-        guard runtime.lookHandlers, let e = hit(runtime.root, p, { $0.style.onLook != nil && !$0.style.disabled })?.0, !controlAbove(e, at: p, scrollOnly: false) else { return nil }
-        return e
-    }
-
     func pinchTarget(_ kind: LoomEventKind, at p: CGPoint) -> Element? {
         guard let found = hit(runtime.root, p, { LoomPinchRule.action(kind, on: $0) != nil && !$0.style.disabled })?.0, !yields(found, at: p) else { return nil }
         return found
@@ -49,10 +44,5 @@ package extension LoomGestureHost {
 
     func logicalX(_ x: CGFloat, in e: Element) -> CGFloat {
         e.rightToLeft && !isMirrored(e) ? e.frame.width - x : x
-    }
-
-    func scrollHandler(at p: CGPoint) -> Element? {
-        guard let e = hit(runtime.root, p, { $0.style.onScroll != nil && !$0.style.disabled })?.0, !yields(e, at: p, scrollOnly: true) else { return nil }
-        return e
     }
 }
