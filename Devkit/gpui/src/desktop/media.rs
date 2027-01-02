@@ -1134,11 +1134,6 @@ pub fn loom_image_open(path: char_p::Ref<'_>) -> u32 {
     open_path(path.to_str())
 }
 
-#[ffi_export]
-pub fn loom_image_lottie_limit() -> usize {
-    MAX_LOTTIE_JSON_BYTES
-}
-
 #[derive_ReprC]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -1223,7 +1218,6 @@ pub fn loom_image_lottie_exists(image: LottieImage) -> bool {
     image.ticket != 0 && read(image.id, |media| media.ticket == image.ticket)
 }
 
-#[ffi_export]
 pub fn loom_image_close_lottie(image: LottieImage) {
     if image.ticket == 0 { return }
     STORE.with_borrow_mut(|s| {

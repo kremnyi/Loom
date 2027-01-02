@@ -1,5 +1,3 @@
-#[cfg(target_os = "macos")]
-use safer_ffi::prelude::*;
 #[cfg(not(target_os = "macos"))]
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,6 +13,7 @@ pub fn changed() -> bool {
     CHANGED.swap(false, Ordering::SeqCst)
 }
 
+#[cfg(not(target_os = "macos"))]
 fn report(running: bool) {
     if RUNNING.swap(running, Ordering::SeqCst) != running {
         CHANGED.store(true, Ordering::SeqCst);
@@ -30,12 +29,6 @@ pub fn watch() {
         static STARTED: Once = Once::new();
         STARTED.call_once(system::start);
     }
-}
-
-#[cfg(target_os = "macos")]
-#[ffi_export]
-pub fn loom_screen_reader_changed(running: bool) {
-    report(running);
 }
 
 #[cfg(target_os = "windows")]

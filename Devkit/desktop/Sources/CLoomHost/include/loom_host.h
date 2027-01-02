@@ -131,7 +131,6 @@ typedef struct { uint32_t id; uint64_t ticket; } LoomLottieImage;
 typedef struct { uint32_t id; float w, h; } LoomSymbolImage;
 LoomSymbolImage loom_image_symbol(const char *_Nonnull name, float points, float weight, float scale, bool fills_pixels);
 void loom_image_symbol_close(uint32_t id);
-size_t loom_image_lottie_limit(void);
 enum { LoomLottieFind, LoomLottieUse, LoomLottieForget, LoomLottieClear };
 typedef struct {
     uint64_t owner, revision;
@@ -140,7 +139,6 @@ typedef struct {
     bool upload, removed;
 } LoomLottieRequest;
 LoomLottieImage loom_image_open_lottie(LoomImageBytes json, LoomImageBytes name, LoomLottieRequest *_Nullable request);
-void loom_image_close_lottie(LoomLottieImage image);
 static inline LoomLottieImage loom_image_load_lottie(LoomLottieRequest *_Nonnull request, const char *_Nonnull name, size_t size, const uint8_t *_Nullable data, size_t length) {
     LoomImageBytes key = {(const uint8_t *)name, size};
     return loom_image_open_lottie(data ? (LoomImageBytes){data, length} : (LoomImageBytes){(const uint8_t *)name, 0}, key, request);
@@ -255,9 +253,6 @@ void loom_host_access(void (*_Nonnull perform)(uint64_t id, uint32_t part, uint3
 bool loom_access_active(void);
 uint32_t loom_access_frame(void);
 bool loom_access_screen_reader(void);
-#ifdef __APPLE__
-void loom_screen_reader_changed(bool running);
-#endif
 void loom_access_node(uint64_t id, uint32_t part, LoomAccessNode node, const char *_Nonnull label, const char *_Nonnull value, const char *_Nonnull help);
 void loom_access_selected_word(const char *_Nonnull word);
 void loom_access_action(const char *_Nonnull name);
