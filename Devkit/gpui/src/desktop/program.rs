@@ -8,6 +8,7 @@ mod menu;
 mod picture;
 mod popup;
 mod system;
+mod corrections;
 mod waiting;
 #[cfg(feature = "capture")]
 mod steps;
@@ -146,9 +147,17 @@ struct Timer {
     work: Work,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Asks {
+    Pointer,
+    Wheel,
+    Drag,
+}
+
 struct Embedded {
     slot: String,
     passes_through: bool,
+    asks: bool,
     closes_with_slot: bool,
     is_read_by_host: bool,
     page: Page,
@@ -178,6 +187,7 @@ struct Running {
     inner: RefCell<Vec<Embedded>>,
     gathered: Cell<Option<u64>>,
     has_views: Cell<bool>,
+    holds_secrets: Cell<bool>,
     host: guest::Host,
     stirs: Cell<u64>,
     is_shielded: Cell<bool>,
@@ -203,8 +213,13 @@ impl Drop for Running {
     fn drop(&mut self) {
         drop(self.look.take());
         if self.is_guest {
+            loom_bridge::forget_shapes(self.id);
             loom_bridge::tell_page_host(self.id);
             loom_bridge::unseat_page(self.id);
+            if private::holds(self.id) {
+                private::loom_text_private_forget(self.id);
+                loom_bridge::with_page(self.id, |page| page.invalidate_host_resources());
+            }
         } else {
             loom_bridge::loom_bridge_free(self.id);
         }
@@ -217,6 +232,18 @@ thread_local! {
 
 fn running() -> Option<Page> {
     RUNNING.with_borrow(Clone::clone)
+}
+
+#[cfg(test)]
+pub(super) fn led_pages() -> Vec<Page> {
+    running().map_or_else(Vec::new, |page| page.tree())
+}
+
+#[cfg(feature = "capture")]
+pub(super) fn wait_led(seconds: f64) {
+    if let Some(page) = running().filter(Page::is_led) {
+        page.wait(seconds);
+    }
 }
 
 pub(super) fn checks_window() -> bool {
@@ -322,6 +349,7 @@ impl Page {
             inner: RefCell::default(),
             gathered: Cell::default(),
             has_views: Cell::default(),
+            holds_secrets: Cell::default(),
             host: guest::Host::default(),
             stirs: Cell::default(),
             is_shielded: Cell::new(is_guest),
@@ -348,7 +376,7 @@ impl Page {
         }
         let mut inner = self.0.inner.borrow_mut();
         inner.retain(|held| held.slot != slot);
-        inner.push(Embedded { slot: slot.to_owned(), passes_through, closes_with_slot: false, is_read_by_host: false, page: page.clone() });
+        inner.push(Embedded { slot: slot.to_owned(), passes_through, asks: false, closes_with_slot: false, is_read_by_host: false, page: page.clone() });
         window::loom_host_redraw();
         Ok(page)
     }
@@ -362,7 +390,7 @@ impl Page {
 
     fn held_in(&self, slot: &str) -> Option<Held> {
         let inner = self.0.inner.borrow();
-        inner.iter().find(|held| held.slot == slot).map(|held| Held { page: held.page.0.id, passes_through: held.passes_through })
+        inner.iter().find(|held| held.slot == slot).map(|held| Held { page: held.page.0.id, passes_through: held.passes_through, asks: held.asks })
     }
 
     fn is_read_by_host(&self, slot: &str) -> bool {
@@ -373,6 +401,31 @@ impl Page {
         let held = self.held_in(slot)?;
         let passes_through = held.passes_through && !self.held(held.page)?.takes_within(at);
         Some(Held { passes_through, ..held })
+    }
+
+    fn ask_views(&self, at: Point, event: Asks) {
+        if self.0.inner.borrow().is_empty() {
+            return;
+        }
+        let heard = self.0.holder.borrow().heard();
+        let heard = loom_bridge::ask_hits(self.0.id, at, heard, |slot, at| {
+            let held = self.held_in(slot)?;
+            if held.passes_through && let Some(page) = self.held(held.page) {
+                page.ask_views(at, event);
+            }
+            match event {
+                Asks::Pointer => self.held_at(slot, at),
+                Asks::Wheel => Some(held),
+                Asks::Drag => Some(Held { passes_through: false, ..held }),
+            }
+        }, |held| event == Asks::Pointer || event == Asks::Wheel && !held.passes_through);
+        self.0.holder.borrow_mut().hear(heard);
+    }
+
+    fn forget_heard(&self) {
+        if !self.0.is_inner {
+            self.tree().iter().for_each(|page| page.0.holder.borrow_mut().hear(Vec::new()));
+        }
     }
 
     fn rests_at(&self, step: &Step) -> bool {
@@ -419,6 +472,14 @@ impl Page {
         if next == self.0.id { Some(self.clone()) } else { self.held(next)?.typist() }
     }
 
+    fn keys_wait(&self) -> bool {
+        if self.is_alone() {
+            return false;
+        }
+        let Some(next) = self.0.holder.borrow_mut().keys(|slot| self.held_in(slot)) else { return false };
+        next != self.0.id && (self.0.holder.borrow().keeps_from(next, |slot| self.held_in(slot)) || self.held(next).is_some_and(|page| page.keys_wait()))
+    }
+
     fn place_inner(&self) {
         for Embedded { page, .. } in self.0.inner.borrow().iter() {
             let stand = self.0.holder.borrow().stand(page.0.id, |slot| self.held_in(slot));
@@ -448,6 +509,10 @@ impl Page {
             shown.extend(page.render_inner());
             let name = if self.0.is_inner { format!("\u{1f}{}:{}", self.0.id, slot.name) } else { slot.name.clone() };
             shown.push((name, page));
+        }
+        let settles = self.0.holder.borrow().settles();
+        if let Some(at) = settles {
+            self.ask_views(at, Asks::Pointer);
         }
         let under = self.0.holder.borrow().under();
         let mut steps = self.0.holder.borrow_mut().settle(|slot, at| self.held_at(slot, at));
@@ -541,7 +606,7 @@ impl Page {
             call.with(|args| match call.kind {
                 CallKind::Event if self.takes(&call.name, args) => (),
                 CallKind::Event => program.event(self, &call.name, args),
-                CallKind::Source { slot, generation } if call.name == "motion.reduced" && !self.0.view.get().is_capturing => {
+                CallKind::Source { slot, generation } if call.name == "motion.reduced" && (self.0.is_guest || !self.0.view.get().is_capturing) => {
                     self.0.motion_sources.borrow_mut().insert(slot, generation);
                     self.answer(Call(call.kind), Ok(Input::Bool(self.0.system.get().reduces_motion)));
                 }
@@ -764,6 +829,7 @@ impl Page {
     fn frame(&self, size: [f32; 2], scale: f32, time: f64) {
         if self.0.is_guest {
             self.look_as_told();
+            self.0.view.set(View { is_capturing: window::is_capturing(), ..self.0.view.get() });
         }
         let view = self.0.view.get();
         let is_active = view.is_capturing || window::loom_host_active();
@@ -781,6 +847,9 @@ impl Page {
         let now = if view.is_capturing { 0. } else { time } + self.0.ahead.get();
         self.run_timers(now);
         self.move_clock(now);
+        if !self.0.is_inner {
+            self.hand_on_press();
+        }
         self.run_menu();
         self.release_typing();
         self.step_look();
@@ -808,6 +877,7 @@ impl Page {
             program.drawn(self);
         }
         let moves = inner.iter().map(|(_, page)| page).chain([self]).fold(false, |moves, page| page.keep_private_text() || moves);
+        let moves = self.end_undrawn_text(now, &inner.iter().map(|(_, page)| page.0.id).chain([self.0.id]).collect::<Vec<_>>()) || moves;
         let is_secret = |page: &Self| {
             page.0.is_shielded.get() || page.holds_secret() || page.read(|page| page.display.drawing().is_none_or(|drawing| drawing.guarded)).unwrap_or(true)
         };
@@ -851,7 +921,8 @@ impl Page {
 pub(super) fn keep_time_unseen() {
     let Some(page) = running().filter(|page| !page.0.view.get().is_capturing) else { return };
     let now = window::now();
-    let next = page.keep_time(now, None);
+    let moves = page.end_undrawn_text(now, &[]);
+    let next = page.keep_time(now, None).min(if moves { now } else { f64::INFINITY });
     if next.is_finite() {
         window::loom_host_wake((next - now).max(UNSEEN_STEP));
     }
@@ -899,7 +970,7 @@ pub fn open(document: Document<'_>, title: &str, size: [f32; 2], place_file: Opt
     page.follow_system(system::system());
     show(&page);
     super::place::loom_host_on_place(moved);
-    if window::run(title.to_owned(), size, place_file, hooks()) { Ok(()) } else { Err("the window did not open".into()) }
+    if window::run(title.to_owned(), size, place_file, Some(hooks())) { Ok(()) } else { Err("the window did not open".into()) }
 }
 
 #[cfg(feature = "capture")]

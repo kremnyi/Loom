@@ -1,7 +1,8 @@
 #if os(Linux) || os(Windows)
 import CLoomHost
 import Foundation
-import LoomCore
+import LoomCompiler
+@testable import LoomCore
 @testable import LoomDesktop
 @testable import LoomRenderer
 import LoomNavigation
@@ -22,7 +23,10 @@ final class WindowFramesStageTests: LayerWindowTestCase {
         super.tearDown()
     }
 
-    private func draw(at time: Double) { frame(400, 300, 1, time) }
+    private func draw(at time: Double) {
+        if stage.screen.arranged == nil { XCTAssertNotNil(Desktop.main.lead()) }
+        XCTAssertNotNil(windowAnswer(stage.screen, CGSize(width: 400, height: 300), time))
+    }
 
     private func show(_ layer: SimpleLayer) throws {
         let view = LoomLayerView(layer)
@@ -56,19 +60,74 @@ final class WindowFramesStageTests: LayerWindowTestCase {
         XCTAssertFalse(Desktop.main.frames.isRunning)
     }
 
-    func testAFrameStepsAtTheRateOfTheHostAndEndsBeforeTheWheelAndTheDrawing() throws {
+    func testALedWindowStepsTheFramesOfTheAppBeforeItsViewsAreArranged() throws {
+        let layer = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 50, height: 50))
+        try show(layer)
+        XCTAssertNotNil(Desktop.main.lead())
+        var order: [String] = [], asked: [Double] = []
+        let arrange = try XCTUnwrap(stage.screen.arranged)
+        Desktop.frameHost.link = { asked.append($0) }
+        Desktop.frameHost.drawing = { order.append("drawing") }
+        stage.screen.arranged = {
+            arrange($0, $1, $2)
+            order.append("arranged at \(layer.frame.minX)")
+        }
+        func ask(_ time: Double) { XCTAssertNotNil(windowAnswer(stage.screen, CGSize(width: 400, height: 300), time)) }
+        ask(1.01)
+        XCTAssertEqual(order, ["arranged at 0.0"])
+        XCTAssertEqual(asked, [])
+        var ticks = 0
+        let link = LoomScreenFrames.shared.link(maxFps: 0) { _ in
+            ticks += 1
+            layer.frame.origin.x = CGFloat(ticks)
+        }
+        XCTAssertEqual(asked.last, 0, "the window is asked for the first step")
+        for frame in 1 ... 60 {
+            (order, asked) = ([], [])
+            ask(1.02 + Double(frame) / 60)
+            XCTAssertEqual(order, ["drawing", "arranged at \(CGFloat(frame))"])
+            XCTAssertEqual(asked.last?.isFinite, true, "the next step is asked for while the link lives")
+        }
+        XCTAssertEqual(ticks, 60)
+        link.invalidate()
+        XCTAssertEqual(asked.last, .infinity)
+        ask(3)
+        XCTAssertEqual(ticks, 60)
+    }
+
+    func testALedWindowOffersItsPointerAndWheelToItsViews() throws {
+        let view = try LoomView(document: LoomCompiler.compile("Rect()"), context: LoomUIContext(theme: .light, localize: { $0 }),
+                                frame: CGRect(x: 0, y: 0, width: 50, height: 50), trust: .app)
+        var events: [LoomEventKind] = []
+        view.onHostPrimaryPointer = { event, _ in events.append(event.eventKind); return true }
+        view.onHostScrollWheel = { events.append($0.eventKind); return true }
+        try openWindow("Input", with: view)
+        draw(at: 1)
+        XCTAssertNotNil(Desktop.main.lead())
+        func bytes(_ number: some FixedWidthInteger) -> [UInt8] { (0 ..< number.bitWidth / 8).map { UInt8(truncatingIfNeeded: number >> ($0 * 8)) } }
+        func ask(_ body: [UInt8]) -> [UInt8]? { stage.screen.runtime.answersWindow?([5] + body) }
+        func pointer(_ kind: UInt32, _ button: UInt32 = 0) -> [UInt8]? {
+            ask([0] + [kind, button, 1, 0].flatMap { bytes($0) } + [20.0, 20.0].flatMap { bytes($0.bitPattern) })
+        }
+        XCTAssertEqual(pointer(1), [3], "a taken press keeps the pointer")
+        XCTAssertEqual(pointer(2), [1])
+        XCTAssertEqual(events, [.primaryDown, .primaryUp])
+        XCTAssertEqual(ask([1, 0, 1] + bytes(UInt32(0)) + [20.0, 20.0, 0.0, 8.0].flatMap { bytes($0.bitPattern) }), [1])
+        XCTAssertEqual(events.count, 3)
+        for broken: [UInt8] in [[], [0], [9], [1, 0, 1], [0] + [UInt8](repeating: 0, count: 31)] { XCTAssertEqual(ask(broken), [0], "\(broken)") }
+        XCTAssertEqual(events.count, 3)
+    }
+
+    func testAFrameStepsAtTheRateOfTheHostAndEndsBeforeTheDrawing() throws {
         var order: [String] = []
         Desktop.frameHost.refresh = { 1.0 / 144 }
-        Desktop.frameHost.drawing = { [unowned self] in order.append(stage.screen.wheelRoll == nil ? "drawing" : "drawing, then the wheel") }
+        Desktop.frameHost.drawing = { order.append("drawing") }
         try show(SimpleLayer(frame: CGRect(x: 0, y: 0, width: 50, height: 50)))
         draw(at: 1.02)
         XCTAssertEqual(order, [])
         let link = LoomScreenFrames.shared.link(maxFps: 0) { _ in order.append("step") }
-        _ = stage.screen.turnRustPage(.zero, dx: 0, dy: 8, precise: false)
-        XCTAssertNotNil(stage.screen.wheelRoll)
         draw(at: 1.04)
-        XCTAssertEqual(order, ["step", "drawing, then the wheel"])
-        XCTAssertNil(stage.screen.wheelRoll)
+        XCTAssertEqual(order, ["step", "drawing"])
         XCTAssertEqual(Desktop.main.frames.frameRate, 144)
         link.invalidate()
     }

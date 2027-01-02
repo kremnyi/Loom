@@ -13,6 +13,10 @@ final class TimePickerTests: XCTestCase {
 
     private func hoursFrame(_ screen: Screen) throws -> CGRect { try XCTUnwrap(screen.accessNodes().first { $0.part == 1 }?.frame) }
 
+    private func draw(_ screen: Screen) { screen.frame(size, scale: 1, time: 0) }
+
+    private func picker(_ screen: Screen) throws -> Element { try XCTUnwrap(screen.hit(CGPoint(x: 119, y: 29)) { $0.kind == .timePicker }?.element) }
+
     func testAPickerThatTakesNoFocusLeavesTheKeyboardToTheOuterField() throws {
         let size = CGSize(width: 200, height: 80)
         for (modifier, kept) in [(".takesFocus(false)", true), ("", false)] {
@@ -26,12 +30,11 @@ final class TimePickerTests: XCTestCase {
             window.embedded = { $0 == "screen:child" ? child : nil }
             window.frame(size, scale: 1, time: 0)
             let hours = try hoursFrame(child)
-            for point in [CGPoint(x: 100, y: 20), CGPoint(x: hours.midX, y: hours.midY + 40)] {
-                window.click(point)
+            try pressLed(window, [CGPoint(x: 100, y: 20), CGPoint(x: hours.midX, y: hours.midY + 40)], size) {
+                XCTAssertEqual(child.editing, !kept, modifier)
+                window.type("7")
+                XCTAssertEqual(window.text("search"), kept ? "7" : "", modifier)
             }
-            XCTAssertEqual(child.editing, !kept, modifier)
-            window.type("7")
-            XCTAssertEqual(window.text("search"), kept ? "7" : "", modifier)
         }
     }
 }

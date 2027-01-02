@@ -180,6 +180,7 @@ pub struct ControlPage {
     panels: Vec<(u32, crate::host::ScenePanel)>,
     projected: Vec<(usize, Frame, Option<u32>)>,
     missed: Vec<usize>,
+    refused: Vec<usize>,
     nodes: Vec<HitNode>,
     poses: Vec<ProjectivePose>,
     content_poses: Vec<super::hit::Affine>,
@@ -1447,6 +1448,20 @@ impl ControlPage {
     pub(crate) fn restore_missed(&mut self) {
         for index in self.missed.drain(..) {
             self.nodes[index].hidden = false;
+        }
+        for index in self.refused.drain(..) {
+            self.nodes[index].refused = false;
+        }
+    }
+
+    pub(crate) fn refuse(&mut self, layers: &[crate::identity::InstanceId], page: &PageLayout) {
+        for &id in layers {
+            if let Some(index) = page.live(id).map(|e| page.instance_of(e) as usize)
+                && let Some(node) = self.nodes.get_mut(index)
+            {
+                node.refused = true;
+                self.refused.push(index);
+            }
         }
     }
 
@@ -3690,11 +3705,13 @@ impl ControlPage {
     }
 
     pub fn declines_focus_at(&mut self, point: Point) -> bool {
-        if !self.ready || !self.has_declines_focus {
+        if !self.ready {
             return false;
         }
+        let has_declines_focus = self.has_declines_focus;
         self.scene().is_some_and(|scene| {
-            scene.declines_focus_at(&mut super::hit::HitWalk::default(), point)
+            let mut walk = super::hit::HitWalk::default();
+            scene.bar_at(&mut walk, point).is_some() || has_declines_focus && scene.declines_focus_at(&mut walk, point)
         })
     }
 

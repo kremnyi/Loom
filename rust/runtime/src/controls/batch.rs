@@ -405,6 +405,7 @@ pub enum Input<'a> {
         amount: f64,
     },
     CancelPinches,
+    DropHold,
     /// Whether the batch is only for `windowInput`, or was already told to it.
     Overheard(bool),
 
@@ -732,7 +733,7 @@ pub struct Controls {
     scroll: ScrollRoute,
     pub(super) wheel_router: super::chain::Router,
     wheel_chain: Vec<super::chain::Target>,
-    pub(super) wheel_owner: Option<u32>,
+    pub(crate) wheel_owner: Option<u32>,
     pub(super) trackpad: Option<loom_motion::GestureVelocity>,
     wheel_field: Option<crate::identity::InstanceId>,
     pub(crate) wheel_list: Option<u32>,
@@ -1899,6 +1900,11 @@ impl Controls {
                     }
                 }
                 Input::ForgetScrub => self.scrub.clear_active(),
+                Input::DropHold => {
+                    if let Some(press) = &mut self.press {
+                        press.due = None;
+                    }
+                }
                 Input::CancelPress => {
                     let was_bar = self.holds_bar();
                     self.forget_drag();
@@ -3153,6 +3159,10 @@ impl Controls {
         .is_some_and(|h| !within(h.instance))
     }
 
+    pub(crate) fn fingers_scroll(&self, now: f64) -> bool {
+        !self.wheel_lifted && (self.wheel_held || self.wheel_router.locked(now))
+    }
+
     pub(crate) fn wheel_axis(&self) -> Option<super::wheel::Axis> {
         self.wheel_router.axis
     }
@@ -3990,9 +4000,10 @@ impl Controls {
     }
 
     pub(crate) fn look_again(&mut self, scene: &Scene<'_>, p: Point, time: f64) -> bool {
-        let old = (self.hover_color, self.hover_content);
+        let old = (self.hover_color, self.hover_content, self.bars.shown);
+        self.show_bar(scene, Some(p));
         self.look(scene, p, true, time);
-        old != (self.hover_color, self.hover_content)
+        old != (self.hover_color, self.hover_content, self.bars.shown)
     }
 
     fn hover_targets(&mut self, scene: &Scene<'_>, p: Point, questions: u8) -> super::pointer::HoverTargets {

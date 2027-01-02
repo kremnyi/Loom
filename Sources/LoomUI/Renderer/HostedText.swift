@@ -47,12 +47,9 @@ public final class HostedText {
     let links: [(text: String, target: String, range: Range<Int>, frames: [CGRect])]
     let actions: [Action]
     let spoilers: [CGRect], spoilerInk: Ink?
-    let reveal: (() -> Void)?
     let emoji: [InlineEmoji.Item], emojiInk: Ink?
-    let before: (text: HostedText, since: Double)?
-    private let uncovered: ((text: HostedText, since: Double)) -> HostedText
 
-    init(_ layout: LoomHostTextLayout, generation: UInt64, palette: Palette, before: (text: HostedText, since: Double)? = nil) {
+    init(_ layout: LoomHostTextLayout, generation: UInt64, palette: Palette) {
         self.generation = generation
         editor = layout.editor
         let string = layout.string as String
@@ -90,10 +87,8 @@ public final class HostedText {
             Action(id: action.id, payload: action.payload, cursor: action.cursor, label: { [text = layout.string] in action.spokenLabel(in: text) },
                    isArea: action.range == nil, frames: action.frames { _ in found.next() ?? [] })
         }
-        (spoilers, spoilerInk, reveal) = (layout.spoilers.map(\.rect), layout.spoilerColor.flatMap(Ink.init), layout.onSpoilerReveal)
+        (spoilers, spoilerInk) = (layout.spoilers.map(\.rect), layout.spoilerColor.flatMap(Ink.init))
         (emoji, emojiInk) = (layout.emojiRects, layout.inlineMediaTint.flatMap(Ink.init))
-        self.before = before
-        uncovered = { HostedText(layout.withSpoilers([], color: nil), generation: generation, palette: palette, before: $0) }
     }
 
     func rustSteps(at origin: CGPoint, current: Ink?, covers: Bool) -> [Value] {
@@ -122,11 +117,6 @@ public final class HostedText {
     func rustPacket(id: String, generation: Int64) -> Value {
         let encoded = rustSteps(at: .zero, current: nil, covers: true)
         return .list([.string(id), .int(Int(truncatingIfNeeded: generation)), .int(0), .double(Double(size.width)), .double(Double(size.height)), baseline.map { .double(Double($0)) } ?? .null, .int(lines), .list(encoded)])
-    }
-
-    func uncovered(at time: Double) -> HostedText {
-        reveal?()
-        return uncovered((self, time))
     }
 
     static func origin(of size: CGSize, _ e: Element, in inner: CGRect) -> CGPoint {

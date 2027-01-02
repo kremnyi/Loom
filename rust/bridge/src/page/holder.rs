@@ -19,6 +19,7 @@ pub enum Pointer {
     RightRelease,
     Leave,
     Cancel,
+    Lost,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,6 +40,77 @@ pub struct Slot {
 pub struct Held {
     pub page: u64,
     pub passes_through: bool,
+    pub asks: bool,
+}
+
+const HIT: u8 = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Heard {
+    page: u64,
+    at: Point,
+    takes: bool,
+}
+
+fn under(page: u64, at: Point) -> Option<(Vec<(String, InstanceId, bool, Point)>, bool)> {
+    with(page, |page| {
+        let targets = pointer::targets(page, at, None, &[])?;
+        if targets.bar.is_some() { return None; }
+        if page.lies_on_open_row(at, None).unwrap_or(false) { return Some((Vec::new(), true)); }
+        let mut under = Vec::new();
+        let is_whole = pointer::inner_at(page, targets.children, |name, slot, local| {
+            under.push((name.to_owned(), slot.id, slot.blocks, local));
+            Some(None)
+        }).is_some();
+        Some((under, is_whole))
+    })
+}
+
+pub fn ask_shapes(page: u64, at: Point, holds: impl Fn(&str) -> bool) {
+    let mut passed = Vec::new();
+    loop {
+        with(page, |page| {
+            page.let_through(passed.clone());
+            Some(())
+        });
+        let found = under(page, at).and_then(|(under, _)| under.into_iter().find(|(name, _, blocks, _)| *blocks && !holds(name)));
+        let Some((name, media, _, local)) = found else { return };
+        if passed.contains(&media) || crate::ask_children(page, hit_question(&name, local)).as_deref() != Some(&[0]) {
+            return;
+        }
+        passed.push(media);
+    }
+}
+
+pub fn forget_shapes(page: u64) {
+    with(page, |page| {
+        page.let_through(Vec::new());
+        Some(())
+    });
+}
+
+fn hit_question(name: &str, at: Point) -> Vec<u8> {
+    [&[HIT][..], &at.x.to_le_bytes(), &at.y.to_le_bytes(), name.as_bytes()].concat()
+}
+
+fn lets(held: Held, at: Point) -> Option<bool> {
+    Some(!held.passes_through || pointer::takes_pointer(held.page, at.x, at.y, 0)?)
+}
+
+pub fn ask_hits(page: u64, at: Point, mut heard: Vec<Heard>, inner: impl Fn(&str, Point) -> Option<Held>, stops: impl Fn(Held) -> bool) -> Vec<Heard> {
+    for (name, _, blocks, local) in under(page, at).map(|(under, _)| under).unwrap_or_default() {
+        if let Some(held) = inner(&name, local) && lets(held, local) == Some(true) {
+            let known = heard.iter().find(|told| told.page == held.page && told.at == local).map(|told| told.takes);
+            let takes = !held.asks || known.unwrap_or_else(|| {
+                let takes = crate::ask_children(page, hit_question(&name, local)).as_deref() == Some(&[1]);
+                heard.push(Heard { page: held.page, at: local, takes });
+                takes
+            });
+            if takes && stops(held) { break; }
+        }
+        if blocks { break; }
+    }
+    heard
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,11 +175,14 @@ pub struct Holder {
     rests: bool,
     under: Option<Inner>,
     press: Option<Press>,
+    began: Point,
     right: Option<Press>,
     keys: Keys,
     keys_to: Option<u64>,
+    reaches_field: bool,
     gesture: wheel::Gesture,
     drag: drops::Drag,
+    heard: Vec<Heard>,
 }
 
 fn with<T>(page: u64, work: impl FnOnce(&mut Page<'static>) -> Option<T>) -> Option<T> {
@@ -120,8 +195,9 @@ fn focused(page: u64) -> bool {
     with(page, |page| page.focused_identity()).is_some()
 }
 
-fn declines(page: u64, at: Point) -> bool {
-    with(page, |page| Some(page.session().declines_focus() || page.declines_focus_at(at).ok()?)) == Some(true)
+pub fn declines_press(page: u64, at: Point) -> bool {
+    with(page, |page| Some(page.session().declines_focus())) == Some(true)
+        && super::program::ask_page(page, &[crate::Input::Text("fieldTakesPress"), crate::Input::Double(at.x), crate::Input::Double(at.y)]).is_none_or(|field| field.is_empty())
 }
 
 pub fn inner_slots(page: u64) -> Vec<Slot> {
@@ -149,7 +225,7 @@ pub fn holds_slot(page: u64, name: &str) -> bool {
 
 impl Holder {
     pub fn new(page: u64) -> Self {
-        Self { page, at: Point::default(), rests: false, under: None, press: None, right: None, keys: Keys::Own, keys_to: None, gesture: Default::default(), drag: Default::default() }
+        Self { page, at: Point::default(), rests: false, under: None, press: None, began: Point::default(), right: None, keys: Keys::Own, keys_to: None, reaches_field: false, gesture: Default::default(), drag: Default::default(), heard: Vec::new() }
     }
 
     pub fn under(&self) -> Option<u64> {
@@ -185,6 +261,10 @@ impl Holder {
         self.keys_to
     }
 
+    pub fn reach_field(&mut self, reaches: bool) {
+        self.reaches_field = reaches;
+    }
+
     pub fn holds_right(&self) -> bool {
         self.right.is_some()
     }
@@ -202,25 +282,17 @@ impl Holder {
     }
 
     pub fn ground(&self, at: Point, holds_views: bool, inner: impl Fn(&str, Point) -> Option<Held>) -> Ground {
-        with(self.page, |page| {
-            let targets = pointer::targets(page, at, None, &[])?;
-            if targets.bar.is_some() { return None; }
-            let mut is_over_view = false;
-            let found = pointer::inner_at(page, targets.children, |name, slot, local| {
-                let refused = Some((!slot.blocks).then_some(None));
-                let Some(held) = inner(name, local) else {
-                    is_over_view |= holds_views;
-                    return refused?;
-                };
-                if held.passes_through && !pointer::takes_pointer(held.page, local.x, local.y, 0)? { return refused? }
-                Some(Some(held.page))
-            })?;
-            Some(match found {
-                Some((next, _, local)) => Ground::Inner(next, local),
-                None if !is_over_view && page.is_window_background(at).ok()? => Ground::Free,
-                None => Ground::Taken,
-            })
-        }).unwrap_or(Ground::Taken)
+        let mut is_over_view = false;
+        let found = self.pick(at, |name, local| {
+            let held = inner(name, local);
+            is_over_view |= holds_views && held.is_none();
+            held
+        });
+        match found {
+            Some(Some((next, local))) => Ground::Inner(next.page, local),
+            Some(None) if !is_over_view && with(self.page, |page| page.is_window_background(at).ok()) == Some(true) => Ground::Free,
+            _ => Ground::Taken,
+        }
     }
 
     pub fn stand(&self, page: u64, inner: impl Fn(&str) -> Option<Held>) -> Option<Stand> {
@@ -242,7 +314,7 @@ impl Holder {
 
     pub fn pointer(&mut self, pointer: Pointer, at: Point, inner: impl Fn(&str, Point) -> Option<Held>) -> Vec<Step> {
         self.at = at;
-        self.rests = !matches!(pointer, Pointer::Leave | Pointer::Cancel);
+        self.rests = !matches!(pointer, Pointer::Leave | Pointer::Cancel | Pointer::Lost);
         self.keys_to = None;
         let mut steps = Vec::new();
         match pointer {
@@ -264,15 +336,14 @@ impl Holder {
                 self.enter(self.choose(at, &inner), at, &mut steps);
                 let press = Some(self.under.map_or(Press::Outer, Press::Inner));
                 if pointer == Pointer::Press {
-                    self.press = press;
+                    (self.press, self.began) = (press, at);
                 } else {
                     self.right = press;
                 }
                 let step = self.step(self.under, pointer, at);
                 let is_slot_declined = pointer == Pointer::Press && self.under.is_some_and(|held| with(self.page, |page| page.declines_focus_for_identity(held.media).ok()) == Some(true));
-                if !is_slot_declined && !step.at.is_some_and(|at| declines(step.page, at)) {
-                    self.keys = self.under.map_or(Keys::Own, Keys::Inner);
-                    self.keys_to = Some(step.page);
+                if !is_slot_declined {
+                    self.take_keys_by(step);
                 }
                 steps.push(step);
             }
@@ -297,7 +368,7 @@ impl Holder {
                 }
                 steps.push(Step { page: self.page, pointer, at: None });
             }
-            Pointer::Cancel => {
+            Pointer::Cancel | Pointer::Lost => {
                 self.to_press(self.press, pointer, at, &inner, &mut steps);
                 if matches!(self.right, Some(Press::Inner(_))) {
                     self.to_press(self.right, pointer, at, &inner, &mut steps);
@@ -308,6 +379,36 @@ impl Holder {
         steps
     }
 
+    pub fn hand_on(&mut self, from: u64) -> Vec<Step> {
+        self.keys_to = None;
+        let mut steps = Vec::new();
+        let Some(Press::Inner(held)) = self.press else { return steps };
+        if held.page != from {
+            return steps;
+        }
+        let (began, at) = (self.began, self.at);
+        self.reaches_field = false;
+        steps.push(Step { page: held.page, pointer: Pointer::Cancel, at: Some(Point::default()) });
+        self.enter(None, began, &mut steps);
+        self.press = Some(Press::Outer);
+        steps.push(self.step(None, Pointer::Move { held: false }, began));
+        let press = self.step(None, Pointer::Press, began);
+        self.take_keys_by(press);
+        steps.push(press);
+        if at != began {
+            steps.push(self.step(None, Pointer::Move { held: true }, at));
+        }
+        steps
+    }
+
+    fn take_keys_by(&mut self, step: Step) {
+        let declines = |at| (!self.reaches_field && declines_press(step.page, at)) || with(step.page, |page| page.declines_focus_at(at).ok()) == Some(true);
+        if !step.at.is_some_and(declines) {
+            self.keys = self.under.map_or(Keys::Own, Keys::Inner);
+            self.keys_to = Some(step.page);
+        }
+    }
+
     pub fn settle(&mut self, inner: impl Fn(&str, Point) -> Option<Held>) -> Vec<Step> {
         let mut steps = Vec::new();
         if !self.holds() && !self.rests {
@@ -316,9 +417,9 @@ impl Holder {
         let shown = |name: &str| inner(name, Point::default());
         for right in [false, true] {
             let press = if right { self.right } else { self.press };
-            if let Some(Press::Inner(held)) = press && !self.is_shown(held, &shown) {
+            if let Some(Press::Inner(held)) = press && !self.reaches(held, &shown) {
                 *(if right { &mut self.right } else { &mut self.press }) = Some(Press::Gone);
-                steps.push(Step { page: held.page, pointer: Pointer::Cancel, at: Some(Point::default()) });
+                steps.push(Step { page: held.page, pointer: Pointer::Lost, at: Some(Point::default()) });
             }
         }
         if matches!(self.keys, Keys::Inner(held) if !self.is_shown(held, &shown)) {
@@ -334,17 +435,37 @@ impl Holder {
     }
 
     fn choose(&self, at: Point, inner: &impl Fn(&str, Point) -> Option<Held>) -> Option<Inner> {
-        with(self.page, |page| {
-            let targets = pointer::targets(page, at, None, &[])?;
-            if targets.bar.is_some() { return None; }
-            let (next, slot, _) = pointer::inner_at(page, targets.children, |name, slot, local| {
-                let refused = Some((!slot.blocks).then_some(None));
-                let Some(held) = inner(name, local) else { return refused? };
-                if held.passes_through && !pointer::takes_pointer(held.page, local.x, local.y, 0)? { return refused? }
-                Some(Some(held.page))
-            })??;
-            Some(Inner { page: next, media: slot.id })
-        })
+        self.pick(at, inner)?.map(|(held, _)| held)
+    }
+
+    fn pick(&self, at: Point, mut inner: impl FnMut(&str, Point) -> Option<Held>) -> Option<Option<(Inner, Point)>> {
+        let (under, is_whole) = under(self.page, at)?;
+        for (name, media, blocks, local) in under {
+            if let Some(held) = inner(&name, local)
+                && lets(held, local)?
+                && (!held.asks || self.heard.iter().any(|told| told.page == held.page && told.at == local && told.takes))
+            {
+                return Some(Some((Inner { page: held.page, media }, local)));
+            }
+            if blocks { return None; }
+        }
+        is_whole.then_some(None)
+    }
+
+    pub fn heard(&self) -> Vec<Heard> {
+        self.heard.clone()
+    }
+
+    pub fn hear(&mut self, heard: Vec<Heard>) {
+        self.heard = heard;
+    }
+
+    pub fn at(&self) -> Point {
+        self.at
+    }
+
+    pub fn settles(&self) -> Option<Point> {
+        (self.rests && self.press.is_none() && self.right.is_none()).then_some(self.at)
     }
 
     fn enter(&mut self, target: Option<Inner>, at: Point, steps: &mut Vec<Step>) {
@@ -381,10 +502,10 @@ impl Holder {
         match press {
             Some(Press::Gone) => (),
             Some(Press::Inner(held)) => {
-                match self.local(held, at).filter(|_| self.is_shown(held, &|name| inner(name, Point::default()))) {
+                match self.local(held, at).filter(|_| self.reaches(held, &|name| inner(name, Point::default()))) {
                     Some(local) => steps.push(Step { page: held.page, pointer, at: Some(local) }),
                     None => {
-                        steps.push(Step { page: held.page, pointer: Pointer::Cancel, at: Some(Point::default()) });
+                        steps.push(Step { page: held.page, pointer: Pointer::Lost, at: Some(Point::default()) });
                         return Some(Press::Gone);
                     }
                 }
@@ -396,6 +517,18 @@ impl Holder {
 
     fn is_shown(&self, held: Inner, inner: &impl Fn(&str) -> Option<Held>) -> bool {
         inner_slots(self.page).iter().any(|slot| slot.media == held.media && inner(&slot.name).is_some_and(|inner| inner.page == held.page))
+    }
+
+    fn reaches(&self, held: Inner, inner: &impl Fn(&str) -> Option<Held>) -> bool {
+        self.is_shown(held, inner) && !self.is_busy(held.media)
+    }
+
+    fn is_busy(&self, media: InstanceId) -> bool {
+        with(self.page, |page| page.is_busy_identity(media).ok()) == Some(true)
+    }
+
+    pub fn keeps_from(&self, page: u64, inner: impl Fn(&str) -> Option<Held>) -> bool {
+        inner_slots(self.page).iter().any(|slot| inner(&slot.name).is_some_and(|held| held.page == page) && self.is_busy(slot.media))
     }
 
     fn local(&self, held: Inner, at: Point) -> Option<Point> {
@@ -432,7 +565,7 @@ mod tests {
     }
 
     fn held(inner: &[(&str, bool, PointerPage)], name: &str) -> Option<Held> {
-        inner.iter().find(|held| held.0 == name).map(|held| Held { page: held.2.0, passes_through: held.1 })
+        inner.iter().find(|held| held.0 == name).map(|held| Held { page: held.2.0, passes_through: held.1, asks: false })
     }
 
     fn told(page: &'static str, pointer: Pointer, x: f64, y: f64) -> Told {
@@ -643,7 +776,7 @@ mod tests {
         assert_eq!(window.send(DRAG, 40., 100.), [told("outer", DRAG, 40., 100.)]);
         window.send(Pointer::Cancel, 40., 100.);
         window.send(Pointer::RightPress, 40., 100.);
-        assert_eq!(window.gone(), [told("child", Pointer::Cancel, 0., 0.), told("child", Pointer::Leave, 30., 50.), told("outer", HOVER, 40., 100.)]);
+        assert_eq!(window.gone(), [told("child", Pointer::Lost, 0., 0.), told("child", Pointer::Leave, 30., 50.), told("outer", HOVER, 40., 100.)]);
         assert_eq!(window.send(Pointer::RightRelease, 40., 20.), []);
     }
 
@@ -694,11 +827,43 @@ mod tests {
         let mut window = Window::open(EMBEDDED);
         window.send(Pointer::Press, 40., 100.);
         assert_eq!(window.gone(), [
-            told("child", Pointer::Cancel, 0., 0.), told("child", Pointer::Leave, 30., 50.), told("outer", HOVER, 40., 100.),
+            told("child", Pointer::Lost, 0., 0.), told("child", Pointer::Leave, 30., 50.), told("outer", HOVER, 40., 100.),
         ]);
         assert_eq!(window.send(DRAG, 40., 20.), []);
         assert_eq!(window.send(Pointer::Release, 40., 20.), []);
         assert_eq!(window.send(HOVER, 40., 20.), [told("outer", HOVER, 40., 20.)]);
+    }
+
+    #[test]
+    fn a_held_press_goes_to_the_page_around_once() {
+        let mut window = Window::open(EMBEDDED);
+        window.send(Pointer::Press, 40., 100.);
+        window.send(DRAG, 40., 20.);
+        let child = window.inner[0].2.0;
+        let steps = window.holder.hand_on(child);
+        assert_eq!(window.named(steps), [
+            told("child", Pointer::Cancel, 0., 0.), told("child", Pointer::Leave, 30., 50.),
+            told("outer", HOVER, 40., 100.), told("outer", Pointer::Press, 40., 100.), told("outer", DRAG, 40., 20.),
+        ]);
+        assert_eq!(window.holder.keys_to(), Some(window.page.0));
+        assert_eq!(window.holder.hand_on(child), []);
+        assert_eq!(window.send(DRAG, 40., 110.), [told("outer", DRAG, 40., 110.)]);
+        assert_eq!(window.send(Pointer::Release, 40., 20.), [told("outer", Pointer::Release, 40., 20.)]);
+    }
+
+    #[test]
+    fn only_the_page_that_holds_a_press_can_hand_it_on() {
+        let mut window = Window::open(EMBEDDED);
+        let (outer, child) = (window.page.0, window.inner[0].2.0);
+        assert_eq!(window.holder.hand_on(child), []);
+        window.send(Pointer::Press, 40., 100.);
+        assert_eq!(window.holder.hand_on(outer), []);
+        assert_eq!(window.holder.hand_on(child + 1000), []);
+        assert_eq!(window.send(DRAG, 40., 20.), [told("child", DRAG, 30., -30.)]);
+        window.send(Pointer::Release, 40., 20.);
+        assert_eq!(window.holder.hand_on(child), []);
+        window.send(Pointer::Press, 40., 20.);
+        assert_eq!(window.holder.hand_on(child), []);
     }
 
     fn slide(source: &str, flags: i64, times: &[f64]) -> Window {

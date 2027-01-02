@@ -39,7 +39,6 @@ public protocol LoomRenderWindow: AnyObject {
     var isOccluded: Bool { get }
     var isFullScreen: Bool? { get }
     var visibleScreenFrame: CGRect? { get }
-    var pointer: PointerCapture { get }
     var frameScreen: LoomFrameScreen? { get }
     var announcements: Announcements { get set }
     var typing: LoomTyping { get }
@@ -68,7 +67,6 @@ public extension LoomRenderWindow {
     var isOccluded: Bool { loom_window_hidden(id) }
     var isFullScreen: Bool? { nil }
     var visibleScreenFrame: CGRect? { nil }
-    var pointer: PointerCapture { .system }
     var frameScreen: LoomFrameScreen? { nil }
     var interfaceScale: CGFloat { 1 }
     internal func grid(density: CGFloat) -> LoomInterfaceScale { LoomInterfaceScale(factor: interfaceScale, density: density) }
@@ -138,12 +136,14 @@ extension RenderWindows {
     public static func redraw(_ window: LoomHostWindow, reason: UInt32 = 42) {
         if let host = all.first(where: { $0.stage?.window === window }) {
             _ = loom_host_redraw_window(host.id, .init(), reason)
+            host.stage?.followTree()
         } else if (window as? LoomViewWindow)?.system != nil {
             redraw(reason: reason)
         }
     }
 
     public static func redraw(reason: UInt32 = 43) {
+        all.forEach { $0.stage?.followTree() }
         guard all.count > 1 else { return current.redraw(reason) }
         for window in all { window.whenOpen { current.redraw(reason) } }
     }

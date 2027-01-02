@@ -1,7 +1,7 @@
 use super::{Measurements, PageHandle, commands::{control, sign, typing}, find, frame, input::*, library, program::Asked, surface};
 use loom_runtime::{
     layout::page::PageLayout,
-    page::Surface,
+    page::{SceneEvent, Surface},
     controls::{
         input_keys::{System, code},
         native_scroll::{self, Clock, Wheel},
@@ -18,7 +18,7 @@ use loom_runtime::{
     },
     display::Sign,
     model::Frame,
-    session::Input,
+    session::{Event, Input},
 };
 use loom_motion::{Phase as GesturePhase, ScrollEvent};
 use std::sync::OnceLock;
@@ -103,6 +103,7 @@ fn own_host(page: &loom_runtime::page::Page<'_>) -> Option<&'static TypingHost> 
 
 /// Set by a host that asks the document's `fieldKey` and `paste` handlers itself, as the desktop host does.
 const DOCUMENT_ASKED: u32 = 1 << 30;
+static FOCUS_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// What the menu is about: a field of this page or of a page it hosts, or text that is shown.
 enum MenuTarget {
@@ -1229,6 +1230,25 @@ pub(super) fn hover_of_held_move(page: &loom_runtime::page::Page<'_>, point: Poi
     (!page.is_reordering()).then_some(Control::Hover { point, leave_local: None, content_changed: false })
 }
 
+pub(super) fn scene_input_of(page: &mut loom_runtime::page::Page<'_>, event: Control<'_>) -> Option<Vec<SceneEvent>> {
+    match event {
+        Control::ClickPress { point, .. } => page.scene_input(0, point),
+        Control::MovePress { point, .. } => page.scene_input(1, point),
+        Control::Release { point, cancelled, .. } => page.scene_input(if cancelled { 8 } else { 2 }, point),
+        Control::CancelPress => page.scene_input(8, Point::default()),
+        _ => return Some(Vec::new()),
+    }
+    .ok()
+}
+
+pub(super) fn scene_args(scene: &[SceneEvent]) -> Vec<[Input<'_>; 4]> {
+    scene.iter().map(|(_, id, [x, y, z, _])| [Input::Text(id), Input::Double(*x), Input::Double(*y), Input::Double(*z)]).collect()
+}
+
+pub(super) fn scene_handlers<'a>(scene: &[SceneEvent], args: &'a [[Input<'a>; 4]]) -> Vec<Event<'a>> {
+    scene.iter().zip(args).filter_map(|((name, _, _), args)| (!name.is_empty()).then_some(Event::Handler(name, args))).collect()
+}
+
 pub(super) fn second_click(page: &loom_runtime::page::Page<'_>, row: &[Input<'_>]) -> Option<Control<'static>> {
     match *row {
         [Input::Int(1), x, y, _, Input::Bool(false), Input::Int(2)] if page.lifted_row_hole().is_none() && !page.holds_body() && !page.holds_scene() => {
@@ -1428,6 +1448,8 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
         &[Input::Int(control::CANCEL_SCROLL)] => Control::CancelScroll,
         &[Input::Int(control::OVERHEARD), Input::Bool(only)] => Control::Overheard(only),
         &[Input::Int(control::CANCEL_PINCHES)] => Control::CancelPinches,
+        &[Input::Int(control::DROP_HOLD)] => Control::DropHold,
+        &[Input::Int(control::KEEPS_FOCUS)] => Control::HostPress { keeps_focus: true },
         &[Input::Int(control::BAR_PRESS), x, y] => Control::BarPress { point: point(x, y)? },
         &[Input::Int(control::LIFT_SPEED), x, y] => Control::LiftSpeed { velocity: point(x, y)? },
         &[Input::Int(control::DROP_SWIPE)] => Control::DropSwipe,
@@ -1541,6 +1563,9 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
             let window = point(wx, wy)?;
             let modifiers = integer(mods)?;
             let mut surface = surface(*settings)?;
+            if super::keeps_app_words(*settings) {
+                super::keep_host_words(&mut surface, guard.as_ref()?.surface);
+            }
             let pause = super::loop_pause(*settings)?;
             let rows = list(*inputs)?;
             if rows.is_empty() || rows.len() > 32 {
@@ -1559,7 +1584,9 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                 let reset = surface.resources != live.surface.resources;
                 let total = live.metrics.size_with(&updates, reset)?;
                 live.library.replace(library::Replies::read(replies)?)?;
-                live.page.set_loop_pause(pause);
+                if !super::keeps_app_words(*settings) {
+                    live.page.set_loop_pause(pause);
+                }
                 live.metrics.install(updates, reset, total);
                 let asked = modifiers & DOCUMENT_ASKED != 0 || super::code::leaves_key(live, &input);
                 live.page.set_host_asked_document(asked);
@@ -1567,8 +1594,12 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                     live.selection = None;
                     live.page.mark_text(None, Vec::new());
                 }
+                let finds = matches!(input, Typed::Find(..));
                 let answer = typed_reply(live, input, surface, report);
                 live.page.set_host_asked_document(false);
+                if finds && answer.as_deref().and_then(|answer| answer.get(4)).is_some_and(|flags| flags & 1 != 0) {
+                    live.focus_call = FOCUS_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                }
                 live.drag_revision = None;
                 if answer.is_none() {
                     *guard = None;
@@ -1677,7 +1708,9 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
             let reset = surface.resources != live.surface.resources;
             let total = live.metrics.size_with(&updates, reset)?;
             live.library.replace(library::Replies::read(replies)?)?;
-            live.page.set_loop_pause(pause);
+            if !super::keeps_app_words(*settings) {
+                live.page.set_loop_pause(pause);
+            }
             live.metrics.install(updates, reset, total);
             if events.iter().any(|input| matches!(input.event, Control::Traverse { .. })) {
                 live.page.set_typing_system(SYSTEM);
@@ -1712,12 +1745,19 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                 live.metrics.pointer_hit = live.hosted_press(&events);
             }
             if clicked && !overheard { live.prepare_selection(); }
+            let mut scene = Vec::new();
+            for input in events.iter().filter(|_| program && !under_menu && !overheard) {
+                scene.extend(scene_input_of(&mut live.page, input.event)?);
+            }
+            changed |= !scene.is_empty();
+            let args = scene_args(&scene);
+            let handlers = scene_handlers(&scene, &args);
             let revision = loop {
                 let tap = |_, local: Option<Point>, _| Tap { local: local.unwrap_or_default(), window, modifiers };
                 let result = if retry {
                     live.page.retry_hover(events[0], surface, &mut live.metrics, tap)
                 } else {
-                    live.page.step_inputs(&[], &events, surface, &mut live.metrics, tap)
+                    live.page.step_inputs(&handlers, &events, surface, &mut live.metrics, tap)
                 };
                 let Ok((snap, changes)) = result else {
                     *guard = None;
@@ -1800,7 +1840,8 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
             }
             let mut w = frame::Writer(Vec::with_capacity(10 + 5 * looks.len()));
             w.put(b"LPU1")?;
-            w.byte(u8::from(consumed) | u8::from(row_took_press) << 2)?;
+            let turned = live.page.take_user_turned() && program && events.iter().any(|input| matches!(input.event, Control::Wheel { .. }));
+            w.byte(u8::from(consumed) | u8::from(row_took_press) << 2 | u8::from(turned) << 3)?;
             let looks_changed = looks.iter().any(|(tag, _)| *tag == 0);
             w.count(looks.len())?;
             for (tag, instance) in looks {
@@ -7851,6 +7892,8 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(flags(), 0);
         let cleared = || crate::page::queries::query(id, &[Text("cleared")]).unwrap();
         assert_eq!(cleared(), 0u32.to_le_bytes());
+        let typed = || crate::with_page_snapshot(id, |s| s.session.values().text(s.session.state()[1]).unwrap().to_owned()).unwrap();
+        assert_eq!(typed(), "bob");
         {
             let handle = find::<PageHandle>(id).unwrap();
             let mut guard = handle.lock().unwrap();
@@ -7864,6 +7907,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(flags(), 64);
         assert_eq!(cleared()[..4], 1u32.to_le_bytes());
         assert_eq!(flags(), 0);
+        assert_eq!(typed(), "");
         assert!(crate::free(id));
     }
 
@@ -9201,6 +9245,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert!(is_open(id));
         type_field(id, Typed::Text("s"));
         assert_eq!(field_state(id).0, "word");
+        assert_eq!(crate::with_page_snapshot(id, |s| s.edit_menus[1].unwrap().menu.selected.map(|row| s.edit_menus[1].unwrap().menu.rows[row].title.clone())).unwrap().as_deref(), Some("Select All"));
         wheel();
         assert_eq!(top(), before);
         assert!(is_open(id));
@@ -12824,6 +12869,58 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(slot(standalone, 1), "press:,scroll:began,scroll:cancelled,");
         assert_eq!(slot(standalone, 0), "began:0,changed:20,ended:20,");
         assert!(crate::free(standalone));
+    }
+
+    #[test]
+    fn a_led_page_marks_the_wheel_that_turns_a_list_or_a_pager() {
+        use Input::{Bool, Double, Int, List, Null};
+        let cases = [
+            ("ScrollView { Rect().frame(width: 200, height: 1000) }", 0., -20., &[0][..], true),
+            ("ScrollView { Rect().frame(width: 200, height: 1000) }", 0., 20., &[0][..], false),
+            ("ScrollView(.horizontal) { Rect().frame(width: 900, height: 200) }", -20., 0., &[0][..], false),
+            ("state page = 0\nPager(selection: $page) { Rect(); Rect(); Rect() }", -200., 0., &[1, 2][..], true),
+        ];
+        for (source, dx, dy, phases, turned) in cases {
+            let id = hosted(&format!("{source}.fillWidth().fillHeight()"));
+            let surface = [Int(200), Int(200), Double(3.), Int(1), Int(1), Int(4096 | 2), Null, Int(1)];
+            requested(id, &[Input::Text("render"), List(&surface), List(&[])]);
+            let mut marked = false;
+            for &phase in phases {
+                let wheel = [Int(3), Double(100.), Double(100.), Double(dx), Double(dy), Int(phase), Int(0), Bool(phase != 0), Int(0), Bool(false)];
+                let told = crate::page::program::input_page(id, &[List(&surface), List(&[]), List(&[Double(100.), Double(100.), Int(0), Bool(true)]), List(&[List(&wheel)])]).unwrap();
+                marked |= told[4] & 8 != 0;
+            }
+            assert_eq!(marked, turned, "{source} {dx} {dy}");
+            let told = crate::page::program::input_page(id, &[List(&surface), List(&[]), List(&[Double(100.), Double(100.), Int(0), Bool(true)]), List(&[List(&[Int(15), Double(50.), Double(50.)])])]).unwrap();
+            assert_eq!(told[4] & 8, 0, "{source} a click");
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
+    fn a_context_click_and_a_mirrored_wheel_reach_the_document_handlers() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+        let id = hosted(
+            r#"
+            state live = ""
+            state inputs = ""
+            on liveScroll(phase, y, id, t) { if phase == "began" { live += phase + ":" + str(id == null) + ":" + str(t) } }
+            on windowInput(kind, dx) { inputs += kind + ":" + str(dx) + "," }
+            ScrollView { Rect().frame(width: 200, height: 1000) }.fillWidth().fillHeight()
+        "#,
+        );
+        let surface = [Int(200), Int(200), Double(3.), Int(1), Int(1), Int(4096 | 2), Null, Int(1)];
+        requested(id, &[Text("render"), List(&surface), List(&[])]);
+        let wheel = [Int(3), Double(100.), Double(100.), Double(7.), Double(-20.), Int(0), Int(0), Bool(false), Int(0), Bool(false)];
+        for event in [&[Int(15), Double(50.), Double(50.)][..], &wheel] {
+            let packet = [List(&surface), List(&[]), List(&[Double(100.), Double(100.), Int(0), Bool(true)]), List(&[List(event)])];
+            let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
+            assert_eq!(answer.state, crate::DONE);
+            assert!(crate::free(answer.id));
+        }
+        assert_eq!(slot(id, 1), "menu:0,scroll:-7,");
+        assert_eq!(slot(id, 0), "began:true:3");
+        assert!(crate::free(id));
     }
 
     #[test]

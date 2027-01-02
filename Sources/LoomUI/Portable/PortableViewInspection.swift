@@ -247,7 +247,7 @@ public extension LoomView {
         switch event.eventKind {
         case .primaryDown, .primaryDragged, .primaryUp: return pluginTakes(event) || onHostPrimaryPointer?(event, point) == true
         case .secondaryDown, .secondaryUp: return onHostSecondaryPointer?(event, point) == true
-        case .scroll: return takesWheel(event) || shouldScroll?(event) == false
+        case .scroll: return takesWheel(event) || shouldScroll?(event) == false && (event.hasPreciseScrollingDeltas || !hearsWheelInDocument(event))
         default: return false
         }
     }

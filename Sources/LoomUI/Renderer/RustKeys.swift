@@ -62,6 +62,10 @@ extension Screen {
 
     @discardableResult
     func findRustField(_ target: Value, _ found: Int) -> Bool {
+        if isLed {
+            defer { askAgain() }
+            return hostedPage?.send([[.int(16), target, .int(found)]], at: .zero, modifiers: 0) != nil
+        }
         let typing = typing
         if found == 0, typing.typist === self, let field = typing.field.identity?.asList?[1], field == target { return true }
         let last = Self.rustTypist
@@ -77,10 +81,14 @@ extension Screen {
     private static var wantedSelectsAll = false
     var waitsForInput: Bool { Self.wantedInput.map { e in !drawsRustPage && runtime.root.map { e.isShown(in: $0) } == true } == true }
 
-    func forgetWantedInput() { Self.wantedInput = nil }
+    func forgetWantedInput() { if Self.wantedInput.map(isShown) == true { Self.wantedInput = nil } }
 
     @discardableResult
     func openInput(_ e: Element, selectAll: Bool = false) -> Bool {
+        if isLed {
+            guard !e.style.disabled, let id = hostedPage?.handles([e]).first?.id else { return false }
+            return findRustField(.int(id), selectAll ? 1 : 0)
+        }
         if !drawsRustPage, Self.wantedInput === e, !selectAll { return true }
         Self.wantedInput = nil
         if rustFieldElement === e, !selectAll { return true }
@@ -208,12 +216,6 @@ extension Screen {
         Self.pressesRustField = sendRust([[.int(16), .null, .double(Double(p.x)), .double(Double(p.y)), .int(clicks), .bool(modifiers & 1 != 0)]])
         if Self.pressesRustField { (wantedFocus, leavesRust) = (nil, false) }
         return Self.pressesRustField
-    }
-
-    func dragRustEntry(_ p: CGPoint, modifiers: UInt32) {
-        let typing = typing
-        guard Self.pressesRustField, typing.typesEntry, typing.typist === self else { return }
-        sendRust([[.int(21), .double(Double(p.x)), .double(Double(p.y)), .bool(modifiers & 1 != 0)]])
     }
 
     private func leaveRustField() {

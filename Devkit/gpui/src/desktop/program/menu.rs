@@ -24,9 +24,14 @@ impl Page {
     fn field_under(&self, at: [f64; 2]) -> Option<i64> {
         let found = with_page(self.0.id, |page| {
             let field = FIELDS.iter().find_map(|&kind| page.field_at(kind as u8, spot(at)).ok()?)?;
+            let mut is_uncovered = false;
+            let _ = page.visit_uncovered_hits(spot(at), |_| true, |hit, session, _| {
+                is_uncovered |= session.instances().get(hit.instance as usize).is_some_and(|node| node.identity.0 == field);
+                Some(())
+            });
             let (_, menu) = page.menu_hits(spot(at), None).ok()?;
             let owner = menu.and_then(|hit| Some(page.snapshot().ok()?.session.instances().get(hit.instance as usize)?.identity.0));
-            (owner != Some(field)).then_some(field as i64)
+            (is_uncovered && owner != Some(field)).then_some(field as i64)
         });
         found?
     }
@@ -50,7 +55,7 @@ impl Page {
                     self.type_row(&[Input::Int(typing::FOCUS), Input::Int(field), Input::Int(0)]);
                 }
             }
-            self.open_edits(at);
+            self.open_edits(at, true);
             return true;
         }
         let [x, y] = point(at);
@@ -91,7 +96,7 @@ impl Page {
     pub(super) fn open_menu_at_caret(&self) {
         let caret = self.0.hands.caret.get();
         if self.0.hands.editor().is_some() {
-            return self.open_edits([caret[0], caret[1] + caret[3]]);
+            return self.open_edits([caret[0], caret[1] + caret[3]], false);
         }
         if let Some(at) = self.focused_middle() {
             let [x, y] = point(at);
@@ -104,22 +109,26 @@ impl Page {
             let focused = page.focused_identity()?;
             let instance = page.snapshot().ok()?.session.instances().iter().position(|instance| instance.identity == focused)?;
             let frame = page.visible_frame(instance as u32, None, Some(0.)).ok()??;
-            Some([frame.x + frame.width / 2., frame.y + frame.height / 2.])
+            let (drawn, whole) = (page.drawn_frame(instance as u32).ok()?, page.inspected_frame_in(instance as u32, None).ok()?);
+            let middle = |start: f64, length: f64| start + length / 2.;
+            Some([
+                middle(frame.x, frame.width) + middle(drawn.x, drawn.width) - middle(whole.x, whole.width),
+                middle(frame.y, frame.height) + middle(drawn.y, drawn.height) - middle(whole.y, whole.height),
+            ])
         });
         middle.flatten()
     }
 
-    fn open_edits(&self, at: [f64; 2]) {
-        let offer = with_page(self.0.id, |page| {
-            let field = page.focused_identity()?;
-            page.edit_offer(field, page.field_edit()?, None).ok()
-        });
-        if let Some(offer) = offer.flatten() {
+    fn open_edits(&self, at: [f64; 2], is_pointed: bool) {
+        if self.open_correction(at, is_pointed) {
+            return;
+        }
+        if let Some(offer) = with_page(self.0.id, |page| page.field_offer(None, None).ok()).flatten() {
             self.show_menu(at, offer, None);
         }
     }
 
-    fn show_menu(&self, at: [f64; 2], offer: EditOffer, copied: Option<(Vec<u64>, String)>) {
+    pub(super) fn show_menu(&self, at: [f64; 2], offer: EditOffer, copied: Option<(Vec<u64>, String)>) {
         let Some((host, shown_at)) = self.menu_host(at) else { return };
         let is_of_field = copied.is_none();
         host.0.hands.copied.replace(copied.map(|(made_of, text)| (self.0.id, made_of, text)));
@@ -140,7 +149,7 @@ impl Page {
         host.changed();
     }
 
-    fn menu_host(&self, at: [f64; 2]) -> Option<(Self, [f64; 2])> {
+    pub(super) fn menu_host(&self, at: [f64; 2]) -> Option<(Self, [f64; 2])> {
         if !self.0.is_inner {
             return Some((self.clone(), at));
         }
@@ -148,6 +157,11 @@ impl Page {
         host.place_inner();
         let [x, y, ..] = self.0.hands.stand.get()?.out([at[0], at[1], 0., 0.]);
         Some((host, [x, y]))
+    }
+
+    pub(super) fn close_edits(&self) {
+        with_page(self.0.id, |page| page.close_edit_menu());
+        self.changed();
     }
 
     pub(super) fn point_at_menu(&self, kind: u32, at: [f64; 2]) {
@@ -209,7 +223,7 @@ impl Page {
             EditCommand::SelectAll => self.key("a", EDITS),
             EditCommand::Delete => self.key("delete", 0),
             EditCommand::Paste => window::loom_host_paste(false),
-            _ => (),
+            command => self.correct(command),
         }
     }
 }

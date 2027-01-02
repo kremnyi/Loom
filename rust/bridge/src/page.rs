@@ -36,6 +36,8 @@ mod code_tests;
 #[cfg(test)]
 mod disabled_tests;
 #[cfg(test)]
+mod swipe_rule_tests;
+#[cfg(test)]
 mod state_tests;
 #[cfg(test)]
 mod document_tests;
@@ -71,6 +73,7 @@ mod pins;
 mod pointer;
 pub(crate) mod holder;
 pub(crate) mod pointer_lock;
+pub(crate) mod press_pass;
 mod popovers;
 mod row_ways;
 pub(crate) mod navigation;
@@ -135,6 +138,7 @@ struct LivePage {
     calls: Option<Vec<program::PageCall>>,
     seat: Option<program::Seat>,
     stirs: u64,
+    focus_call: u64,
     art: queries::Art,
     presented: Option<u64>,
     shown_rects: Vec<queries::ShownRect>,
@@ -366,6 +370,7 @@ impl LivePage {
             shown: (f64::NAN, 0.),
             carried: None,
             stirs: 0,
+            focus_call: 0,
         })
     }
 
@@ -415,7 +420,7 @@ pub fn media_played(id: u64, instance: u32, event: loom_motion::MediaEvent) {
 }
 
 pub use pointer::{window_finger, window_pointer, window_scroll};
-pub use holder::{Ground, Held, Holder, Offer, Pointer, Roll, Slot, Stand, Step, holds_slot, inner_slots, keeps_wheel, place_spoken, scroll_places};
+pub use holder::{Ground, Held, Holder, Offer, Pointer, Roll, Slot, Stand, Step, ask_hits, ask_shapes, declines_press, forget_shapes, holds_slot, inner_slots, keeps_wheel, place_spoken, scroll_places};
 
 type PageHandle = Mutex<Option<Box<LivePage>>>;
 
@@ -541,10 +546,20 @@ fn indicator(value: Input<'_>) -> Option<Option<loom_runtime::controls::scroll::
     Some(Some(style).filter(|style| style.valid()))
 }
 
+fn keeps_app_words(value: Input<'_>) -> bool {
+    matches!(list(value).and_then(|all| all.get(8)), Some(Input::Bool(true)))
+}
+
+fn keep_host_words(surface: &mut Surface, host: Surface) {
+    (surface.fields, surface.indicator, surface.draws_below, surface.overflows_viewport) = (host.fields, host.indicator, host.draws_below, host.overflows_viewport);
+    (surface.button_feedback, surface.app_pointer, surface.never_key, surface.gives_outlines) = (host.button_feedback, host.app_pointer, host.never_key, host.gives_outlines);
+    (surface.raises_thumbs, surface.hosts_glass, surface.row_keep, surface.resources) = (host.raises_thumbs, host.hosts_glass, host.row_keep, host.resources);
+}
+
 fn insets(value: Input<'_>) -> Option<Option<[f64; 2]>> {
     match list(value)?.get(8..)? {
         &[] => Some(None),
-        &[Input::Null, Input::Null, ref extra @ ..] if (1..=7).contains(&extra.len()) => Some(None),
+        &[Input::Null | Input::Bool(true), Input::Null, ref extra @ ..] if (1..=7).contains(&extra.len()) => Some(None),
         &[top, bottom, ref extra @ ..] if extra.len() <= 7 => Some(Some([number(top)?, number(bottom)?])),
         _ => None,
     }
@@ -4905,6 +4920,40 @@ ZStack(alignment: .topLeading) {
         }
         change_slot(id, 0.3, Input::Int(60));
         assert_ne!(check(id, 0)[9..], before[9..]);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_fade_raises_the_revision_up_to_its_last_frame_and_a_still_page_keeps_it() {
+        let id = test_page("state dim = false\nRect().frame(width: 20, height: 10).opacity(dim ? 0.25 : 1).animation(duration: 0.5, curve: \"linear\")");
+        let at = |now: f64| {
+            let packet = [&b"LPI0"[..], &now.to_le_bytes()].concat();
+            assert_eq!(step(id, Some(&packet), Output::Advance).state, crate::DONE);
+            with_page_snapshot(id, |s| s.revision).unwrap()
+        };
+        let still = at(0.1);
+        assert_eq!(at(0.2), still);
+        change_slot(id, 0.3, Input::Bool(true));
+        let fading: Vec<_> = [0.4, 0.5, 0.6, 0.7, 0.9].map(at).into();
+        assert!(still < fading[0] && fading.windows(2).take(4).all(|pair| pair[0] < pair[1]), "{still} {fading:?}");
+        let rest = at(1.0);
+        assert_eq!([at(1.1), at(1.2)], [rest; 2]);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_turning_spinner_raises_the_page_revision_and_keeps_that_of_its_slots() {
+        let id = test_page("Spinner()");
+        let at = |now: f64| {
+            let packet = [&b"LPI0"[..], &now.to_le_bytes()].concat();
+            assert_eq!(step(id, Some(&packet), Output::Advance).state, crate::DONE);
+            let slots = super::queries::query(id, &[Input::Text("slotsRevision")]).unwrap();
+            (with_page_snapshot(id, |s| s.revision).unwrap(), u64::from_le_bytes(slots.try_into().unwrap()))
+        };
+        let (first, slots) = at(0.5);
+        let turned = [at(1.0), at(1.5), at(2.0)];
+        assert!(turned[2].0 > first, "{first} {turned:?}");
+        assert_eq!(turned.map(|turn| turn.1), [slots; 3]);
         assert!(crate::free(id));
     }
 

@@ -36,6 +36,8 @@ pub mod control {
     pub const PAGER_WHEEL: i64 = 29;
     pub const OVERHEARD: i64 = 34;
     pub const CANCEL_PINCHES: i64 = 35;
+    pub const KEEPS_FOCUS: i64 = 36;
+    pub const DROP_HOLD: i64 = 37;
 }
 
 pub mod typing {

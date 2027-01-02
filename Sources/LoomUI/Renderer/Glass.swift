@@ -32,6 +32,5 @@ public enum GlassSetting {
 }
 
 public enum GlassHost {
-    public static var scale = 2.0
     public static var capturing = false
 }

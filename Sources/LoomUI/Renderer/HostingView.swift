@@ -8,7 +8,6 @@ extension Screen: LoomScrollSurface {
     func hostInHitShape(_ e: Element, _ p: CGPoint) -> Bool { hostingView?.inHitShape(e, p) ?? e.inHitShape(p) }
     var ignoresPointer: Bool { hostingView.map { $0.window == nil || sequence(first: $0 as LoomHostView, next: \.superview).contains { !$0.userInteractionEnabled } } == true }
     func beforePress(_ p: CGPoint) -> CGPoint { hostingView?.placeBeforePress(p) ?? p }
-    var hostBounces: Bool { hostingView?.scrollElasticity != LoomScrollElasticity.none }
     var hostRow: Element? { hostingView?.accessibilityRow }
     var hostRaiseFlags: Value { hostingView.map { .int($0.raiseFlags) } ?? .null }
     func hostTakesRaised(_ p: CGPoint, over scroll: Int) -> Bool { hostingView?.takesRaisedPress(at: p, over: scroll) == true }
@@ -25,7 +24,6 @@ extension Screen: LoomScrollSurface {
     }
     func checksWindowPointer(_ e: Element) -> Bool { hostingView?.checksWindowPointer(e) == true }
     func pressedHit(_ e: Element, at p: CGPoint) -> CGPoint? { hostingView.map { $0.pressedHit(e, at: p) } ?? hit(p, { $0 === e })?.local }
-    func passSecondary() { LoomPortableInput.shared.currentEvent.map { hostingView?.nextResponder?.rightMouseDown(with: $0) } }
     func windowPointerHit(_ e: Element, at p: CGPoint) -> CGPoint? {
         hostingView.flatMap { $0.windowPointerHit(e, in: $0.window, at: $0.convert(p, to: nil))?.local }
     }

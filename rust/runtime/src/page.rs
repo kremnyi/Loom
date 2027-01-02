@@ -263,6 +263,7 @@ struct Interaction {
     text_action_hover: crate::controls::text_actions::TextActionHover,
     revision: Option<u64>,
     missed: Vec<InstanceId>,
+    passed: Vec<InstanceId>,
     rich_text: Option<(u64, u32, bool)>,
     resting: crate::controls::tooltip::RestingPointer,
     typing: Option<crate::controls::typing::Typing>,
@@ -316,6 +317,7 @@ pub struct Page<'doc> {
     segment_wheel: Option<Box<SegmentsWheel>>,
     strip_wheel: StripWheel,
     turned_strip: Option<InstanceId>,
+    user_turned: bool,
     strip_stretch: Stretch,
     strip_move: Option<(InstanceId, f64, f64)>,
     host_focus: Option<InstanceId>,
@@ -334,6 +336,7 @@ pub struct Page<'doc> {
     resources: u64,
     fonts: u64,
     revision: u64,
+    repainted: u64,
     failed: bool,
     retries: bool,
     reports_edits: bool,
@@ -753,6 +756,7 @@ impl<'doc> Page<'doc> {
             segment_wheel: None,
             strip_wheel: StripWheel::default(),
             turned_strip: None,
+            user_turned: false,
             strip_stretch: Stretch::default(),
             strip_move: None,
             host_focus: None,
@@ -773,6 +777,7 @@ impl<'doc> Page<'doc> {
             resources: 0,
             fonts: 0,
             revision: 0,
+            repainted: 0,
             failed: false,
             retries: false,
             reports_edits: config.exits == Exits::Hosted,
@@ -1414,7 +1419,7 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn lies_on_open_row(&mut self, point: Point, slide: Option<Scroll>) -> Result<bool> {
-        let row = self.layout.active_row().and_then(|(element, size, offset)| Some((self.layout.instance(element)?, size, offset)));
+        let row = self.layout.active_row().filter(|_| self.layout.wants_open_row()).and_then(|(element, size, offset)| Some((self.layout.instance(element)?, size, offset)));
         let Some((instance, size, offset)) = row else { return Ok(false) };
         self.after_slide(slide, |controls, scene, _| controls.lies_on_row(scene, instance, size, offset, point))
     }
@@ -1515,6 +1520,12 @@ impl<'doc> Page<'doc> {
 
     pub fn set_looks_ahead(&mut self, on: bool) {
         self.looks_ahead = on;
+    }
+
+    pub fn host_words(&self) -> ([bool; 5], [f64; 2], usize, LoopPause) {
+        let layout = &self.layout;
+        let flags = [layout.tabs.flat, layout.tabs.turns_motion, layout.lifts_over_media, self.looks_ahead, layout.layer_emitters];
+        (flags, layout.scrollers.insets, layout.host_row_count(), self.loop_pause.clone())
     }
 
     pub fn set_flat_tabs(&mut self, flat: bool) {
@@ -1675,6 +1686,14 @@ impl<'doc> Page<'doc> {
             .or_else(|| self.interaction.as_ref()?.controls.running_glide())
     }
 
+    pub fn held_scroll(&self) -> Option<crate::identity::InstanceId> {
+        let controls = &self.interaction.as_ref()?.controls;
+        if !controls.fingers_scroll(self.surface.now) {
+            return None;
+        }
+        controls.glide_owner().or_else(|| Some(self.session.instances().get(controls.wheel_owner? as usize)?.identity))
+    }
+
     pub fn flies_past(&self, instance: Option<u32>, now: f64) -> bool {
         let Some(scroll) = self.interaction.as_ref().and_then(|state| state.controls.passing_fling(now)) else { return false };
         let element = |at: u32| self.layout.element(at as usize).filter(|&e| e != crate::layout::tree::NIL);
@@ -1822,7 +1841,12 @@ impl<'doc> Page<'doc> {
             self.layout.release_row(scroll);
             if !answer.join {
                 self.layout.cancel_scroll(scroll);
-                if let Some(interaction) = &mut self.interaction { interaction.controls.stop_fling(InstanceId(order.owner)); }
+                if let Some(interaction) = &mut self.interaction {
+                    interaction.controls.stop_fling(InstanceId(order.owner));
+                    if interaction.controls.glide_owner() == Some(InstanceId(order.owner)) {
+                        interaction.controls.stop_glide();
+                    }
+                }
             }
         }
         answer
@@ -2266,6 +2290,12 @@ impl<'doc> Page<'doc> {
                 .and_then(|parent| remap.get(parent as usize).copied().filter(|&mapped| mapped != u32::MAX));
         }
         visible
+    }
+
+    pub fn is_capturing(&self) -> bool { self.surface.capturing }
+
+    pub fn slots_revision(&self) -> Result<u64> {
+        Ok(self.revision()? - self.repainted)
     }
 
     pub fn revision(&self) -> Result<u64> {
@@ -3427,6 +3457,12 @@ impl<'doc> Page<'doc> {
         state.missed = layers;
     }
 
+    pub fn let_through(&mut self, layers: Vec<InstanceId>) {
+        let state = self.interaction.get_or_insert_with(Box::default);
+        state.view.restore_missed();
+        state.passed = layers;
+    }
+
     pub fn check_press_target(&mut self, window: bool, topmost: bool) {
         if let Some(state) = &mut self.interaction {
             state.controls.check_press_target(window, topmost);
@@ -4244,6 +4280,13 @@ impl<'doc> Page<'doc> {
         })
     }
 
+    pub fn is_busy_identity(&mut self, identity: InstanceId) -> Result<bool> {
+        self.sync_controls()?;
+        let Some(instance) = self.layout.mounted_instance(identity) else { return Ok(false) };
+        let targets = self.interaction.as_ref().ok_or(Error::PageFault)?.view.targets();
+        Ok(targets.get(instance as usize).is_some_and(|target| target.control.busy))
+    }
+
     pub fn shows_busy(&mut self) -> Result<bool> {
         self.speech.is_busy(&self.session)
     }
@@ -4469,7 +4512,8 @@ impl<'doc> Page<'doc> {
         let edit = typed.map(|typing| typing.editor.edit.clone());
         let empty = TextEdit::new("", 0, false);
         let at = self.session.instances().iter().position(|node| node.identity == field).ok_or(Error::InvalidReference)?;
-        if edit.is_none() && !self.is_code(at as u32) {
+        let is_locked = self.interaction.as_ref().and_then(|state| state.view.targets().get(at)).is_none_or(|target| target.control.disabled);
+        if edit.is_none() && (is_locked || !self.is_code(at as u32)) {
             return Err(Error::InvalidReference);
         }
         self.edit_offer(field, edit.as_ref().unwrap_or(&empty), correction)
@@ -4592,6 +4636,7 @@ impl<'doc> Page<'doc> {
             return Ok(());
         }
         self.failed = true;
+        self.layout.holds_openings = true;
         let result = catch_unwind(AssertUnwindSafe(|| {
             self.sync_controls()?;
             let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
@@ -4607,6 +4652,7 @@ impl<'doc> Page<'doc> {
             Ok(())
         }))
         .unwrap_or(Err(Error::PageFault));
+        self.layout.holds_openings = false;
         self.settle(&result);
         result
     }
@@ -5480,6 +5526,7 @@ impl<'doc> Page<'doc> {
         }
         interaction.view.project_motion(&self.layout);
         interaction.view.miss(&interaction.missed, &self.layout);
+        interaction.view.refuse(&interaction.passed, &self.layout);
         interaction.view.place_panels(&self.session);
         Ok(())
     }
@@ -6606,6 +6653,7 @@ impl<'doc> Page<'doc> {
             } else {
                 None
             };
+            self.user_turned |= pager_step.is_some() || live_scrolls.iter().any(|step| step.before != step.after);
             let mut changed = changed;
             if let Some(step) = pager_step {
                 changed |= self.apply_pager_step(step, surface, host)?;
@@ -6701,7 +6749,6 @@ impl<'doc> Page<'doc> {
                 self.layout.game_queries.is_some() && scene.physics_changed()
                     || surface.now < self.surface.now && scene.draws_emitters()
                     || surface.now > self.surface.now && scene.passive_shader_clock
-                    || !wheel_repaint && scene.repaint_due(self.surface.now, surface.now, surface.renders_frames)
             })
             || self.slides.moving() && self.surface.now != surface.now
             || self.layout.is_moving()
@@ -6716,6 +6763,9 @@ impl<'doc> Page<'doc> {
                 now: surface.now,
                 ..self.surface
             } != surface;
+        let due = !changed && !wheel_repaint && self.display.drawing().is_some_and(|scene| scene.repaint_due(self.surface.now, surface.now, surface.renders_frames));
+        let repaints = due && scrolls.is_empty() && self.display.drawing().is_some_and(|scene| scene.only_repaints());
+        changed |= due;
         let shows_bar = !std::mem::take(&mut self.reveals_focus);
         for scroll in scrolls {
             let e = self
@@ -6763,8 +6813,10 @@ impl<'doc> Page<'doc> {
             }
         }
         if changed {
+            let drawn = self.revision;
             self.present_with_field(surface, host, false, None, captured)?;
             self.leave_unseen_focus(host)?;
+            if repaints { self.repainted += self.revision - drawn; }
         } else if wheel_repaint {
             self.surface.now = surface.now;
         }
@@ -7117,6 +7169,7 @@ pub mod flights;
 pub mod hosted;
 pub(crate) mod row_drag;
 mod scene_input;
+pub use scene_input::SceneEvent;
 
 pub mod row_pins;
 mod code_input;

@@ -75,7 +75,7 @@ pub(crate) fn guesses(asked: &mut Asked, speller: u64, word: &[u16]) -> Vec<u32>
     vec![SEARCHING]
 }
 
-pub(crate) fn accept(speller: u64, word: &[u16], keeps: bool) -> Option<usize> {
+pub fn accept(speller: u64, word: &[u16], keeps: bool) -> Option<usize> {
     let speller = find::<Speller>(speller)?;
     let work = if keeps { speller.learn_word(word) } else { speller.ignore(word) };
     tell(work.faults);
@@ -86,7 +86,15 @@ pub(crate) fn accept(speller: u64, word: &[u16], keeps: bool) -> Option<usize> {
 }
 
 pub fn open_speller(system: Option<Arc<dyn SystemChecker>>) -> u64 {
-    keep(|_| 0, || Some(Speller::new(Surroundings::current(), system))).id
+    open_speller_in(Surroundings::current(), system)
+}
+
+pub fn open_speller_in(surroundings: Surroundings, system: Option<Arc<dyn SystemChecker>>) -> u64 {
+    keep(|_| 0, || Some(Speller::new(surroundings, system))).id
+}
+
+pub fn share_speller(speller: u64) -> Option<u64> {
+    Some(crate::keep_shared(find::<Speller>(speller)?, 0).id)
 }
 
 #[cfg(test)]

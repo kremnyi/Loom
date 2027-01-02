@@ -3,8 +3,16 @@
 import LoomCompiler
 @testable import LoomCore
 import LoomNavigation
-import LoomUI
+@testable import LoomUI
 import XCTest
+
+private final class WheelPlugin: LoomViewPlugin {
+    private let heard: (LoomInputEvent) -> Void
+    init(_ heard: @escaping (LoomInputEvent) -> Void) { self.heard = heard }
+    func didRender(_ view: LoomView) {}
+    func detach(_ view: LoomView) {}
+    func scrollWheel(_ view: LoomView, at point: CGPoint, event: LoomInputEvent) -> Bool { heard(event); return false }
+}
 
 final class UnconsumedWheelStageTests: WindowStageTestCase {
     private struct Heard: Equatable {
@@ -59,7 +67,7 @@ final class UnconsumedWheelStageTests: WindowStageTestCase {
     }
 
     private func wheel(_ dy: Float, precise: Bool) { scroll(100, 100, 0, dy, precise) }
-    private func glide(_ dy: Double) -> Bool { stage.screen.glide(CGPoint(x: 100, y: 100), dx: 0, dy: dy) }
+    private func glide(_ dy: Double, began: Bool = false) -> Bool { stage.offersGlide(CGPoint(x: 100, y: 100), dx: 0, dy: dy, began: began) }
 
     func testANotchNothingScrollsReachesTheFallbackOnceInLines() throws {
         let view = try show(plain, frame: CGRect(x: 20, y: 30, width: 300, height: 200))
@@ -82,7 +90,7 @@ final class UnconsumedWheelStageTests: WindowStageTestCase {
         wheel(-3, precise: true)
         wheel(-4, precise: true)
         XCTAssertFalse(stage.endScroll(.ended))
-        XCTAssertTrue(glide(-5))
+        XCTAssertTrue(glide(-5, began: true))
         XCTAssertTrue(glide(-2))
         XCTAssertFalse(glide(0))
         XCTAssertEqual(heard, [
@@ -95,7 +103,7 @@ final class UnconsumedWheelStageTests: WindowStageTestCase {
         let view = try show(plain)
         var held: [LoomModifierFlags] = []
         view.onUnconsumedScrollWheel = { held.append($0.eventModifiers); return true }
-        for mask: UInt32 in [0, 1, 4, 2 | 16, 2] { _ = stage.screen.scroll(CGPoint(x: 100, y: 100), dx: 0, dy: -40, precise: false, modifiers: mask) }
+        for mask: UInt32 in [0, 1, 4, 2 | 16, 2] { scroll(100, 100, 0, -40, false, modifiers: mask) }
         XCTAssertEqual(held, [[], .shift, .option, .command, .control])
     }
 
@@ -180,6 +188,27 @@ final class UnconsumedWheelStageTests: WindowStageTestCase {
         }
     }
 
+    func testEachHookHearsAStepOnceInTheOldOrderAndNothingBelowAMonitorThatTakesIt() throws {
+        let outer = try show(plain), inner = try show(plain)
+        outer.addSubview(inner)
+        var order: [String] = [], amounts: Set<CGFloat> = [], taken = false
+        let monitor = LoomPortableInput.shared.monitor([.scroll]) { _ in order.append("monitor"); return taken }
+        defer { monitor.cancel() }
+        func hears(_ name: String, _ event: LoomInputEvent) -> Bool { amounts.insert(event.scrollingDeltaY); order.append(name); return false }
+        for (name, view) in [("inner", inner), ("outer", outer)] {
+            view.shouldScroll = { _ in order.append("\(name) should"); return true }
+            (view.onHostScrollWheel, view.onUnconsumedScrollWheel) = ({ hears("\(name) host", $0) }, { hears("\(name) fallback", $0) })
+        }
+        inner.plugins = [WheelPlugin { _ = hears("inner plugin", $0) }]
+        for (precise, dy, takes) in [(false, CGFloat(-1), false), (false, -1, true), (true, -40, false), (true, -40, true)] {
+            (order, amounts, taken) = ([], [], takes)
+            wheel(-40, precise: precise)
+            XCTAssertEqual(order, takes ? ["monitor"] : ["monitor", "inner host", "inner plugin", "inner should", "inner fallback", "outer host", "outer should", "outer fallback"], "\(precise)")
+            XCTAssertEqual(amounts, takes ? [] : [dy], "\(precise)")
+            lift()
+        }
+    }
+
     func testAListKeepsItsWheelsEvenAtBothEnds() throws {
         let view = try show(list), area = try XCTUnwrap(view.element(id: "list"))
         listen(view)
@@ -235,7 +264,7 @@ final class UnconsumedWheelStageTests: WindowStageTestCase {
         listen(short)
         wheel(-3, precise: true)
         XCTAssertEqual(heard, [Heard(dy: -3, phase: .began)])
-        XCTAssertTrue(glide(-5))
+        XCTAssertTrue(glide(-5, began: true))
         XCTAssertEqual(heard.last, Heard(dy: -5, momentum: .began))
         XCTAssertFalse(glide(0))
     }
@@ -305,7 +334,7 @@ final class UnconsumedWheelStageTests: WindowStageTestCase {
         XCTAssertEqual(shown(area), 40)
         wheel(-7, precise: true)
         XCTAssertEqual(shown(area), 47)
-        XCTAssertTrue(glide(-5))
+        XCTAssertTrue(glide(-5, began: true))
         XCTAssertEqual(shown(area), 52)
         XCTAssertEqual(forwarded, 3)
     }

@@ -650,11 +650,12 @@ pub(super) mod tests {
         extern "C" fn no_mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
         extern "C" fn no_scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
         extern "C" fn no_key(_: u32, _: u32, _: u32) {}
-        extern "C" fn stop_now(_: u32) -> bool { false }
+        extern "C" fn stop_now(_: u32) -> f64 { -1. }
         let _guard = exclusive();
         let file = std::env::temp_dir().join(format!("loom-{tag}-{}.png", std::process::id()));
         let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
-        assert!(crate::desktop::window::loom_host_capture(path.as_c_str().into(), 256., 128., 1., draw, no_mouse, no_scroll, no_key, stop_now));
+        crate::desktop::window::install_hooks(draw, no_mouse, no_scroll, no_key);
+        assert!(crate::desktop::window::loom_host_capture(path.as_c_str().into(), 256., 128., 1., draw, stop_now));
         std::fs::remove_file(file).unwrap();
     }
 

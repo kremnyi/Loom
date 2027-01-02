@@ -1763,15 +1763,15 @@ mod capture_tests {
                 run.page.show(run.time);
             });
         }
-        extern "C" fn step(index: u32) -> bool {
+        extern "C" fn step(index: u32) -> f64 {
             ACTIVE.with_borrow_mut(|run| {
                 let run = run.as_mut().unwrap();
                 let idx = index as usize;
-                let Some(&next) = run.times.get(idx) else { return false };
+                let Some(&next) = run.times.get(idx) else { return -1. };
                 run.time = next;
                 run.page.now = next;
                 (run.on_step)(&mut run.page, idx);
-                true
+                0.
             })
         }
         extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
@@ -1783,7 +1783,8 @@ mod capture_tests {
         let seq = CAPTURE_SEQ.fetch_add(1, Ordering::Relaxed);
         let file = std::env::temp_dir().join(format!("loom-glass-{}-{seq}.png", std::process::id()));
         let path = CString::new(file.to_str().unwrap()).unwrap();
-        assert!(window::loom_host_capture(path.as_c_str().into(), w, h, 1., frame, mouse, scroll, key, step));
+        window::install_hooks(frame, mouse, scroll, key);
+        assert!(window::loom_host_capture(path.as_c_str().into(), w, h, 1., frame, step));
         let bytes = std::fs::read(&file).unwrap();
         let _ = std::fs::remove_file(&file);
         ACTIVE.set(None);

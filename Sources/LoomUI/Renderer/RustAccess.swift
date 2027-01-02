@@ -7,14 +7,13 @@ extension Screen {
     func finishRustPage(at time: Double) {
         answerRustWishes()
         if Self.rustTypist == nil { publish() } else { publishRustField() }
-        if parent == nil { GlassHost.scale = scale }
         if mediaPlayed { renderPageMedia { if $0.hostedPage?.hearMedia() == true { redraw(196) } } }
         if hostedPage != nil, parent == nil, let next = describe(at: time) { RenderWindows.current.wake(after: next, reason: 105) }
     }
 
     func rustNodes(readsSensitive: Bool, in area: CGRect) -> [Access.Node] {
         let protected = isReadSecretly
-        guard protected || drawsRustPage, let owner = hostedPage, let page = owner.handle, !rustHoldsRow, let inside = placement.inverse?.bounds(area) else { return [] }
+        guard protected || (top.isLed ? standsLed && !area.isEmpty : drawsRustPage), let owner = hostedPage, let page = owner.handle, !rustHoldsRow, let inside = placement.inverse?.bounds(area) else { return [] }
         if !protected { _ = owner.giveDrafts(of: self) }
         var secrets: [UInt32: String] = [:]
         if !protected, readsSensitive, !type.secrets.isEmpty {
@@ -33,12 +32,9 @@ extension Screen {
         let proxy = policy.flatMap { hostingView?.element(id: $0.id) }.flatMap { owner.handles([$0]).first }
         for case let .list(row) in rows {
             if row.count == 6 {
-                guard let name = row[0].asString, let child = nested[name], child.parent === self, child.isReadable(readsSensitive),
-                      let element = child.hostElement, !hostLeavesOut(element) else { continue }
+                guard let name = row[0].asString else { continue }
                 let frame = CGRect(x: row[2].asDouble ?? 0, y: row[3].asDouble ?? 0, width: row[4].asDouble ?? 0, height: row[5].asDouble ?? 0)
-                var inner = child.accessNodes(readsSensitive: readsSensitive, in: placement.bounds(frame), isEmbedded: true)
-                if row[1].isTruthy { for i in inner.indices where !inner[i].busy { inner[i].markBusy(spokenWord("Loading")) } }
-                nodes += inner
+                nodes += slotNodes(name, readsSensitive: readsSensitive, in: placement.bounds(frame), waits: row[1].isTruthy)
             } else if var node = rustNode(row, owner, page, revision, readsSensitive, inside, &reader) {
                 if let proxy, let policy, node.hostedInstance == UInt64(truncatingIfNeeded: proxy.id) {
                     guard !hostLeavesOut(proxy.element) else { continue }
@@ -54,6 +50,13 @@ extension Screen {
         }
         Access.nameByHeadings(&nodes)
         return nodes
+    }
+
+    func slotNodes(_ name: String, readsSensitive: Bool, in area: CGRect, waits: Bool) -> [Access.Node] {
+        guard let child = nested[name], child.parent === self, child.isReadable(readsSensitive), let element = child.hostElement, !hostLeavesOut(element) else { return [] }
+        var inner = child.accessNodes(readsSensitive: readsSensitive, in: area, isEmbedded: true)
+        if waits { for i in inner.indices where !inner[i].busy { inner[i].markBusy(spokenWord("Loading")) } }
+        return inner
     }
 
     private func rustNode(_ row: [Value], _ owner: RustHostedPage, _ page: UInt64, _ revision: UInt64, _ sensitive: Bool, _ area: CGRect, _ speech: inout LoomRustReader) -> Access.Node? {
@@ -80,7 +83,7 @@ extension Screen {
         if row.count == 18 { (node.jump, node.horizontal) = (numbers[16], flags[17] == true) }
         let chip = role == .button && node.selected != nil
         node.act = { [weak self, weak root = frameRoot, identity = whole[0], part = node.part, input = node.allowed.contains(.focus)] action, value, text in
-            guard let self, !isReadSecretly, hostedPage === owner, owner.handle == page, let root, isDrawn(with: root), isReadable(sensitive), !isBusy(runtime.root) else { return }
+            guard let self, !isReadSecretly, hostedPage === owner, owner.handle == page, top.isLed ? standsLed : root.map(self.isDrawn(with:)) == true, isReadable(sensitive), !isBusy(runtime.root) else { return }
             let given = action == .named ? Value.list(offers) : .string(value.isFinite && input && action == .edit ? String(value) : text)
             let args: [Value] = [.int(Int(truncatingIfNeeded: identity)), .bool(sensitive), .int(Int(action.rawValue)), value.isFinite ? .double(value) : .null, given,
                                  .double(area.minX), .double(area.minY), .double(area.width), .double(area.height), .double(owner.now)]

@@ -380,13 +380,13 @@ fn film(page: Page, steps: Vec<Step>) -> (Page, Vec<Vec<String>>, Vec<u8>) {
             shown.as_mut().unwrap().page.show();
         });
     }
-    extern "C" fn step(index: u32) -> bool {
+    extern "C" fn step(index: u32) -> f64 {
         SHOWN.with_borrow_mut(|shown| {
             let shown = shown.as_mut().unwrap();
             shown.calls.push(std::mem::take(&mut shown.page.calls));
-            let Some(step) = shown.steps.get(index as usize) else { return false };
+            let Some(step) = shown.steps.get(index as usize) else { return -1. };
             step(&mut shown.page);
-            true
+            0.
         })
     }
     extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
@@ -397,7 +397,8 @@ fn film(page: Page, steps: Vec<Step>) -> (Page, Vec<Vec<String>>, Vec<u8>) {
     SHOWN.set(Some(Show { page, steps, calls: Vec::new() }));
     let file = std::env::temp_dir().join(format!("loom-hosted-page-{}.png", std::process::id()));
     let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
-    assert!(window::loom_host_capture(path.as_c_str().into(), width, height, scale, frame, mouse, scroll, key, step));
+    window::install_hooks(frame, mouse, scroll, key);
+    assert!(window::loom_host_capture(path.as_c_str().into(), width, height, scale, frame, step));
     let picture = std::fs::read(&file).unwrap();
     std::fs::remove_file(file).unwrap();
     let Show { page, calls, .. } = SHOWN.take().unwrap();

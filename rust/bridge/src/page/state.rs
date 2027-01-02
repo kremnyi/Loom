@@ -366,6 +366,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
         if let Some(answer) = super::pointer_lock::request(data) {
             return answer;
         }
+        if let Some(answer) = super::press_pass::request(data) {
+            return answer;
+        }
         return root_command(data);
     }
     let Some(handle) = find::<PageHandle>(id) else {
@@ -748,40 +751,13 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         _ => super::interaction::second_click(&live.page, parts),
                     };
                     let scene = match event {
-                        Control::ClickPress { point, .. } => {
-                            live.page.scene_input(0, point).ok()?
-                        }
-                        Control::MovePress { point, .. } => live.page.scene_input(1, point).ok()?,
-                        Control::Release {
-                            point, cancelled, ..
-                        } => live
-                            .page
-                            .scene_input(if cancelled { 8 } else { 2 }, point)
-                            .ok()?,
-                        Control::CancelPress => live.page.scene_input(8, Point::default()).ok()?,
                         Control::DragEnd { point, .. } if !strays && !live.page.holds_scene() => {
                             live.page.scene_input(2, point).ok()?
                         }
-                        _ => Vec::new(),
+                        _ => super::interaction::scene_input_of(&mut live.page, event)?,
                     };
-                    let args: Vec<_> = scene
-                        .iter()
-                        .map(|(_, id, [x, y, z, _])| {
-                            [
-                                Input::Text(id),
-                                Input::Double(*x),
-                                Input::Double(*y),
-                                Input::Double(*z),
-                            ]
-                        })
-                        .collect();
-                    let handlers: Vec<_> = scene
-                        .iter()
-                        .zip(&args)
-                        .filter_map(|((name, _, _), args)| {
-                            (!name.is_empty()).then_some(Event::Handler(name, args))
-                        })
-                        .collect();
+                    let args = super::interaction::scene_args(&scene);
+                    let handlers = super::interaction::scene_handlers(&scene, &args);
                     let drag = match event {
                         Control::ClickPress { point, .. } if route == PointerRoute::Drag => Some(Control::DragBegin { point }),
                         Control::MovePress { .. } | Control::Release { .. } if live.page.is_right_dragged() => None,
@@ -1138,23 +1114,30 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         .collect::<Option<Vec<_>>>()?;
                     let mut surface = surface(settings)?;
                     if surface.layout_only { surface.now = live.surface.now; }
+                    let keeps_app_words = keeps_app_words(settings);
                     let (insets, rows, pause) = (insets(settings)?, host_rows(settings)?, loop_pause(settings)?);
+                    if keeps_app_words {
+                        keep_host_words(&mut surface, live.surface);
+                    }
                     if let Some((colors, backdrop)) = appearance {
                         live.page.validate_render(surface, &scrolls, insets).ok()?;
                         theme(live, colors, backdrop)?;
                     }
-                    live.page.set_host_insets(insets).ok()?;
-                    live.page.set_scroller_insets(scroller_insets(settings)?);
-                    live.page.set_looks_ahead(looks_ahead(settings));
                     let flags: u32 = integer(*list(settings)?.get(5)?)?;
                     live.display_link = flags & (1 << 25) != 0;
                     live.page.set_routes_keys(!live.display_link);
-                    live.page.follow_frame_ticks(live.display_link, flags & 1024 != 0);
-                    live.page.set_flat_tabs(flags & 2048 != 0);
-                    live.page.set_tab_motion(flags & 131072 != 0);
-                    live.page.set_lifts_over_media(flags & 2097152 != 0);
-                    live.page.set_host_rows(rows);
-                    live.page.set_loop_pause(pause);
+                    let emitters = if keeps_app_words { live.page.host_words().0[4] } else { flags & 1024 != 0 };
+                    live.page.follow_frame_ticks(live.display_link, emitters);
+                    if !keeps_app_words {
+                        live.page.set_host_insets(insets).ok()?;
+                        live.page.set_scroller_insets(scroller_insets(settings)?);
+                        live.page.set_looks_ahead(looks_ahead(settings));
+                        live.page.set_flat_tabs(flags & 2048 != 0);
+                        live.page.set_tab_motion(flags & 131072 != 0);
+                        live.page.set_lifts_over_media(flags & 2097152 != 0);
+                        live.page.set_host_rows(rows);
+                        live.page.set_loop_pause(pause);
+                    }
                     if let Some(names) = host_texts(settings)? {
                         live.register_host_texts(&names);
                     }

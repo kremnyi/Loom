@@ -164,8 +164,14 @@ package func loomPageAsk(_ args: [Value]) -> LoomRustReader? {
 }
 
 package enum LoomPointerLockBridge {
-    private static func call(_ args: [Value]) -> LoomRustReader? {
+    package static func call(_ args: [Value]) -> LoomRustReader? {
         loomPageAsk([.string("pointerLock")] + args)
+    }
+
+    @discardableResult
+    package static func passPress(_ page: UInt64) -> UInt64? {
+        var reader = loomPageAsk([.string("passesPress"), u64(page)])
+        return reader?.integer(8)
     }
 
     package static func readLook(_ reader: inout LoomRustReader) -> [Value]? {

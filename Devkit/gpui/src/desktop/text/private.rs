@@ -47,6 +47,12 @@ pub(in crate::desktop) fn forget_freed() {
     pages.into_iter().filter(|&page| loom_bridge::with_page(page, |_| ()).is_none()).for_each(|page| loom_text_private_forget(page));
 }
 
+pub(in crate::desktop) fn end_undrawn(time: f64, is_drawn: impl Fn(u64) -> bool) -> bool {
+    forget_freed();
+    let pages: Vec<u64> = STATE.with_borrow(|s| s.private.keys().copied().collect());
+    pages.into_iter().filter(|&page| !is_drawn(page)).fold(false, |moves, page| loom_text_private_end_frame(page, time, false, false) || moves)
+}
+
 pub(in crate::desktop) fn place(page: u64, instance: u64, block: u32, text: String) {
     STATE.with_borrow_mut(|s| {
         let frame = s.private.entry(page).or_default();

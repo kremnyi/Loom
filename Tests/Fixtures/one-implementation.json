@@ -59,8 +59,7 @@
     "Theme.swift": "reads --theme, fonts and colours for drawing",
     "Typesetter.swift": "text runs for GPUI",
     "ValueFields.swift": "fields of a record",
-    "VectorPicture.swift": "SVG pictures",
-    "WindowInput.swift": "mouse buttons and modifiers of the host"
+    "VectorPicture.swift": "SVG pictures"
   },
   "controls": [
     "Access.swift",
@@ -104,7 +103,6 @@
     "ScrollActions.swift",
     "ScrollBar.swift",
     "ScrollPaths.swift",
-    "ScrollRouter.swift",
     "Shakes.swift",
     "Spoilers.swift",
     "StepSlider.swift",

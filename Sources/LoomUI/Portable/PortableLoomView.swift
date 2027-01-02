@@ -30,8 +30,6 @@ public protocol LoomViewSurface: AnyObject {
     var showsInputCaptureHint: Bool { get }
     func hideInputCaptureHint()
     func takesGameKey(_ name: String, down: Bool, isRepeat: Bool) -> Bool
-    func capturesGesture(_ kind: LoomEventKind, at point: CGPoint) -> Bool
-    func deliverGesture(_ event: LoomInputEvent, at point: CGPoint)
     func passEvent()
     var isComposingText: Bool { get }
     func conceal(_ element: Element, _ hidden: Bool)
@@ -65,20 +63,17 @@ public protocol LoomViewSurface: AnyObject {
     var holdsSwipedRow: Bool { get }
     var isReordering: Bool { get }
     var allowsSwipe: ((CGFloat) -> Bool)? { get set }
-    var swipeRules: LoomSwipeWheelRules { get set }
     func closeSwipedRow()
     func reportSteps()
     var swipedRow: LoomSurfaceSwipe? { get }
     var onSwipedRowChange: ((String?) -> Void)? { get set }
     var makeSwipeIcon: LoomRevealIconFactory? { get set }
     func isGliding(_ element: Element) -> Bool
-    func glideOffset(of element: Element) -> CGFloat?
     func scrollOffsets(of element: Element) -> (shown: CGPoint, goal: CGFloat?)?
     func isScrollTouched(_ element: Element) -> Bool
     func preparePage(scale: CGFloat) -> Bool
     func revealRow(_ id: String, scale: CGFloat, animated: Bool, flash: Bool) -> Bool
     func wakeForReading()
-    func stopGlide(of element: Element)
     func skipNextAppearances()
     func shownOpacity(of element: Element) -> Double
     func textLink(at point: CGPoint) -> (element: Element, target: String)?
@@ -109,16 +104,6 @@ public protocol LoomViewSurface: AnyObject {
     func hit(_ point: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)?
     func pulse(_ element: Element, since: TimeInterval)
     var focused: Element? { get }
-}
-
-public struct LoomSwipeWheelRules {
-    public var needsHorizontalStart: Bool
-    public var isInverted: () -> Bool
-    public var claimed: ((LoomInputEvent) -> Void)?
-
-    public init(needsHorizontalStart: Bool = false, isInverted: @escaping () -> Bool = { LoomSwipeInput.isInverted }, claimed: ((LoomInputEvent) -> Void)? = nil) {
-        (self.needsHorizontalStart, self.isInverted, self.claimed) = (needsHorizontalStart, isInverted, claimed)
-    }
 }
 
 public struct LoomSurfaceSwipe {
@@ -182,8 +167,6 @@ public extension LoomViewSurface {
     var showsInputCaptureHint: Bool { false }
     func hideInputCaptureHint() {}
     func takesGameKey(_ name: String, down: Bool, isRepeat: Bool) -> Bool { false }
-    func capturesGesture(_ kind: LoomEventKind, at point: CGPoint) -> Bool { false }
-    func deliverGesture(_ event: LoomInputEvent, at point: CGPoint) {}
     func passEvent() {}
     var isComposingText: Bool { false }
     func conceal(_ element: Element, _ hidden: Bool) {}
@@ -222,20 +205,23 @@ public extension LoomViewSurface {
     var holdsSwipedRow: Bool { false }
     var isReordering: Bool { false }
     var allowsSwipe: ((CGFloat) -> Bool)? { get { nil } set {} }
-    var swipeRules: LoomSwipeWheelRules { get { LoomSwipeWheelRules() } set {} }
     func closeSwipedRow() {}
     func reportSteps() {}
     var swipedRow: LoomSurfaceSwipe? { nil }
     var onSwipedRowChange: ((String?) -> Void)? { get { nil } set {} }
     var makeSwipeIcon: LoomRevealIconFactory? { get { nil } set {} }
-    func isGliding(_ element: Element) -> Bool { false }
-    func glideOffset(of element: Element) -> CGFloat? { isGliding(element) ? element.scrollOffset.y : nil }
+    func isGliding(_ element: Element) -> Bool {
+        var reply = session.runtime.handle?.observe([.string("runningGlide")])
+        return element.scrollInstance != nil && reply?.integer(8) == element.scrollInstance
+    }
     func scrollOffsets(of element: Element) -> (shown: CGPoint, goal: CGFloat?)? { nil }
-    func isScrollTouched(_ element: Element) -> Bool { false }
+    func isScrollTouched(_ element: Element) -> Bool {
+        var reply = session.runtime.handle?.observe([.string("runningGlide")])
+        return element.scrollInstance != nil && reply?.integer(8) != nil && reply?.integer(8) == element.scrollInstance
+    }
     func preparePage(scale: CGFloat) -> Bool { false }
     func revealRow(_ id: String, scale: CGFloat, animated: Bool, flash: Bool) -> Bool { false }
     func wakeForReading() {}
-    func stopGlide(of element: Element) {}
     func skipNextAppearances() {}
     func shownOpacity(of element: Element) -> Double { element.style.opacity }
     func textLink(at point: CGPoint) -> (element: Element, target: String)? { nil }
@@ -310,7 +296,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private struct Waiting { weak var view: LoomView? }
 
     public static var makeSurface: ((LoomViewSurfaceRequest) -> LoomViewSurface?)?
-    public static var releasePointerLocks: () -> Void = {}
+    public static var releasePointerLocks: () -> Void = { _ = LoomPointerLockBridge.call([.string("holds"), .int(0), .bool(true)]) }
     private static var waiting: [Waiting] = []
 
     private var contextEnvironment: ContextEnvironment
@@ -348,7 +334,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var hostedLayers: LoomHostedLayerFactory? { didSet { unmountHostedLayers(); mountMedia(); observeVisibleRect() } }
     public var hostedLayerFilter: LoomHostedLayerFilter? { didSet { if hostedLayers != nil { mountMedia() } } }
     public var playsHostedLayers = true { didSet { if playsHostedLayers != oldValue { refreshInlinePlayback() } } }
-    var mountedLayers: [LoomMountedLayer] = [] { didSet { hostedLayerLookup = Dictionary(uniqueKeysWithValues: mountedLayers.map { (ObjectIdentifier($0.element), $0) }) } }
+    package var mountedLayers: [LoomMountedLayer] = [] { didSet { hostedLayerLookup = Dictionary(uniqueKeysWithValues: mountedLayers.map { (ObjectIdentifier($0.element), $0) }) } }
     private var hostedLayerLookup: [ObjectIdentifier: LoomMountedLayer] = [:]
     private(set) var pageSlots = LoomPageSlots()
     package func media(on page: UInt64, _ visit: (UInt64, Element) -> Void) { pageSlots.media(on: page, visit) }
@@ -386,7 +372,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var bypassesLoomParentResponder = false
     public var onUpdate: ((LoomMetrics) -> Void)?
     public private(set) var metrics = LoomMetrics()
-    public var onGlidePath: ((Element) -> Void)?
     public var nativeParagraphText: LoomCoreTextBackend.Label?
     private var margins: (create: CGFloat, keep: CGFloat) = (200, 520)
     public var renderMargins: (create: CGFloat, keep: CGFloat) { get { margins } set { margins = (newValue.create, max(newValue.create, newValue.keep)) } }
@@ -398,9 +383,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     var explicitLayoutDirection: LoomInterfaceDirection?
     public internal(set) weak var activeElement: Element?
     public var onKeyboardFocus: ((Bool) -> Void)?
-    public var requiresHorizontalRevealStart = false { didSet { adoptSwipeHooks() } }
-    public var onClaimedRevealScroll: ((LoomInputEvent) -> Void)? { didSet { adoptSwipeHooks() } }
-    public var revealScrollInverted: (() -> Bool)? { didSet { adoptSwipeHooks() } }
+    public var requiresHorizontalRevealStart = false
+    public var onClaimedRevealScroll: ((LoomInputEvent) -> Void)?
+    public var revealScrollInverted: (() -> Bool)?
     public var onRevealChange: ((String?) -> Void)? { didSet { adoptSwipeHooks() } }
     public var makeRevealIcon: LoomRevealIconFactory? { didSet { adoptSwipeHooks() } }
     public var onHostHide: (() -> Void)?
@@ -610,7 +595,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     private func adoptSwipeHooks() {
         (surface.onSwipedRowChange, surface.makeSwipeIcon) = (onRevealChange, makeRevealIcon)
-        surface.swipeRules = LoomSwipeWheelRules(needsHorizontalStart: requiresHorizontalRevealStart, isInverted: revealScrollInverted ?? { LoomView.isScrollInverted }, claimed: onClaimedRevealScroll)
     }
 
     var observesVisibleRect: Bool { onVisibleRectChange != nil || hostedLayers != nil }
@@ -920,7 +904,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     private func handledEvent(_ kinds: Set<LoomEventKind>) -> LoomInputEvent? {
-        LoomPortableInput.shared.currentEvent.flatMap { kinds.contains($0.eventKind) ? $0 : nil }
+        (LoomPortableInput.shared.currentEvent ?? LoomPortableInput.shared.passedPress).flatMap { kinds.contains($0.eventKind) ? $0 : nil }
     }
 
     public func bindSecretField(_ name: String, _ field: LoomSecretField) {
@@ -1469,22 +1453,25 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     private weak var declinedEvent: LoomInputEvent?
     private weak var offeredEvent: LoomInputEvent?
-    private var isPassingWheel = false
+    private var isPassingWheel = false, isGestureHeld = false
+    package var keptWheel: Bool?
 
     @_spi(LoomDesktop) public func hostTakesWheel(_ event: LoomInputEvent) -> Bool { offeredEvent !== event && takesWheel(event) }
     func takesWheel(_ event: LoomInputEvent) -> Bool { onHostScrollWheel?(event) == true || pluginTakes(event) }
     @_spi(LoomDesktop) public func refusesWheel(_ event: LoomInputEvent) -> Bool { offeredEvent !== event && shouldScroll?(event) == false }
 
-    @_spi(LoomDesktop) public func endWheel(_ event: LoomInputEvent, hearsFallback: Bool) {
+    @_spi(LoomDesktop) public func endWheel(_ event: LoomInputEvent) {
         if !hostTakesWheel(event) { _ = refusesWheel(event) }
-        if hearsFallback { _ = passesWheel(event) }
+        if keptWheel != nil { _ = passesWheel(event) }
     }
 
     package func passesWheel(_ event: LoomInputEvent) -> Bool {
         guard !isPassingWheel else { return true }
         isPassingWheel = true
         defer { isPassingWheel = false }
-        return onUnconsumedScrollWheel?(event) == true
+        let isKept = onUnconsumedScrollWheel?(event) == true
+        keptWheel = isKept
+        return isKept
     }
 
     func takesOffered(_ event: LoomInputEvent) -> Bool {
@@ -1492,9 +1479,16 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             offeredEvent = event
             (event as? LoomTrackedEvent)?.reached(self)
         }
-        let isTaken = takesPointer(event)
+        let isTaken = takesPointer(event) || takesUnused(event)
         declinedEvent = isTaken ? nil : event
         return isTaken
+    }
+
+    private func takesUnused(_ event: LoomInputEvent) -> Bool {
+        guard event is LoomTrackedEvent, event.eventKind == .scroll, onUnconsumedScrollWheel != nil, event.eventPhase != .ended, event.eventPhase != .cancelled else { return false }
+        if event.eventPhase == .began || event.eventPhase.isEmpty { isGestureHeld = false }
+        isGestureHeld = isGestureHeld || holdsWheel(event)
+        return !isGestureHeld && passesWheel(event)
     }
 
     private func takesHostEvent(_ event: LoomInputEvent) -> Bool {

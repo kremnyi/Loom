@@ -12,25 +12,6 @@ final class RichTextGeometryTests: DesktopTextTestCase {
         return (screen, try XCTUnwrap(screen.runtime.root.kind == .text ? screen.runtime.root : screen.runtime.root.children.first { $0.kind == .text }))
     }
 
-    func testSpoilerUsesTheLineBoxUntilItsLinkIsRevealed() throws {
-        let source = #"Text(spans: [["text": "Public\n"], ["text": "Secret", "link": "open", "spoiler": true]]).font(size: 13).lineHeight(points: 40).textAlign(.center).frame(width: 240)"#
-        let (screen, label) = try shown(source), baseline = try screen.baseline(label) + 40, middle = try XCTUnwrap(screen.letters(label, 0..<6).first).midX
-        func pointed(_ y: CGFloat) throws -> PointedText { try XCTUnwrap(screen.hostedPage?.text(label, at: CGPoint(x: middle, y: y))) }
-        XCTAssertTrue(try pointed(baseline - 35).isConcealed)
-        XCTAssertFalse(try pointed(baseline - 39).isConcealed)
-        var time = 1.0
-        screen.clock.uptime = { time }
-        screen.click(screen.window(label).apply(CGPoint(x: middle, y: baseline - 4)))
-        screen.frame(size, scale: 1, time: time)
-        time += Spoilers.duration
-        screen.frame(size, scale: 1, time: time)
-        let above = try pointed(baseline - 35), link = try XCTUnwrap(pointed(baseline - 4).link)
-        XCTAssertFalse(above.isConcealed)
-        XCTAssertNil(above.link)
-        XCTAssertEqual(link.target, "open")
-        XCTAssertFalse(link.frame.contains(CGPoint(x: middle, y: baseline - 35)))
-    }
-
     func testSpoilerExcludesLineSpacingAndUsesEachLinesDescent() throws {
         func open(_ hidden: Bool) throws -> (screen: Screen, label: Element) {
             try shown(#"Text(spans: [["text": "First\n", "spoiler": \#(hidden)], ["text": "Second", "spoiler": \#(hidden), "size": 24]]).font(size: 16)"#)

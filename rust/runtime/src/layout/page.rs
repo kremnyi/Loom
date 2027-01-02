@@ -463,6 +463,7 @@ pub struct PageLayout {
     pub nearest_rows_only: bool,
     pub(super) overscan: Option<super::overscan::Overscan>,
     pub builds_rows_later: bool,
+    pub(crate) holds_openings: bool,
     pub frames_only: bool,
     pub(crate) previewing_placement: bool,
     pub(super) openings: Vec<super::opening::Opening>,
@@ -713,6 +714,7 @@ impl Default for PageLayout {
             overscan: None,
             nearest_rows_only: false,
             builds_rows_later: false,
+            holds_openings: false,
             frames_only: false,
             previewing_placement: false,
             openings: Vec::new(),
@@ -1654,6 +1656,10 @@ impl PageLayout {
         name.clone_into(&mut self.spoken_row);
         self.rested = None;
         true
+    }
+
+    pub(crate) fn host_row_count(&self) -> usize {
+        self.host_rows.len()
     }
 
     pub(crate) fn set_host_rows(&mut self, rows: Vec<HostRows>) -> bool {

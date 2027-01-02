@@ -83,7 +83,7 @@ extension LoomViewWindow: LoomRoutedWindow {
         }
         let path = sequence(first: receiver, next: { $0?.superview })
         if event.eventKind == .secondaryDown { return receiver?.responderChain.lazy.compactMap { $0 as? LoomView }.first?.takesOffered(event) == true }
-        let hit = chain(from: receiver).first { ($0 as? LoomView)?.takesOffered(event) == true }
+        let hit = scrolls && event is LoomTrackedEvent ? offersWheel(event, from: receiver) : chain(from: receiver).first { ($0 as? LoomView)?.takesOffered(event) == true }
         if event.eventKind == .primaryDown { LoomPortableInput.shared.pressedText = (hit as? LoomView).flatMap { $0.documentTextInput == nil ? nil : $0 } }
         if hit != nil { return true }
         let taker = path.first { view in
@@ -92,6 +92,15 @@ extension LoomViewWindow: LoomRoutedWindow {
         } ?? nil
         if event.eventKind == .primaryDown { dragTarget = taker }
         return taker is LoomMagnifyView
+    }
+
+    package func offersWheel(_ event: LoomInputEvent, from hit: LoomHostView?) -> LoomHostView? {
+        var views = ArraySlice(hit?.responderChain.compactMap { $0 as? LoomView } ?? [])
+        while let view = views.popFirst() {
+            if view.takesOffered(event) { return view }
+            if !views.isEmpty && view.holdsWheel(event) { break }
+        }
+        return nil
     }
 
     private func viewUnder(_ event: LoomInputEvent) -> LoomView? {

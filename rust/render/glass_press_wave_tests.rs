@@ -494,16 +494,16 @@ fn capture_page(
             run.page.show(now);
         });
     }
-    extern "C" fn step(index: u32) -> bool {
+    extern "C" fn step(index: u32) -> f64 {
         ACTIVE.with_borrow_mut(|slot| {
             let run = slot.as_mut().unwrap();
             let idx = index as usize;
             if idx >= run.steps {
-                return false;
+                return -1.;
             }
             run.time += 0.05;
             (run.on_step)(&mut run.page, idx);
-            true
+            0.
         })
     }
     extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
@@ -521,15 +521,13 @@ fn capture_page(
     let seq = CAPTURE_SEQ.fetch_add(1, Ordering::Relaxed);
     let file = std::env::temp_dir().join(format!("loom-gpw-{}-{seq}.png", std::process::id()));
     let path = CString::new(file.to_str().unwrap()).unwrap();
+    window::install_hooks(frame, mouse, scroll, key);
     let ok = window::loom_host_capture(
         path.as_c_str().into(),
         w,
         h,
         scale,
         frame,
-        mouse,
-        scroll,
-        key,
         step,
     );
     ACTIVE.take();

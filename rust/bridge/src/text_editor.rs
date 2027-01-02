@@ -620,9 +620,9 @@ impl Proposal {
     pub const NONE: Self = Self { token: LoomBridgeAnswer::empty(crate::DONE), start: 0, length: 0, pending: false };
 }
 
-struct Correction {
+pub(crate) struct Correction {
     place: Option<Arc<Place>>,
-    search: Arc<spelling::Search>,
+    pub(crate) search: Arc<spelling::Search>,
 }
 
 pub(crate) fn proposal(place: Option<Arc<Place>>, speller: Option<Arc<Speller>>, letters: Vec<u16>) -> LoomBridgeAnswer {

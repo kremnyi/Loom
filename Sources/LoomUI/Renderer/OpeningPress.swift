@@ -2,13 +2,9 @@ import Foundation
 @_spi(LoomDesktop) import LoomUI
 
 extension Screen {
-    func tapOnPress(_ activate: () -> Void) {
-        if let hostingView { hostingView.tapOnPress(activate) } else { activate() }
-    }
-
     public func openingPressDidPresent() {
         _ = hostedPage?.readMotion()
-        cancelLongPress()
+        _ = inputRustPage(at: .zero, events: [[.int(37)]])
         cancelReorder()
     }
 

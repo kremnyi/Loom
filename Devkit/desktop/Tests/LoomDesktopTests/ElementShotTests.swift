@@ -19,7 +19,7 @@ final class ElementShotTests: XCTestCase {
         let file = temporaryFile(".png")
         let options = try Options(["element.loom"] + arguments + ["--shot", file.path])
         defer { XCTAssertEqual(FileManager.default.fileExists(atPath: file.path), Desktop.problem == nil) }
-        let drawn = try Desktop.run(screen, options)
+        let drawn = try runLed(screen, options)
         XCTAssertTrue(drawn)
         return try? Data(contentsOf: file)
     }

@@ -24,7 +24,7 @@ final class RustHostedLooksTests: XCTestCase {
         let page = folder.appendingPathComponent("page.loom")
         let screen = try Screen(Options([page.path, "--size", "400,300", "--icons", folder.path]))
         let data = try pictureData(screen, ["--scale", String(scale)], steps: steps)
-        XCTAssertTrue(screen.drawsRustPage)
+        XCTAssertTrue(screen.isLed)
         return data
     }
 
@@ -81,10 +81,8 @@ final class RustHostedLooksTests: XCTestCase {
                 return try film(screen, size, scale, steps: 90) { step in
                     XCTAssertTrue(screen.drawsRustPage)
                     guard step > 0, step <= wheels else { return }
-                    if rust {
-                        let wheel: [Value] = [.int(3), .double(150), .double(80), .double(step < 6 ? -24 : 0), .double(0), .int(step < 6 ? 0 : 8), .int(0), .bool(true), .int(0), .bool(true)]
-                        screen.hostedPointer([wheel], at: p, modifiers: 0)
-                    } else if step < 6 { screen.scroll(p, dx: -24, dy: 0, precise: true) } else { _ = screen.lift() }
+                    let wheel: [Value] = [.int(3), .double(150), .double(80), .double(step < 6 ? -24 : 0), .double(0), .int(step < 6 ? 0 : 8), .int(0), .bool(true), .int(0), .bool(true)]
+                    screen.hostedPointer([wheel], at: p, modifiers: 0)
                 }
             }
             for scale in [1.0, 2] {

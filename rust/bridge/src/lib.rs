@@ -31,14 +31,14 @@ pub use page::{
     Hosted, PageFonts, PageStyle, PageText, PageTexts, PlaybackPace, TypingHost, effect_seen, letters_arrived,
     letters_measured, media_played, page_fonts, page_presented, page_shown, page_wait, picture_shown, settling_edge, with_page_surface, shows_edit_menu,
     PageFace, PageLetter, PageLetters, PageLine, PagePoint, PageRuler, PageSpots, PageStyles, PointedLink, set_dictionary, set_page_spots, set_page_texts, set_text_queries, set_typing_host, wake_for_every_frame, window_finger, window_pointer, window_scroll,
-    Ground, Held, Holder, Offer, Pointer, Roll, Slot, Stand, Step, holds_slot, inner_slots, keeps_wheel, place_spoken, scroll_places,
+    Ground, Held, Holder, Offer, Pointer, Roll, Slot, Stand, Step, ask_hits, ask_shapes, declines_press, forget_shapes, holds_slot, inner_slots, keeps_wheel, place_spoken, scroll_places,
     with_detached_page, with_page_snapshot, with_painted_page, with_presented_page,
 };
 pub use page::commands;
 pub use page::set_bare_fields;
-pub use page::spelling::{Spelled, spell_page};
+pub use page::spelling::{Misspelled, Spelled, misspelled_word, spell_page};
 pub use page::program::{
-    CallKind, Opening, PageCall, SpokenItem, View, act_on_spoken, ask_children, ask_page, command_page, input_page, menu_rows, open_page, page_calls, seat_page, selected_identities, selected_text, set_page_pictures, spoken_items, stirs, take_packet, tell_page_host, unseat_page, with_page,
+    CallKind, Opening, PageCall, SpokenItem, View, act_on_spoken, ask_children, ask_page, command_page, focus_call, forget_focus_call, input_page, is_seated, menu_rows, open_page, page_calls, seat_page, selected_identities, selected_text, set_page_pictures, spoken_items, stirs, take_packet, tell_page_host, unseat_page, with_page,
 };
 pub use loom_motion::{Point as MenuPoint, Rect as MenuRect, Size as MenuSize, menu as menu_places};
 pub use loom_runtime::controls::{capture_hint, edit_menu, field_speech, keyboard::{self, KeyChord}, menu::{MenuKey, UnicodeMenuText}, menu_stack as menu_levels, submenu};
@@ -54,7 +54,7 @@ mod shader;
 mod spelling;
 pub use audio::open_sounds;
 pub use loom_spelling::{Surroundings, SystemChecker, report as spelling_report};
-pub use spelling::open_speller;
+pub use spelling::{accept as accept_word, open_speller, open_speller_in, share_speller};
 mod text_editor;
 mod text_morph;
 mod text_tools;
@@ -67,6 +67,7 @@ pub use border::{answer, answer_into, loom_bridge_free, loom_page_advance, loom_
 #[doc(hidden)]
 pub use border::{loom_page_accessibility_action, loom_bridge_read, loom_page_answer, loom_page_input, loom_page_motion, loom_page_observe, loom_page_open_hosted};
 pub use page::pointer_lock::{PointerCaptureHost, pointer_lock, set_pointer_capture};
+pub use page::press_pass::{passed_press, set_press_wake, take_passed_press};
 
 use std::{
     any::Any,

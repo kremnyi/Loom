@@ -716,6 +716,8 @@ public final class LoomRustSession {
     package func projectedElement(instance id: UInt64) -> Element? { instances[id] }
     package func projectedInstance(of element: Element) -> UInt64? { instances.first { $0.value === element }?.key }
     package private(set) var projectedMedia: [Element] = []
+    package var answersWindow: (([UInt8]) -> [UInt8]?)?
+    package var submitsSecret: ((String, String) -> Void)?
     private var needsTree = false
     package private(set) var usesPlatformNodes = false
     package private(set) var hasDeferredRust = false
@@ -1262,6 +1264,16 @@ public final class LoomRustSession {
             let message = String(decoding: bytes, as: UTF8.self)
             NSLog("Loom page session %@", message)
         case 12: answer = environment.map { Array($0.localized(String(decoding: bytes, as: UTF8.self)).utf8) }
+        case 32:
+            session?.answering = wasAnswering
+            var link = "", secret: (name: String, text: String)?
+            guard session?.deliver(&reader, nil, [.string("input"), .list([])], { rest in
+                link = rest.text() ?? ""
+                if !rest.isAtEnd, let name = rest.text(), let text = rest.text() { secret = (name, text) }
+            }) != nil else { return }
+            if let secret { runtime?.submitsSecret?(secret.name, secret.text) }
+            if !link.isEmpty { runtime?.handle("link", [.string(link)]) }
+        case 33: answer = runtime?.answersWindow?(bytes)
         case 29:
             guard let page = session?.handle?.id, let host = session?.text as? LoomHostLinkMeasurer, !host.secrets.isEmpty, let name = reader.text(), reader.isAtEnd else { return }
             let text = host.secrets[name]

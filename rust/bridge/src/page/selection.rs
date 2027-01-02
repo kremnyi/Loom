@@ -2,7 +2,7 @@ use super::{LivePage, Measurements, frame::Writer, input::*, interaction::{scala
 use crate::find_text;
 use loom_compiler::PropKey;
 use loom_runtime::{
-    controls::{Point, batch::{Input as Control, TimedInput}, keyboard::{COMMAND, CONTROL, OPTION, SHIFT}, shown_text},
+    controls::{Point, batch::{Input as Control, TimedInput}, keyboard::{COMMAND, CONTROL, OPTION, SHIFT}, page::PointerRoute, shown_text},
     identity::InstanceId,
     layout::page::{MarkedText, TextSpot},
     model::{Frame, Value},
@@ -677,7 +677,7 @@ impl LivePage {
             Some(_) => return None,
             None => None,
         };
-        let own = self.metrics.own_link(&spot, snap.session).flatten();
+        let own = self.metrics.own_link(&spot, snap.session);
         let mut place = Selection::new(spot, WORD, self.display_link, &snap, &self.metrics)?;
         let is_anywhere = acts(hit.instance, OnLink)
             || !place.links.is_empty() && std::iter::successors(above(&hit.instance), above).any(|at| acts(at, OnLink));
@@ -687,7 +687,7 @@ impl LivePage {
         let line = place.line(p)?;
         let is_inside = hit_line(line, p, top, height);
         let at = place.offset(line, p.x, true);
-        let link = target.as_ref().filter(|_| found.header.is_none()).and_then(|_| own.or_else(|| place.link_range(&snap, at)));
+        let link = target.as_ref().filter(|_| found.header.is_none()).and_then(|_| own.unwrap_or_else(|| place.link_range(&snap, at)));
         if look {
             let mut w = Writer(Vec::new());
             w.string(target.as_deref()?)?;
@@ -746,7 +746,8 @@ impl LivePage {
                 snap.layout.text_spot(snap.session, target.instance, target.local).ok()?
             })
         } else {
-            self.metrics.presses.get_mut(index).and_then(Option::take)
+            let taken = matches!(self.page.pointer_route_with_platform(point, true, false, false, |_, _| false), Ok(PointerRoute::Editor(_)));
+            self.metrics.presses.get_mut(index).and_then(Option::take).filter(|_| !taken)
         };
         if shift && spot.is_none() && let Some(selection) = &mut self.selection
             && self.page.text_is_covered(point, selection.spot.instance).ok()?
@@ -995,8 +996,7 @@ impl LivePage {
         let [red, green, blue, opacity] = theme.resolve_color("selection").unwrap_or_else(faded).map(|part| (part * 255.).round() as u8);
         let color = if self.surface.behind { BEHIND } else { u32::from_be_bytes([red, green, blue, opacity]) };
         let marks = s.parts().filter(|part| !part.range.is_empty()).map(|part| {
-            let from = utf16(&part.spot.text, part.range.start)? as u32;
-            let to = utf16(&part.spot.text, part.range.end)? as u32;
+            let (from, to) = (part.range.start as u32, part.range.end as u32);
             let rects = part.rects().into_iter().map(|[x, y, width, height]| Frame { x, y, width, height }).collect();
             Some((part.identity, MarkedText { from, to, color, stamp: 0 }, rects))
         }).collect::<Option<Vec<_>>>()?;
@@ -1195,6 +1195,7 @@ impl LivePage {
         let mut index = 0;
         for input in events {
             match input.event {
+                Control::ClickPress { .. } if self.page.pressed_scroll_bar().is_some() => index += 1,
                 Control::ClickPress { point, clicks } => {
                     if let Some(s) = &mut self.selection && !s.is_empty() && self.page.keeps_selection(index, s.identity) {
                         s.press = None;

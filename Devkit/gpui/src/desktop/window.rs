@@ -1,7 +1,7 @@
 pub(super) mod contact;
 mod wheel;
 
-use super::{access, audio, carry, door::{Door, Doors}, drag_out, drops, field, frame, frame_log::{self, Why}, glass, glide::{Momentum, TrackpadFling}, held_keys, media, panes, place, shield, stage, stay, surface, text, wheel_press, wm};
+use super::{access, audio, carry, door::{self, Door, Doors}, drag_out, drops, field, frame, frame_log::{self, Why}, glass, glide::{Momentum, TrackpadFling}, held_keys, media, panes, place, shield, stage, stay, surface, text, wheel_press, wm};
 #[cfg(feature = "redraw_log")]
 use super::redraw_log::{self, StageKind, Way};
 #[cfg(target_os = "linux")]
@@ -163,6 +163,8 @@ thread_local! {
     static DUE: Cell<Option<f64>> = const { Cell::new(None) };
     #[cfg(feature = "capture")]
     static QUEUE: RefCell<Vec<Step>> = RefCell::default();
+    #[cfg(feature = "capture")]
+    static DOWN: RefCell<std::collections::HashSet<String>> = RefCell::default();
 }
 
 #[cfg(feature = "desktop")]
@@ -261,6 +263,11 @@ thread_local! {
 #[cfg(test)]
 pub(super) fn take_asked() -> Vec<String> {
     ASKED.take()
+}
+
+#[cfg(test)]
+pub(super) fn note_asked(asked: &str) {
+    ASKED.with_borrow_mut(|all| all.push(asked.into()));
 }
 
 #[cfg(test)]
@@ -1633,6 +1640,8 @@ fn time_at(instant: impl FnOnce() -> Instant) -> f64 {
 fn hooks(f: impl FnOnce(Hooks)) {
     if let Some(hooks) = HOOKS.get() {
         f(hooks);
+    } else if !is_capturing() {
+        shield_unless_asked(true);
     }
 }
 
@@ -1648,13 +1657,13 @@ fn check_window_press(window: &Window, lost: bool) {
         && pane == panes::current()
         && (lost || window.bounds().origin != origin || hovered && !window.is_window_hovered())
     {
-        cancel_press();
+        cancel_press(false);
     }
 }
 
-pub fn cancel_press() {
+pub fn cancel_press(lost_release: bool) {
     WINDOW_PRESS.take();
-    input(|h| (h.mouse)(4, 0., 0., 0, 0, 0));
+    input(|h| (h.mouse)(4, 0., 0., 0, lost_release.into(), 0));
 }
 
 pub fn drag_away() {
@@ -2286,6 +2295,11 @@ pub(super) fn end_scroll_at_rest(enabled: bool) {
     ENDS_SCROLL_AT_REST.set(Some(enabled));
 }
 
+#[cfg(test)]
+pub(super) fn glide_after_lift(enabled: bool) {
+    GLIDES_AFTER_LIFT.set(Some(enabled));
+}
+
 pub(super) fn stop_fling(keeping_samples: bool) -> bool {
     let interrupted = contact::flight::stop_trackpad();
     let Some(at) = TRACKPAD_FLING.with_borrow_mut(|fling| fling.stop(keeping_samples)) else {
@@ -2430,7 +2444,7 @@ fn listen(window: &mut Window) {
                 return;
             }
             if drag_out::lost_release(e.pressed_button) {
-                cancel_press();
+                cancel_press(true);
                 settle(window, cx);
             }
             if frame::moved(e.position, e.pressed_button.is_some(), window, cx) {
@@ -2902,6 +2916,7 @@ pub fn loom_host_attend(work: extern "C" fn()) {
     ATTEND.set(Some(work));
     loom_bridge::set_sound_card(audio::card);
     loom_bridge::set_pointer_capture(super::pointer_lock::host_capture());
+    loom_bridge::set_press_wake(|| loom_host_redraw());
     #[cfg(target_os = "windows")]
     prepare(|| gpui_platform::current_platform(false));
 }
@@ -2942,6 +2957,8 @@ pub(super) fn moves_asked() -> Vec<u32> {
 }
 
 pub(super) fn ask_background_drag() {
+    #[cfg(test)]
+    MOVES.with_borrow_mut(|moves| moves.push(0));
     PENDING.with_borrow_mut(|p| p.background_drags = true);
 }
 
@@ -3059,19 +3076,18 @@ pub fn loom_host_run(
     width: f32,
     height: f32,
     place_file: char_p::Ref<'_>,
-    frame: extern "C" fn(f32, f32, f32, f64),
-    mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
-    scroll: extern "C" fn(f32, f32, f32, f32, bool, u32),
-    key: extern "C" fn(u32, u32, u32),
 ) -> bool {
     let path = place_file.to_str();
     let place_file = (!path.is_empty()).then(|| (path.into(), true));
-    run(title.to_str().to_owned(), [width, height], place_file, Hooks { frame, input: Some(Input { mouse, scroll, key }) })
+    run(title.to_str().to_owned(), [width, height], place_file, None)
 }
 
-pub(super) fn run(title: String, [width, height]: [f32; 2], place_file: Option<(std::path::PathBuf, bool)>, hooks: Hooks) -> bool {
-    answer_with(hooks);
+pub(super) fn run(title: String, [width, height]: [f32; 2], place_file: Option<(std::path::PathBuf, bool)>, hooks: Option<Hooks>) -> bool {
+    if let Some(hooks) = hooks {
+        answer_with(hooks);
+    }
     loom_bridge::set_pointer_capture(super::pointer_lock::host_capture());
+    loom_bridge::set_press_wake(|| loom_host_redraw());
     #[cfg(target_os = "windows")]
     super::trace::install();
     #[cfg(target_os = "windows")]
@@ -3252,13 +3268,18 @@ pub fn loom_host_capture(
     height: f32,
     scale: f32,
     frame: extern "C" fn(f32, f32, f32, f64),
-    mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
-    scroll: extern "C" fn(f32, f32, f32, f32, bool, u32),
-    key: extern "C" fn(u32, u32, u32),
-    step: extern "C" fn(u32) -> bool,
+    step: extern "C" fn(u32) -> f64,
 ) -> bool {
-    let hooks = Hooks { frame, input: Some(Input { mouse, scroll, key }) };
-    let result = capture([width, height], scale, hooks, |index| step(index)).and_then(|image| {
+    DOWN.take();
+    let hooks = Hooks { frame, input: None };
+    let goes_on = |index| {
+        let Some(seconds) = after_step(step(index)) else { return false };
+        if seconds > 0. {
+            super::program::wait_led(seconds);
+        }
+        true
+    };
+    let result = capture([width, height], scale, hooks, goes_on).and_then(|image| {
         if let Some(image) = image { image.save(path.to_str())?; }
         Ok(())
     });
@@ -3269,9 +3290,18 @@ pub fn loom_host_capture(
 }
 
 #[cfg(feature = "capture")]
+fn after_step(answer: f64) -> Option<f64> {
+    let answer = if answer.is_finite() { answer } else { 0. };
+    (answer >= 0.).then_some(answer)
+}
+
+#[cfg(feature = "capture")]
 pub(super) fn capture([width, height]: [f32; 2], scale: f32, hooks: Hooks, mut step: impl FnMut(u32) -> bool) -> gpui::Result<Option<image::RgbaImage>> {
     let _capturing = Capturing::begin();
-    HOOKS.set(None);
+    let hooks = HOOKS.get().filter(|_| !door::leads_to_page()).unwrap_or(hooks);
+    if !door::leads_to_page() {
+        HOOKS.set(None);
+    }
     CUT.set(None);
     drag_out::released();
     let active = ACTIVE.get();
@@ -3292,7 +3322,9 @@ pub(super) fn capture([width, height]: [f32; 2], scale: f32, hooks: Hooks, mut s
             Ok(handle.into())
         };
         let main = open(&cx, stay::MAIN, width, height)?;
-        HOOKS.set(Some(hooks));
+        if !door::leads_to_page() {
+            HOOKS.set(Some(hooks));
+        }
         let draw = |cx: &mut gpui::TestAppContext| -> gpui::Result<()> {
             for _ in 0..16 {
                 if panes::changing() {
@@ -3477,7 +3509,8 @@ pub fn loom_host_send_key(text: char_p::Ref<'_>, typed: bool, held: bool) -> boo
     };
     let Ok(keystroke) = keystroke else { return false };
     let up = (!held).then(|| Step::Input(gpui::PlatformInput::KeyUp(KeyUpEvent { keystroke: keystroke.clone() })));
-    let down = KeyDownEvent { keystroke, is_held: false, prefer_character_input: false };
+    let is_held = DOWN.with_borrow_mut(|down| if held { !down.insert(keystroke.key.clone()) } else { down.remove(&keystroke.key) });
+    let down = KeyDownEvent { keystroke, is_held, prefer_character_input: false };
     QUEUE.with_borrow_mut(|q| {
         q.push(Step::Input(gpui::PlatformInput::KeyDown(down)));
         q.extend(up);
@@ -3489,11 +3522,11 @@ pub fn loom_host_send_key(text: char_p::Ref<'_>, typed: bool, held: bool) -> boo
 #[ffi_export]
 pub fn loom_host_send_key_up(text: char_p::Ref<'_>) -> bool {
     let Ok(keystroke) = gpui::Keystroke::parse_with_os(text.to_str(), HOST) else { return false };
+    DOWN.with_borrow_mut(|down| down.remove(&keystroke.key));
     QUEUE.with_borrow_mut(|q| q.push(Step::Input(gpui::PlatformInput::KeyUp(KeyUpEvent { keystroke }))));
     true
 }
 
-#[cfg(feature = "capture")]
 pub fn install_hooks(
     frame: extern "C" fn(f32, f32, f32, f64),
     mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
@@ -3749,12 +3782,10 @@ pub fn loom_host_on_paste(paste: extern "C" fn(bool)) {
     PASTE.set(Some(paste));
 }
 
-#[ffi_export]
 pub fn loom_host_on_glide(step: extern "C" fn(f32, f32, f32, f32) -> bool) {
     STEP.set(Some(step));
 }
 
-#[ffi_export]
 pub fn loom_host_on_lift(lift: extern "C" fn(f64, f64, LoomScrollState) -> bool) {
     LIFT.set(Some(lift));
 }
@@ -3776,7 +3807,6 @@ fn swipe_sample() -> LoomScrollState {
     } else { LoomScrollState::default() }
 }
 
-#[ffi_export]
 pub fn loom_host_on_scroll_reset(reset: extern "C" fn(bool, bool, LoomScrollState)) {
     SCROLL_RESET.set(Some(reset));
 }
@@ -3962,12 +3992,13 @@ pub(crate) mod tests {
         extern "C" fn record(_: f32, _: f32, scale: f32, _: f64) {
             SCALES.with_borrow_mut(|scales| scales.push(scale));
         }
-        extern "C" fn stop(_: u32) -> bool { false }
+        extern "C" fn stop(_: u32) -> f64 { -1. }
         let _guard = crate::desktop::media::tests::exclusive();
         let file = std::env::temp_dir().join(format!("loom-capture-scale-{}.png", std::process::id()));
         let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
         for scale in [2., 1., 2.] {
-            assert!(loom_host_capture(path.as_c_str().into(), 32., 32., scale, record, mouse, scroll, key, stop));
+            install_hooks(record, mouse, scroll, key);
+            assert!(loom_host_capture(path.as_c_str().into(), 32., 32., scale, record, stop));
             let frames = SCALES.take();
             assert!(!frames.is_empty());
             assert!(frames.iter().all(|&value| value == scale), "{frames:?}");
@@ -6126,7 +6157,7 @@ pub(crate) mod tests {
                 stage::loom_path_stroke(0xffff_ff00 | (opacity * 255.).round() as u32, 3. * zoom, 1, 0);
             }
         }
-        extern "C" fn stop(_: u32) -> bool { false }
+        extern "C" fn stop(_: u32) -> f64 { -1. }
         let _guard = media::tests::exclusive();
         let file = std::env::temp_dir().join(format!("loom-placed-page-{}.png", std::process::id()));
         let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
@@ -6136,7 +6167,8 @@ pub(crate) mod tests {
                 let page = page.map(|page| open_page(page, scale.into(), false, false));
                 PLACED.set((page, place, background, is_software));
                 IS_DRAWN.set(page.is_none());
-                assert!(loom_host_capture(path.as_c_str().into(), 240., 120., scale, placed, mouse, scroll, key, stop));
+                install_hooks(placed, mouse, scroll, key);
+                assert!(loom_host_capture(path.as_c_str().into(), 240., 120., scale, placed, stop));
                 assert!(IS_DRAWN.get(), "{scale} {is_software} {place:?}");
                 assert!(page.is_none_or(|page| loom_bridge::loom_bridge_free(page)));
                 image::open(&file).unwrap().to_rgba8()
@@ -6187,14 +6219,15 @@ pub(crate) mod tests {
                 }
             }
         }
-        extern "C" fn stop(_: u32) -> bool { false }
+        extern "C" fn stop(_: u32) -> f64 { -1. }
         let _guard = media::tests::exclusive();
         let file = std::env::temp_dir().join(format!("loom-page-parts-{}.png", std::process::id()));
         let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
         let [whole, split] = [false, true].map(|is_split| {
             let page = open_page(PAGE, 1., false, false);
             SHOWN.set((page, is_split));
-            assert!(loom_host_capture(path.as_c_str().into(), 80., 80., 1., placed, mouse, scroll, key, stop));
+            install_hooks(placed, mouse, scroll, key);
+            assert!(loom_host_capture(path.as_c_str().into(), 80., 80., 1., placed, stop));
             assert!(loom_bridge::loom_bridge_free(page));
             image::open(&file).unwrap().to_rgba8()
         });
@@ -6217,18 +6250,26 @@ pub(crate) mod tests {
 
     #[cfg(feature = "capture")]
     #[test]
+    fn an_answer_of_a_step_finishes_goes_on_or_goes_on_after_a_wait() {
+        for (answer, expected) in [(-1., None), (-0.5, None), (0., Some(0.)), (0.25, Some(0.25)), (f64::NAN, Some(0.)), (f64::INFINITY, Some(0.)), (f64::NEG_INFINITY, Some(0.))] {
+            assert_eq!(after_step(answer), expected, "{answer}");
+        }
+    }
+
+    #[test]
     fn capture_treats_the_window_as_key_without_activating_host_focus() {
         thread_local! { static SEEN: Cell<(bool, bool)> = const { Cell::new((false, false)) }; }
         extern "C" fn record(_: f32, _: f32, _: f32, _: f64) {
             SEEN.set((is_key_window(), loom_host_active()));
         }
-        extern "C" fn stop_now(_: u32) -> bool { false }
+        extern "C" fn stop_now(_: u32) -> f64 { -1. }
         let _guard = media::tests::exclusive();
         let active = ACTIVE.replace(false);
         assert!(!is_key_window() && !loom_host_active());
         let file = std::env::temp_dir().join(format!("loom-key-window-{}.png", std::process::id()));
         let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
-        assert!(loom_host_capture(path.as_c_str().into(), 64., 64., 1., record, mouse, scroll, key, stop_now));
+        install_hooks(record, mouse, scroll, key);
+        assert!(loom_host_capture(path.as_c_str().into(), 64., 64., 1., record, stop_now));
         std::fs::remove_file(file).unwrap();
         assert_eq!(SEEN.get(), (true, false));
         assert!(!is_key_window() && !loom_host_active());

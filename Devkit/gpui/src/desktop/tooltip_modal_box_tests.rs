@@ -444,22 +444,20 @@ fn canvas_edge_is_rounded_to_the_pixel_that_gpui_draws() {
         extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
         extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
         extern "C" fn key(_: u32, _: u32, _: u32) {}
-        extern "C" fn step(_: u32) -> bool {
-            false
+        extern "C" fn step(_: u32) -> f64 {
+            -1.
         }
         let seq = SHOT_SEQ.fetch_add(1, Ordering::Relaxed);
         let file = std::env::temp_dir().join(format!("loom-edge-{}-{seq}.png", std::process::id()));
         let path = CString::new(file.to_str().unwrap()).unwrap();
+        window::install_hooks(draw, mouse, scroll, key);
         assert!(window::loom_host_capture(
             path.as_c_str().into(),
             40.,
             60.,
             scale as f32,
             draw,
-            mouse,
-            scroll,
-            key,
-            step
+            step,
         ));
         let bytes = std::fs::read(&file).unwrap();
         let _ = std::fs::remove_file(&file);

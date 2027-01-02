@@ -1,10 +1,11 @@
-use super::{super::{field, window}, Input, Note, Page, guest::{KeyTurn, Turn}, running, waiting::Typed};
+use super::{super::{field, window}, Asks, Input, Note, Page, guest::{self, KeyTurn, Turn}, gestures::{BODY_CANCEL, BODY_DRAG, BODY_UP}, running, waiting::Typed};
 use field::{Edit, LoomHostRect, REPEATED_TEXT};
 use loom_bridge::{Ground, InstanceId, Point, Pointer, PressTravel, Roll, Stand, Step, commands::{self, control, typing}, keyboard, with_page};
 use std::{cell::{Cell, RefCell}, rc::Rc};
 
 const NONE: u32 = u32::MAX;
 pub(super) const PASTE: u32 = 4;
+const MARKED: u32 = 1;
 
 thread_local! {
     static SESSIONS: Cell<u32> = const { Cell::new(0) };
@@ -33,10 +34,12 @@ const CONSUMED: u8 = 1;
 const REST: f64 = 0.25;
 const COPIED: u8 = 2;
 const RETURNED: u8 = 16;
+const SCROLLED: u8 = 8;
 const REFUSED_KEY: u8 = 64;
 const HOVER_CHANGED: u8 = 1;
 const HOVERED_VIEW_LEFT: u8 = 4;
 const KEEPS_CURSOR: u8 = 2;
+const DOCUMENT_ASKED: i64 = 1 << 30;
 
 fn offered_text(reply: &[u8]) -> Option<String> {
     let mut reader = Reader(reply.strip_prefix(b"LPU1")?);
@@ -126,23 +129,32 @@ pub(super) struct Hands {
     pub(super) pointer: Cell<Option<[f64; 2]>>,
     pub(super) keyed: Cell<Option<[f64; 2]>>,
     pub(super) is_pressed: Cell<bool>,
+    pub(super) holds_body: Cell<bool>,
     pub(super) is_uncovered: Cell<bool>,
+    pub(super) lent: Cell<Option<[u64; 2]>>,
+    pub(super) app_focus: Cell<u64>,
     took_press: Cell<bool>,
+    lifted: Cell<bool>,
     keeps_keys: Cell<bool>,
     pub(super) turns: Cell<bool>,
     sweeps: Cell<bool>,
     begins: Cell<bool>,
     is_swept: Cell<bool>,
+    is_unphased: Cell<bool>,
+    kept: Cell<Option<f64>>,
     is_finger: Cell<bool>,
     resting: Cell<Option<([f64; 2], u64)>>,
     rests: Cell<u64>,
     looked: Cell<Option<[u64; 2]>>,
     editor: Cell<Option<Editor>>,
+    left: Cell<Option<i64>>,
     pub(super) selected: Cell<[u32; 2]>,
     pub(super) caret: Cell<[f64; 4]>,
     pub(super) dropped: RefCell<super::drops::Dropped>,
     pub(super) copied: RefCell<Option<(u64, Vec<u64>, String)>>,
+    pub(super) correcting: RefCell<Option<super::corrections::Correcting>>,
     before_press: RefCell<Option<String>>,
+    pressed_with: Cell<[u32; 2]>,
     session: Cell<u32>,
     pub(super) types: Cell<bool>,
     led: Cell<Option<InstanceId>>,
@@ -246,9 +258,9 @@ impl Page {
         self.give(at, flags(modifiers), None, &[Input::List(row)]).is_some_and(|reply| reply[4] & CONSUMED != 0)
     }
 
-    fn edit(&self, event: &[Input<'_>]) -> bool {
+    fn edit(&self, modifiers: i64, event: &[Input<'_>]) -> bool {
         let Some(editor) = self.0.hands.editor.get() else { return false };
-        let Some(reply) = self.give([0.; 2], 0, Some(editor), &[Input::List(event)]) else { return false };
+        let Some(reply) = self.give([0.; 2], modifiers, Some(editor), &[Input::List(event)]) else { return false };
         if reply[4] & COPIED != 0 && let Some(text) = Reader(&reply[5..]).text() {
             self.copy(&text);
         }
@@ -307,14 +319,15 @@ impl Page {
     }
 
     fn retract(&self) -> bool {
-        let is_retracted = self.0.hands.editor.take().is_some();
-        if is_retracted {
+        let left = self.0.hands.editor.take();
+        if let Some(editor) = left {
+            self.0.hands.left.set(Some(editor.field));
             field::leave_to_host();
             if let Some(window) = running() {
                 window.tell_typing(self.0.id, None);
             }
         }
-        is_retracted
+        left.is_some()
     }
 
     pub(super) fn silence(&self) {
@@ -323,6 +336,7 @@ impl Page {
     }
 
     pub(super) fn hand_keys(&self) -> (Option<Self>, bool) {
+        self.follow_focus_calls(true);
         if self.is_alone() {
             return (Some(self.clone()), false);
         }
@@ -353,7 +367,7 @@ impl Page {
 
     pub(super) fn rest_own(&self) {
         if self.with(|page| page.focused_identity()).flatten().is_some() {
-            self.edit(&[Input::Int(typing::UNMARK)]);
+            self.edit(0, &[Input::Int(typing::UNMARK)]);
             self.end_typing();
         }
     }
@@ -378,6 +392,9 @@ impl Page {
             SESSIONS.set(session);
             hands.session.set(session | field::OWN);
             if let Some(window) = running() {
+                for page in window.tree().iter().filter(|page| page.0.id != self.0.id || page.0.hands.left.get() != Some(field)) {
+                    page.0.hands.left.set(None);
+                }
                 window.release_held();
                 window.tell_typing(self.0.id, Some([field, lease]));
             }
@@ -424,6 +441,10 @@ impl Page {
         let is_turning = hands.turns.get();
         self.roll_frame();
         self.check_hold();
+        let lifted = self.with(|page| page.lifted_row_hole()).flatten().is_some();
+        if !hands.lifted.replace(lifted) && lifted {
+            self.rest();
+        }
         let stamp = self.read(|page| [page.session.revision(), page.session.evaluations()]);
         let is_stirred = hands.looked.replace(stamp).is_some_and(|looked| Some(looked) != stamp) || is_turning || self.deadline() <= self.0.view.get().now;
         if let Some(at) = hands.pointer.get().filter(|_| !self.0.holder.borrow().presses_inner()) {
@@ -477,6 +498,9 @@ impl Page {
     fn turn(&self, at: [f64; 2], modifiers: u32, rows: &[Input<'_>]) -> bool {
         let rests = [Input::List(&[Input::Int(control::HOST_BOUNCES), Input::Bool(true)]), Input::List(&[Input::Int(control::HOST_RESTS), Input::Bool(window::ends_scroll_at_rest())])];
         let reply = self.give(at, flags(modifiers), None, &[&rests[..], rows].concat());
+        if self.0.is_guest && reply.as_ref().is_some_and(|reply| reply[4] & SCROLLED != 0) {
+            loom_bridge::ask_children(self.0.id, vec![guest::SCROLLED]);
+        }
         let is_consumed = reply.is_some_and(|reply| reply[4] & CONSUMED != 0);
         self.0.hands.turns.set(is_consumed);
         is_consumed
@@ -499,7 +523,7 @@ impl Page {
         is_consumed
     }
 
-    fn roll(&self, roll: Roll, at: [f64; 2], by: [f64; 2], phases: [i64; 2], speed: Option<[f64; 2]>, modifiers: u32) -> bool {
+    pub(super) fn roll(&self, roll: Roll, at: [f64; 2], by: [f64; 2], phases: [i64; 2], speed: Option<[f64; 2]>, modifiers: u32) -> bool {
         let give = |page: &Self, at: [f64; 2]| {
             if let Some(speed) = speed {
                 let [x, y] = point(speed);
@@ -519,6 +543,11 @@ impl Page {
         }
         let now = self.0.view.get().now;
         let [x, y] = at;
+        self.forget_heard();
+        if matches!(roll, Roll::Notch | Roll::Finger) {
+            self.ask_views(Point { x, y }, Asks::Wheel);
+        }
+        let notched = self.0.holder.borrow().notched(now);
         let offers = self.0.holder.borrow_mut().roll(roll, Point { x, y }, by, now, |slot| self.held_in(slot));
         let [mut is_consumed, mut gave_own] = [false; 2];
         for offer in offers {
@@ -527,7 +556,7 @@ impl Page {
             gave_own |= offer.page == self.0.id;
             let places = loom_bridge::scroll_places(page.0.id, offer.at);
             let is_swept_over = roll == Roll::Notch && offer.page != self.0.id && self.0.hands.is_swept.get() && page.0.hands.sweeps.get();
-            let keeps = matches!(roll, Roll::Notch | Roll::Finger) && offer.page != self.0.id
+            let keeps = (roll == Roll::Finger || roll == Roll::Notch && notched == Some(offer.page)) && offer.page != self.0.id
                 && loom_bridge::keeps_wheel(page.0.id, offer.at, by[0].abs() > by[1].abs());
             if give(&page, [offer.at.x, offer.at.y]) | (loom_bridge::scroll_places(page.0.id, offer.at) != places) || is_swept_over || keeps {
                 self.0.holder.borrow_mut().took(offer.page);
@@ -538,6 +567,8 @@ impl Page {
             }
         }
         if matches!(roll, Roll::Notch | Roll::Finger) || self.0.hands.pointer.get().is_some() || self.0.holder.borrow().under().is_some() {
+            let rests = self.0.holder.borrow().at();
+            self.ask_views(rests, Asks::Pointer);
             let steps = self.0.holder.borrow_mut().rolled(gave_own, |slot, at| self.held_at(slot, at));
             self.give_steps(steps, 0, modifiers);
         }
@@ -564,7 +595,23 @@ impl Page {
         }
     }
 
+    fn is_over_pager(&self, [x, y]: [f64; 2]) -> bool {
+        let ground = self.0.holder.borrow().ground(Point { x, y }, self.0.has_views.get(), |slot, at| self.held_at(slot, at));
+        self.ask(&[Input::Text("hitPager"), Input::Double(x), Input::Double(y)]).is_some()
+            || matches!(ground, Ground::Inner(page, at) if self.held(page).is_some_and(|page| page.is_over_pager([at.x, at.y])))
+    }
+
+    fn holds_axis(&self, at: [f64; 2]) -> bool {
+        self.ask(&[Input::Text("wheelAxis")]).is_some() || self.inner_under(at).is_some_and(|(page, local)| page.holds_axis(local))
+    }
+
     pub(super) fn scroll(&self, at: [f64; 2], by: [f64; 2], is_precise: bool, modifiers: u32) {
+        let now = self.0.view.get().now;
+        let is_kept = self.0.hands.kept.get().is_some_and(|since| now - since <= REST);
+        if is_precise && !self.0.hands.is_swept.get() && !is_kept && by[0].abs() > by[1].abs() && self.is_over_pager(at) {
+            self.begin_sweep(true, false);
+            self.0.hands.is_unphased.set(true);
+        }
         self.await_rest(at, is_precise);
         if self.has_popup() {
             self.over_popup(at, |page, at| page.scroll(at, by, is_precise, modifiers));
@@ -578,9 +625,14 @@ impl Page {
             };
             let [x, y] = at;
             let places = || loom_bridge::scroll_places(self.0.id, Point { x, y });
-            let before = (!is_precise && self.is_led()).then(places);
-            if !self.roll(if is_precise { Roll::Finger } else { Roll::Notch }, at, by, [phase, PHASE_NONE], None, modifiers) && before.is_some_and(|before| places() == before) {
+            let before = (is_precise || self.is_led()).then(places);
+            let is_taken = self.roll(if is_precise { Roll::Finger } else { Roll::Notch }, at, by, [phase, PHASE_NONE], None, modifiers);
+            if !is_taken && !is_precise && before.as_ref().is_some_and(|before| places() == *before) {
                 self.host_takes_wheel(Turn::Left, at, by, is_precise, modifiers);
+            }
+            let is_upright = || by[1].abs() > by[0].abs() && (is_taken || before.is_some_and(|before| places() != before) || self.holds_axis(at));
+            if is_precise && !hands.is_swept.get() && (is_kept || is_upright()) {
+                hands.kept.set(Some(now));
             }
         }
     }
@@ -590,13 +642,14 @@ impl Page {
             return self.over_popup(at, |page, at| page.glide(at, by)).unwrap_or(false);
         }
         let momentum = if by == [0.; 2] { PHASE_ENDED } else { PHASE_CHANGED };
-        self.roll(Roll::Momentum, at, by, [PHASE_NONE, momentum], None, 0)
+        let is_rolled = !self.0.host.took.get() && self.roll(Roll::Momentum, at, by, [PHASE_NONE, momentum], None, 0);
+        is_rolled || self.host_takes_glide(at, by)
     }
 
     fn await_rest(&self, at: [f64; 2], is_precise: bool) {
         let hands = &self.0.hands;
         hands.resting.set(None);
-        if self.0.is_inner || !is_precise || hands.is_finger.get() || !window::ends_scroll_at_rest() {
+        if self.0.is_inner || !is_precise || hands.is_finger.get() || !(hands.is_unphased.get() || window::ends_scroll_at_rest()) {
             return;
         }
         let rest = hands.rests.get() + 1;
@@ -614,11 +667,13 @@ impl Page {
         !self.is_looking() && (self.host_takes_wheel(Turn::Ended, [0.; 2], velocity, true, 0) || self.lift(velocity))
     }
 
-    fn begin_sweep(&self, is_started: bool, is_finger: bool) {
+    pub(super) fn begin_sweep(&self, is_started: bool, is_finger: bool) {
         self.0.hands.resting.set(None);
         self.0.hands.is_finger.set(is_finger);
         self.0.hands.begins.set(is_started);
         self.0.hands.is_swept.set(is_started);
+        self.0.hands.is_unphased.set(false);
+        self.0.holder.borrow_mut().touch_rolling(is_started && is_finger);
     }
 
     fn lift(&self, velocity: [f64; 2]) -> bool {
@@ -641,10 +696,11 @@ impl Page {
         }
     }
 
-    fn is_background(&self, [x, y]: [f64; 2]) -> bool {
+    pub(super) fn is_background(&self, [x, y]: [f64; 2]) -> bool {
         if self.has_popup() || self.shows_menu() {
             return false;
         }
+        self.ask_views(Point { x, y }, Asks::Pointer);
         let ground = self.0.holder.borrow().ground(Point { x, y }, self.0.has_views.get(), |slot, at| self.held_at(slot, at));
         match ground {
             Ground::Free => true,
@@ -654,6 +710,14 @@ impl Page {
     }
 
     pub(super) fn pointer(&self, kind: u32, at: [f64; 2], button: u32, clicks: u32, modifiers: u32) {
+        if !self.0.is_inner {
+            self.hand_on_press();
+            loom_bridge::take_passed_press();
+            if matches!((kind, button, clicks), (1, 0, _) | (4, _, 1)) {
+                self.end_lost_drags(modifiers);
+            }
+        }
+        self.forget_heard();
         let hands = &self.0.hands;
         if kind == 0 && hands.resting.get().is_some_and(|(rested, _)| rested != at) {
             self.end_scroll([0.; 2]);
@@ -669,6 +733,10 @@ impl Page {
             return self.point_at_menu(kind, at);
         }
         self.overhear_pointer(kind, at, button, clicks, modifiers);
+        if matches!((kind, button), (0, 0) | (1, _)) {
+            let [x, y] = at;
+            loom_bridge::ask_shapes(self.0.id, Point { x, y }, |slot| self.held_in(slot).is_some());
+        }
         if self.is_alone() {
             return self.own_pointer(kind, at, button, clicks, modifiers);
         }
@@ -685,18 +753,66 @@ impl Page {
             (2, 0) => Pointer::Release,
             (2, 1) if holds_right => Pointer::RightRelease,
             (3, _) => Pointer::Leave,
-            (4, _) => Pointer::Cancel,
+            (4, 0) => Pointer::Cancel,
+            (4, _) => Pointer::Lost,
             _ => return self.own_pointer(kind, at, button, clicks, modifiers),
         };
         self.held_pointer(pointer, at, clicks, modifiers);
     }
 
+    fn end_lost_drags(&self, modifiers: u32) {
+        for page in self.tree() {
+            if let Some(Point { x, y }) = page.with(|page| page.left_drag_point()).flatten() {
+                page.touch([x, y], modifiers, &drag(control::DRAG_END, [x, y], modifiers));
+            }
+        }
+    }
+
     fn held_pointer(&self, pointer: Pointer, at: [f64; 2], clicks: u32, modifiers: u32) -> bool {
         let [x, y] = at;
-        let hands = &self.0.hands;
+        if pointer == Pointer::Press {
+            self.0.hands.pressed_with.set([clicks, modifiers]);
+            let reaches = self.reaches_field(at);
+            self.0.holder.borrow_mut().reach_field(reaches);
+        }
+        if !matches!(pointer, Pointer::Move { held: true } | Pointer::RightDrag) {
+            self.ask_views(Point { x, y }, Asks::Pointer);
+        }
         let steps = self.0.holder.borrow_mut().pointer(pointer, Point { x, y }, |slot, at| self.held_at(slot, at));
+        self.follow_steps(pointer, steps, at, clicks, modifiers)
+    }
+
+    fn reaches_field(&self, at: [f64; 2]) -> bool {
+        self.inner_under(at).is_some_and(|(page, spot)| {
+            let [x, y] = point(spot);
+            page.ask(&[Input::Text("fieldTakesPress"), x, y]).is_some_and(|field| !field.is_empty()) || page.reaches_field(spot)
+        })
+    }
+
+    pub(super) fn hand_on_press(&self) {
+        let is_mine = |from: &u64| self.tree().iter().any(|page| page.0.id == *from);
+        let Some(from) = loom_bridge::passed_press().filter(is_mine) else { return };
+        loom_bridge::take_passed_press();
+        if self.has_popup() || self.shows_menu() {
+            return;
+        }
+        for page in self.tree() {
+            let steps = page.0.holder.borrow_mut().hand_on(from);
+            if let Some(at) = steps.last().and_then(|step| step.at) {
+                let [clicks, modifiers] = page.0.hands.pressed_with.get();
+                page.follow_steps(Pointer::Press, steps, [at.x, at.y], clicks, modifiers);
+                return;
+            }
+        }
+    }
+
+    fn follow_steps(&self, pointer: Pointer, steps: Vec<Step>, at: [f64; 2], clicks: u32, modifiers: u32) -> bool {
+        let hands = &self.0.hands;
         let keys_to = self.0.holder.borrow().keys_to();
         if let Some(took) = keys_to {
+            if !self.0.is_inner {
+                self.forget_focus_calls();
+            }
             let others = self.0.inner.borrow().iter().filter(|held| held.page.0.id != took).map(|held| held.page.clone()).collect::<Vec<_>>();
             others.iter().for_each(Self::rest);
             if took != self.0.id {
@@ -764,6 +880,7 @@ impl Page {
                 Pointer::RightDrag => (0, 2),
                 Pointer::RightRelease => (2, 1),
                 Pointer::Cancel => (4, 0),
+                Pointer::Lost => (4, 1),
                 Pointer::Leave if is_own => {
                     page.leave(at);
                     continue;
@@ -810,6 +927,7 @@ impl Page {
     }
 
     fn leave(&self, at: Option<[f64; 2]>) {
+        loom_bridge::forget_shapes(self.0.id);
         self.0.hands.pointer.set(None);
         self.0.hands.chosen.set(None);
         let from = at.map(point);
@@ -823,12 +941,13 @@ impl Page {
         let [x, y] = point(at);
         let is_shifted = modifiers & SHIFT != 0;
         match (kind, button) {
+            (0, _) if hands.holds_body.get() && self.move_body(if button == 1 { BODY_DRAG } else { BODY_UP }, at) => hands.pointer.set(Some(at)),
             (0, 1) if hands.is_pressed.get() => {
                 hands.pointer.set(Some(at));
                 let moved = [Input::Int(control::MOVE_PRESS), x, y, Input::Double(PressTravel::DRAG_THRESHOLD)];
                 self.give(at, flags(modifiers), None, &[Input::List(&moved), Input::List(&drag(control::DRAG_MOVE, at, modifiers))]);
                 if hands.editor.get().is_some_and(|editor| editor.typing == Typing::Entry) {
-                    self.edit(&[Input::Int(typing::DRAG), x, y, Input::Bool(is_shifted)]);
+                    self.edit(0, &[Input::Int(typing::DRAG), x, y, Input::Bool(is_shifted)]);
                 }
             }
             (0, 2..) | (2, 1) if self.is_right_dragged() => {
@@ -851,9 +970,13 @@ impl Page {
                 let kept = [Input::Bool(true), Input::List(&[]), Input::Bool(false)];
                 let press = [Input::Int(control::PRESS), x, y, Input::Int(clicks.into()), Input::List(&kept)];
                 let press = &press[..if keeps_keys { 5 } else { 4 }];
-                self.give(at, flags(modifiers), None, &[Input::List(press), Input::List(&[Input::Int(control::DRAG_BEGIN), x, y])]);
+                let keeps = [Input::Int(control::KEEPS_FOCUS)];
+                let rows = [Input::List(&keeps), Input::List(press), Input::List(&[Input::Int(control::DRAG_BEGIN), x, y])];
+                let keeps_focus = super::guest::FIELD_KEEPS_FOCUS.get();
+                self.give(at, flags(modifiers), None, &rows[usize::from(!keeps_focus || keeps_keys)..]);
                 match self.closed_search(at) {
-                    _ if keeps_keys || self.read(|page| page.session.declines_focus()) == Some(true) => (),
+                    _ if self.grabs_body(at) => hands.holds_body.set(true),
+                    _ if keeps_focus || keeps_keys || loom_bridge::declines_press(self.0.id, Point { x: at[0], y: at[1] }) => (),
                     Some(field) => self.type_row(&[Input::Int(typing::FOCUS), Input::Int(field as i64), Input::Int(0)]),
                     None => self.focus(Input::Null, at, clicks, is_shifted),
                 }
@@ -862,6 +985,9 @@ impl Page {
             (2, 0) if hands.is_pressed.replace(false) => {
                 let released = [Input::Int(control::RELEASE), x, y, Input::Null, Input::Bool(false), Input::Int(clicks.into())];
                 self.give(at, flags(modifiers), None, &[Input::List(&released), Input::List(&drag(control::DRAG_END, at, modifiers))]);
+                if hands.holds_body.replace(false) {
+                    self.move_body(BODY_UP, at);
+                }
                 hands.look_anew();
                 self.publish();
                 self.offer_selection(hands.before_press.take(), clicks > 1 || is_shifted);
@@ -873,7 +999,10 @@ impl Page {
                     self.drag_right(control::DRAG_END, at, modifiers);
                 }
                 hands.is_pressed.set(false);
-                self.touch([0.; 2], 0, &[Input::Int(control::CANCEL_PRESS), Input::Bool(true)]);
+                if hands.holds_body.replace(false) {
+                    self.move_body(BODY_CANCEL, [0.; 2]);
+                }
+                self.touch([0.; 2], 0, &[Input::Int(control::CANCEL_PRESS), Input::Bool(button == 0)]);
             }
             _ => (),
         }
@@ -933,6 +1062,10 @@ impl Page {
         self.with(|page| page.keeps_shortcuts()) == Some(true)
     }
 
+    pub(super) fn types_secret(&self) -> bool {
+        field::is_secure() || self.tree().iter().any(|page| (page.0.hands.types.get() || page.focused().is_some()) && page.holds_secret())
+    }
+
     fn focused(&self) -> Option<InstanceId> {
         self.with(|page| page.focused_identity()).flatten()
     }
@@ -980,6 +1113,12 @@ impl Page {
                 window::loom_host_redraw();
             }
         }
+        if !self.leads_keys().0 {
+            if asks && !self.offers_key(KeyTurn::First, name, modifiers) {
+                self.offers_key(KeyTurn::Second, name, modifiers);
+            }
+            return;
+        }
         if self.has_popup() {
             return self.press_popup_key(name, modifiers);
         }
@@ -989,7 +1128,19 @@ impl Page {
         if asks && self.host_takes_key(KeyTurn::First, name, modifiers) {
             return;
         }
-        let Some(typist) = self.hand_keys().0 else { return };
+        let Some(typist) = self.hand_keys().0 else {
+            if asks && !self.tree().iter().any(Self::keeps_shortcuts) && !self.host_takes_key(KeyTurn::Second, name, modifiers) {
+                self.types_given_back(name, modifiers);
+            }
+            return;
+        };
+        if !matches!(name, "escape" | "tab") && self.keys_wait() {
+            let is_command = modifiers & (CONTROL | COMMAND | PLATFORM) != 0 && modifiers & OPTION == 0;
+            if asks && is_command && !self.tree().iter().any(Self::keeps_shortcuts) {
+                self.host_takes_key(KeyTurn::Second, name, modifiers);
+            }
+            return;
+        }
         let before = typist.selected_now();
         if Rc::ptr_eq(&typist.0, &self.0) {
             self.own_key(name, modifiers, None, asks);
@@ -1005,10 +1156,11 @@ impl Page {
         let window = outer.unwrap_or(self);
         let host_types = window.host_types();
         let is_edit = matches!(name, "a" | "c" | "x" | "z");
-        let host_takes = || asks && !window.tree().iter().any(Self::keeps_shortcuts) && window.host_takes_key(KeyTurn::Second, name, modifiers);
+        let editor = self.0.hands.editor.get();
+        let host_takes = || asks && (!window.tree().iter().any(Self::keeps_shortcuts) && window.host_takes_key(KeyTurn::Second, name, modifiers)
+            || editor.is_none() && window.types_given_back(name, modifiers));
         let letter = if name.len() == 1 { Input::Text(name) } else { Input::Null };
         let keys = MODIFIERS.iter().filter(|(mask, _)| modifiers & mask != 0).fold(0, |keys, (_, flag)| keys | i64::from(*flag));
-        let editor = self.0.hands.editor.get();
         self.0.hands.keyed.set(matches!(name, "space" | "enter" | "menu").then(|| self.focused_middle()).flatten());
         if name == "menu" {
             if modifiers & HELD == 0 {
@@ -1025,21 +1177,30 @@ impl Page {
         {
             return;
         }
+        if name == "escape" && window.tree().iter().any(|page| page.0.hands.is_pressed.get() && page.touch([0.; 2], 0, &[Input::Int(control::KEY), Input::Text(name)])) {
+            return window.publish();
+        }
         let asks_first = editor.is_some() || host_types || name == "escape" || modifiers & (CONTROL | OPTION | PLATFORM) != 0;
-        if asks_first && host_takes() {
-            return;
+        let mut asked = 0;
+        if asks_first {
+            if host_takes() {
+                return;
+            }
+            if editor.is_some() && name != "escape" && window.0.host.asked_document.take() {
+                asked = DOCUMENT_ASKED;
+            }
         }
         if editor.is_some_and(|editor| name != "tab" || editor.typing == Typing::Code)
-            && (self.edit(&[Input::Int(typing::KEY), Input::Text(name), letter, Input::Int(keys)]) || name != "tab")
+            && (self.edit(asked, &[Input::Int(typing::KEY), Input::Text(name), letter, Input::Int(keys)]) || name != "tab")
         {
             return;
         }
         let outer = outer.filter(|_| editor.is_none());
         if name == "tab" {
             let held = self.focused();
-            if editor.is_some() && self.asks_field_key(name, modifiers)
-                || self.has_pass() && self.offer(name, modifiers)
-                || outer.is_some_and(|outer| outer.has_pass() && outer.offer(name, modifiers))
+            if asked == 0 && (editor.is_some() && self.asks_field_key(name, modifiers)
+                    || self.has_pass() && self.offer(name, modifiers)
+                    || outer.is_some_and(|outer| outer.has_pass() && outer.offer(name, modifiers)))
                 || self.focused() != held
             {
                 return;
@@ -1048,7 +1209,7 @@ impl Page {
                 return;
             }
             let way = [Input::Int(control::TRAVERSE), Input::Bool(modifiers & SHIFT == 0)];
-            self.edit(&[Input::Int(typing::UNMARK)]);
+            self.edit(0, &[Input::Int(typing::UNMARK)]);
             self.give([0.; 2], 0, None, &[Input::List(&way), Input::List(&[Input::Int(control::REVEAL_FOCUS)])]);
             return self.publish();
         }
@@ -1086,27 +1247,81 @@ impl Page {
     }
 
     pub(super) fn type_text(&self, edit: Edit<'_>) {
+        let (is_open, is_moved) = self.leads_keys();
+        if is_moved && edit.session & field::OWN != 0 && self.hand_keys().0.is_none_or(|page| page.0.hands.session.get() != edit.session) {
+            return;
+        }
+        if !is_open {
+            self.offers_text(&edit);
+            return;
+        }
         if self.has_popup() {
             return self.type_in_popup(edit.kind, edit.text);
         }
         if self.shows_menu() {
-            return self.type_in_menu(edit.text);
+            match edit.kind {
+                0 | REPEATED_TEXT => return self.type_in_menu(edit.text),
+                PASTE => self.close_edits(),
+                _ => (),
+            }
         }
         let is_for_host = field::is_of_host(edit.session) || field::host_writes();
-        if is_for_host && (self.host_takes_text(&edit) || !field::is_offered()) {
-            return;
+        if is_for_host && field::is_offered() && edit.kind == 0 && !edit.text.is_empty() && edit.text.chars().all(char::is_whitespace) {
+            return self.press("space", 0, true);
+        }
+        let was_secret = self.types_secret();
+        if is_for_host {
+            let was_offered = field::is_offered();
+            if self.host_takes_text(&edit) {
+                return;
+            }
+            if was_offered {
+                match self.opened_by_app(edit.kind, was_secret) {
+                    None => return,
+                    Some(Some(page)) => return page.own_typed(edit),
+                    Some(None) => (),
+                }
+            }
+            if !field::is_offered() {
+                return;
+            }
         }
         let (typist, is_moved) = self.hand_keys();
-        let Some(typist) = typist else { return };
+        let Some(typist) = typist else {
+            if !is_for_host {
+                self.host_takes_text(&edit);
+            }
+            return;
+        };
+        if !is_for_host && self.keys_wait() {
+            return;
+        }
         if is_moved {
             return typist.publish();
         }
         if typist.0.hands.editor.get().is_none() {
-            if !is_for_host && self.host_takes_text(&edit) {
+            if edit.session & field::OWN != 0 {
                 return;
+            }
+            if !is_for_host {
+                if self.host_takes_text(&edit) {
+                    return;
+                }
+                match self.opened_by_app(edit.kind, was_secret) {
+                    None => return,
+                    Some(Some(page)) => return page.own_typed(edit),
+                    Some(None) => (),
+                }
             }
             if edit.kind == PASTE {
                 return self.press("v", CONTROL | COMMAND | if edit.physical != 0 { SHIFT } else { 0 }, false);
+            }
+        }
+        let mut edit = edit;
+        if edit.kind == MARKED && self.shows_menu() && typist.0.hands.editor.get().is_some() {
+            match edit.range.as_ref().and_then(|range| field::marked_again(range, edit.text)) {
+                Some(kept) => edit.selected = edit.selected.or(Some(kept)),
+                None => self.close_edits(),
             }
         }
         if Rc::ptr_eq(&typist.0, &self.0) {
@@ -1114,6 +1329,48 @@ impl Page {
         } else {
             typist.own_typed(edit);
         }
+    }
+
+    fn opened_by_app(&self, kind: u32, was_secret: bool) -> Option<Option<Self>> {
+        if !matches!(kind, 0 | REPEATED_TEXT | MARKED) {
+            return Some(None);
+        }
+        if !self.leads_keys().0 || self.has_popup() || self.shows_menu() {
+            return None;
+        }
+        let Some(page) = self.hand_keys().0 else { return Some(None) };
+        if self.keys_wait() {
+            return None;
+        }
+        page.publish();
+        if page.0.hands.editor.get().is_none() {
+            return Some(None);
+        }
+        ((page.takes_back() || !was_secret) && (kind != MARKED || !self.types_secret())).then_some(Some(page))
+    }
+
+    fn takes_back(&self) -> bool {
+        self.0.hands.editor.get().is_some_and(|editor| self.0.hands.left.take() == Some(editor.field))
+    }
+
+    pub(super) fn may_give_back(&self, name: &str) -> bool {
+        matches!(name, "backspace" | "delete" | "enter" | "home" | "end") && self.tree().iter().any(|page| page.0.hands.left.get().is_some())
+    }
+
+    fn types_given_back(&self, name: &str, modifiers: u32) -> bool {
+        if !self.may_give_back(name) {
+            return false;
+        }
+        let Some(page) = self.hand_keys().0 else { return false };
+        if self.has_popup() || self.shows_menu() || self.keys_wait() {
+            return false;
+        }
+        page.publish();
+        let is_given_back = page.takes_back();
+        if is_given_back {
+            page.own_key(name, modifiers, None, false);
+        }
+        is_given_back
     }
 
     fn own_typed(&self, edit: Edit<'_>) {
@@ -1131,15 +1388,15 @@ impl Page {
             return;
         }
         match edit.kind {
-            0 | REPEATED_TEXT => _ = self.edit(&[&[Input::Int(typing::TEXT), text], range].concat()),
-            1 => {
+            0 | REPEATED_TEXT => _ = self.edit(0, &[&[Input::Int(typing::TEXT), text], range].concat()),
+            MARKED => {
                 let end = Input::Int(edit.text.encode_utf16().count() as i64);
                 let selected = place(edit.selected).unwrap_or([end, end]);
-                self.edit(&[&[Input::Int(typing::MARKED), text], range, &selected].concat());
+                self.edit(0, &[&[Input::Int(typing::MARKED), text], range, &selected].concat());
             }
-            2 => _ = self.edit(&[Input::Int(typing::UNMARK)]),
-            3 => _ = self.edit(&[&[Input::Int(typing::SELECT)], range].concat()),
-            PASTE => _ = self.edit(&[Input::Int(typing::PASTE), text]),
+            2 => _ = self.edit(0, &[Input::Int(typing::UNMARK)]),
+            3 => _ = self.edit(0, &[&[Input::Int(typing::SELECT)], range].concat()),
+            PASTE => _ = self.edit(0, &[Input::Int(typing::PASTE), text]),
             _ => (),
         }
     }
@@ -1158,6 +1415,10 @@ extern "C" fn mouse(kind: u32, x: f32, y: f32, button: u32, clicks: u32, modifie
             SHOWN_PRESS => 1,
             kind => kind,
         };
+        page.0.host.finger.set(false);
+        if told == 1 {
+            page.stop_wheel();
+        }
         let was_looking = page.is_looking();
         let Some(at) = page.lead_pointer(told, [x.into(), y.into()], button) else { return };
         let id = super::super::panes::current();
@@ -1171,7 +1432,14 @@ extern "C" fn mouse(kind: u32, x: f32, y: f32, button: u32, clicks: u32, modifie
         if is_taken {
             return;
         }
+        let typed_over = page.host_types().then(|| page.selected_in_tree());
         page.pointer(told, at, button, clicks, modifiers);
+        if typed_over.is_some_and(|before| page.selected_in_tree().is_some_and(|now| before.as_ref() != Some(&now))) {
+            page.yield_typing();
+        }
+        if matches!(told, 1 | 2) {
+            page.end_passed_press();
+        }
         if !was_looking {
             page.begun_look(at);
         }
@@ -1223,11 +1491,13 @@ extern "C" fn reset_scroll(is_started: bool, is_finger: bool, _: window::LoomScr
             page.cancel_rolling();
         }
         page.begin_sweep(is_started, is_finger);
+        page.0.host.finger.set(is_started && is_finger);
     }
 }
 
 extern "C" fn key(kind: u32, code: u32, modifiers: u32) {
     if kind == 0 && let (Some(page), Some(name)) = (touched(), window::key_name(code)) {
+        page.stop_wheel();
         page.hear(Typed::Key { name, modifiers });
     } else if kind == 1 && let Some(page) = running() {
         page.host_takes_key(KeyTurn::Modifiers, "", modifiers);
@@ -1238,7 +1508,8 @@ fn typed(edit: Edit<'_>) {
     if let Some(page) = touched() {
         let waits = matches!(edit.kind, 0 | REPEATED_TEXT) && edit.range.is_none() && !edit.text.is_empty() && page.is_led();
         if waits {
-            page.hear(Typed::Text { text: edit.text.to_owned(), is_repeated: edit.kind != 0, physical: edit.physical });
+            let is_of_page = edit.session & field::OWN != 0 && (page.types_secret() || !page.is_covered());
+            page.hear(Typed::Text { text: edit.text.to_owned(), is_repeated: edit.kind != 0, physical: edit.physical, session: if is_of_page { edit.session } else { 0 } });
         } else {
             page.type_text(edit);
         }

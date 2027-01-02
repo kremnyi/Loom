@@ -875,13 +875,13 @@ fn run_capture(
             run.page.show(t);
         });
     }
-    extern "C" fn step(index: u32) -> bool {
+    extern "C" fn step(index: u32) -> f64 {
         ACTIVE.with_borrow_mut(|run| {
             let run = run.as_mut().unwrap();
             let idx = index as usize;
             if idx >= run.steps {
                 (run.on_finish)(&mut run.page);
-                return false;
+                return -1.;
             }
             run.time = (idx + 1) as f64 / run.rate;
             run.page.now = run.fixed_time.unwrap_or(run.time);
@@ -889,7 +889,7 @@ fn run_capture(
                 child.now = run.page.now;
             }
             (run.on_step)(&mut run.page, idx);
-            true
+            0.
         })
     }
     extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
@@ -910,7 +910,8 @@ fn run_capture(
     let seq = CAPTURE_SEQ.fetch_add(1, Ordering::Relaxed);
     let file = std::env::temp_dir().join(format!("loom-rr-{}-{seq}.png", std::process::id()));
     let path = CString::new(file.to_str().unwrap()).unwrap();
-    assert!(window::loom_host_capture(path.as_c_str().into(), w, h, scale, frame, mouse, scroll, key, step));
+    window::install_hooks(frame, mouse, scroll, key);
+    assert!(window::loom_host_capture(path.as_c_str().into(), w, h, scale, frame, step));
     let bytes = std::fs::read(&file).unwrap();
     let _ = std::fs::remove_file(&file);
     let finished = ACTIVE.take().unwrap();

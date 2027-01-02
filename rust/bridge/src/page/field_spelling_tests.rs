@@ -231,3 +231,17 @@ fn marks_stay_in_every_field_that_lost_the_focus() {
     }
     typing.free();
 }
+
+#[test]
+fn a_secret_field_is_not_offered_the_word_of_the_field_left_before_it() {
+    let source = "state text = \"\"\nVStack { TextField(\"Message\", text: $text).id(\"name\").lineLimit(5).frame(width: 400, height: 90); TextField(\"Hidden\").id(\"other\").lineLimit(5).secretField(\"pin\") }";
+    let (mut typing, _) = Typing::heard_by_a_system(source);
+    typing.focus(0);
+    typing.write("teh wrold ");
+    typing.focus(1);
+    assert_eq!(typing.marks("name"), [0..3, 4..9]);
+    let revision = crate::spelling::accept(typing.speller, &"teh".encode_utf16().collect::<Vec<_>>(), false).unwrap();
+    let word = crate::page::spelling::check(typing.page, typing.speller, revision, true, true, Some(5)).unwrap().word.id;
+    assert_eq!(word, 0);
+    typing.free();
+}

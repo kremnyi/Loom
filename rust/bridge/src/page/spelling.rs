@@ -90,7 +90,7 @@ impl Field {
         }
         if let Checker::Own { speller, .. } = checker && !self.spelling.composing() {
             result.pending |= self.spelling.waits_in(self.seen.clone());
-            if let Some(word) = lookup.and_then(|offset| self.spelling.mark_at(offset)) {
+            if let Some(word) = lookup.filter(|_| !self.left).and_then(|offset| self.spelling.mark_at(offset)) {
                 (result.start, result.end) = (word.start, word.end);
                 result.word = crate::text_editor::proposal(None, Some(speller.clone()), self.spelling.letters()[word].to_vec());
             }
@@ -197,6 +197,34 @@ pub(crate) fn check(page: u64, speller: u64, revision: usize, waits: bool, focus
     let live = guard.as_mut()?;
     let _fonts = live.library.lend_fonts();
     live.spell(&speller, revision, waits, focused, lookup)
+}
+
+pub struct Misspelled {
+    pub range: Range<usize>,
+    pub word: String,
+    search: Arc<crate::spelling::Search>,
+}
+
+impl Misspelled {
+    pub fn guesses(&self) -> Option<Vec<String>> {
+        let (found, _) = self.search.get()?;
+        Some(found.iter().map(|guess| String::from_utf16_lossy(guess)).collect())
+    }
+}
+
+pub fn misspelled_word(page: u64, speller: u64, revision: usize, waits: bool, offset: usize) -> Option<Misspelled> {
+    let found = check(page, speller, revision, waits, true, Some(offset))?;
+    if found.word.id == 0 {
+        return None;
+    }
+    let proposal = find::<Arc<crate::text_editor::Correction>>(found.word.id);
+    crate::free(found.word.id);
+    let range = found.start..found.end;
+    let word = super::program::with_page(page, |page| {
+        let letters: Vec<_> = page.field_edit()?.text().encode_utf16().collect();
+        Some(String::from_utf16_lossy(letters.get(range.clone())?))
+    })??;
+    Some(Misspelled { range, word, search: proposal?.search.clone() })
 }
 
 pub struct Spelled {

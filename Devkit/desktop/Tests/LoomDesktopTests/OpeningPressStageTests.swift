@@ -190,7 +190,7 @@ final class OpeningPressStageTests: LayerWindowTestCase {
             for letter in "copy l" { typeText(0, session: 0, text: String(letter)) }
             XCTAssertEqual(menu.levels.first?.selected, 1)
             XCTAssertEqual(editor.string, "")
-            LoomDesktop.key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: "enter"))), 0)
+            LoomDesktopTests.key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: "enter"))), 0)
             settle()
             XCTAssertEqual(picked, [[1]])
             typeText(0, session: 0, text: " ")
@@ -239,7 +239,7 @@ final class OpeningPressStageTests: LayerWindowTestCase {
             typeText(0, session: session, text: "全选")
             XCTAssertEqual(menu.levels.first?.selected, 1)
             XCTAssertEqual(editor.string, "")
-            LoomDesktop.key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: "enter"))), 0)
+            LoomDesktopTests.key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: "enter"))), 0)
             settle()
             XCTAssertEqual(picked, [[1]])
             typeText(1, session: session, text: "q", selected: 1..<1)
@@ -264,7 +264,7 @@ final class OpeningPressStageTests: LayerWindowTestCase {
         settle()
         window.makeFirstResponder(nil)
         events = []
-        for name in ["down", "down", "enter"] { LoomDesktop.key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: name))), 0) }
+        for name in ["down", "down", "enter"] { LoomDesktopTests.key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: name))), 0) }
         settle()
         XCTAssertEqual(picked, [[1]])
         XCTAssertEqual(events, [])
@@ -358,12 +358,15 @@ final class OpeningPressStageTests: LayerWindowTestCase {
         up(item)
         XCTAssertEqual(picked, [[1]])
         settle()
-        XCTAssertTrue(stage.screen.scroll(spot, dx: 0, dy: -20, precise: true))
-        _ = stage.screen.lift()
-        XCTAssertTrue(stage.screen.glide(spot, dx: 0, dy: -10))
+        func offset() -> CGFloat? { (list.surface as? Screen)?.hit(CGPoint(x: 30, y: 100), { $0.kind == .scroll })?.element.scrollOffset.y }
+        scroll(Float(spot.x), Float(spot.y), 0, -20, true)
+        settle()
+        XCTAssertEqual(offset(), 20)
         view.removeFromSuperview()
         draw()
-        XCTAssertTrue(stage.screen.glide(spot, dx: 0, dy: -10))
+        scroll(Float(spot.x), Float(spot.y), 0, -10, true)
+        settle()
+        XCTAssertEqual(offset(), 30)
     }
 
     func testAMenuThatOpensLateGetsTheRelease() throws {

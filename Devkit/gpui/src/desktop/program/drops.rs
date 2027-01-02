@@ -1,4 +1,4 @@
-use super::{super::{drops, held_keys}, Input, Page, Point, input::{Reader, point}, running, waiting::Typed};
+use super::{super::{drops, held_keys}, Asks, Input, Page, Point, guest::DRAG, input::{Reader, point}, running, waiting::Typed};
 
 const FILES: i64 = 1;
 const IMAGE: i64 = 2;
@@ -6,12 +6,14 @@ const TEXT: i64 = 4;
 
 const MOVED: u32 = 0;
 const LANDED: u32 = 1;
+const LEFT: u32 = 2;
 
 #[derive(Default)]
 pub(super) struct Dropped {
     kinds: i64,
     paths: Vec<String>,
     text: String,
+    picture: Option<(String, Vec<u8>)>,
 }
 
 impl Page {
@@ -21,12 +23,41 @@ impl Page {
         let held = self.0.hands.dropped.borrow();
         let dropped = taken.as_ref().unwrap_or(&held);
         match kind {
+            _ if self.offers_app(kind, at, dropped) => self.drag_leave(dropped, &mut told),
             MOVED => _ = self.drag_over(at, dropped, &mut told),
-            LANDED => _ = self.drag_land(at, dropped, &mut told),
+            LANDED => self.land(at, dropped, &mut told),
             _ => self.drag_leave(dropped, &mut told),
         }
         drop(held);
         told.iter().for_each(Self::changed);
+    }
+
+    fn land(&self, at: [f64; 2], dropped: &Dropped, told: &mut Vec<Self>) {
+        let Dropped { kinds, paths, text, picture } = dropped;
+        let text = (*kinds & TEXT != 0).then_some(text.as_str());
+        let picture = picture.as_ref().map(|(kind, bytes)| (kind.as_str(), bytes.as_slice()));
+        let is_written = paths.is_empty() && self.drag_over(at, dropped, told) && drops::write_board(text, picture);
+        self.drag_land(at, dropped, told);
+        if is_written {
+            drops::write_board(None, None);
+        }
+    }
+
+    fn offers_app(&self, kind: u32, at: [f64; 2], Dropped { kinds, paths, text, .. }: &Dropped) -> bool {
+        let text = (kind != LEFT && *kinds == TEXT && paths.is_empty()).then_some(text.as_bytes());
+        let phase = if text.is_some() { kind } else { LEFT };
+        let told = [&[phase as u8][..], &at.map(f64::to_le_bytes).concat(), text.unwrap_or_default()].concat();
+        self.ask_app(DRAG, &told) && text.is_some()
+    }
+
+    fn shields(&self, [x, y]: [f64; 2], kinds: i64) -> bool {
+        let [width, height] = self.0.view.get().size;
+        let area = [0., 0., width, height].map(Input::Double);
+        let Some(answer) = self.ask(&[&[Input::Text("dropShield")][..], &area].concat()) else { return false };
+        let mut answer = Reader(&answer);
+        let is_kind = answer.byte().is_some_and(|shielded| i64::from(shielded) & kinds != 0);
+        let frame = answer.pair().zip(answer.pair());
+        is_kind && frame.is_some_and(|([left, top], [width, height])| (left..left + width).contains(&x) && (top..top + height).contains(&y))
     }
 
     fn drag_over(&self, at: [f64; 2], dropped: &Dropped, told: &mut Vec<Self>) -> bool {
@@ -34,13 +65,24 @@ impl Page {
             return self.give_drop("over", at, dropped, told);
         }
         let [x, y] = at;
+        self.forget_heard();
+        self.ask_views(Point { x, y }, Asks::Drag);
         let offers = self.0.holder.borrow_mut().drag(Point { x, y }, |slot| self.held_in(slot));
-        let taker = offers.into_iter().find(|offer| {
+        let is_shielded = self.shields(at, dropped.kinds);
+        let mut is_kept = false;
+        let taker = offers.into_iter().filter(|offer| !is_shielded || offer.page == self.0.id).find(|offer| {
             let at = [offer.at.x, offer.at.y];
             if offer.page == self.0.id {
                 return self.give_drop("over", at, dropped, told);
             }
-            self.held(offer.page).is_some_and(|page| page.drag_over(at, dropped, told))
+            if is_kept {
+                return false;
+            }
+            let Some(page) = self.held(offer.page) else { return false };
+            let is_taken = page.drag_over(at, dropped, told);
+            let covers = self.0.inner.borrow().iter().any(|held| held.page.0.id == offer.page && !held.passes_through);
+            is_kept = !is_taken && covers && page.ask(&[Input::Text("takesDrops")]).is_some_and(|answer| answer.first() == Some(&1));
+            is_taken
         }).map(|offer| offer.page);
         let left = self.0.holder.borrow_mut().drag_taken(taker);
         if left == Some(self.0.id) {
@@ -61,7 +103,8 @@ impl Page {
         self.leave_lost_drag(told);
         let [x, y] = at;
         let offers = self.0.holder.borrow_mut().drop_offers(Point { x, y }, |slot| self.held_in(slot));
-        offers.into_iter().any(|offer| {
+        let is_shielded = self.shields(at, dropped.kinds);
+        offers.into_iter().filter(|offer| !is_shielded || offer.page == self.0.id).any(|offer| {
             let at = [offer.at.x, offer.at.y];
             if offer.page == self.0.id {
                 return self.give_drop("land", at, dropped, told);
@@ -85,10 +128,11 @@ impl Page {
         }
     }
 
-    fn give_drop(&self, phase: &str, at: [f64; 2], Dropped { kinds, paths, text }: &Dropped, told: &mut Vec<Self>) -> bool {
+    fn give_drop(&self, phase: &str, at: [f64; 2], Dropped { kinds, paths, text, .. }: &Dropped, told: &mut Vec<Self>) -> bool {
+        let board = if paths.is_empty() && *kinds != 0 { drops::board() } else { "" };
         let paths = paths.iter().map(|path| Input::Text(path)).collect::<Vec<_>>();
         let [x, y] = point(at);
-        let command = [Input::Text("drop"), Input::Text(phase), x, y, Input::Int(*kinds), Input::List(&paths), Input::Text(text), Input::Text("")];
+        let command = [Input::Text("drop"), Input::Text(phase), x, y, Input::Int(*kinds), Input::List(&paths), Input::Text(text), Input::Text(board)];
         let reply = loom_bridge::command_page(self.0.id, &command);
         self.collect();
         told.push(self.clone());
@@ -116,10 +160,11 @@ fn path(path: &str) {
     }
 }
 
-fn carry(text: Option<&str>, has_picture: bool) {
+fn carry(text: Option<&str>, picture: Option<(&str, &[u8])>) {
     if let Some(page) = running() {
-        let kinds = if text.is_some() { TEXT } else { 0 } | if has_picture { IMAGE } else { 0 };
-        page.0.hands.dropped.replace(Dropped { kinds, paths: Vec::new(), text: text.unwrap_or_default().to_owned() });
+        let kinds = if text.is_some() { TEXT } else { 0 } | if picture.is_some() { IMAGE } else { 0 };
+        let picture = picture.map(|(kind, bytes)| (kind.to_owned(), bytes.to_vec()));
+        page.0.hands.dropped.replace(Dropped { kinds, paths: Vec::new(), text: text.unwrap_or_default().to_owned(), picture });
     }
 }
 

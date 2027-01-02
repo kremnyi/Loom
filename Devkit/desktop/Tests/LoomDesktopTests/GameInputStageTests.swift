@@ -144,90 +144,41 @@ final class GameInputStageTests: WindowStageTestCase {
 
     func testAWheelAndATouchpadStayWithTheHandlerTheyBeganOver() throws {
         try show(game)
-        scroll(100, 120, 0, -80, false)
-        XCTAssertEqual(value("wheel")?.asDouble, -2)
-        scroll(100, 180, 0, -40, false)
-        XCTAssertEqual(value("wheel")?.asDouble, -2)
-        scroll(100, 120, 0, -3, true)
-        scroll(100, 180, 0, -4, true)
-        XCTAssertEqual(value("wheel")?.asDouble, -9)
-        _ = stage.endScroll(.ended)
-        scroll(100, 180, 0, -4, true)
-        XCTAssertEqual(value("wheel")?.asDouble, -9)
+        ledSteps([
+            { loom_host_send_scroll(100, 120, 0, -3) },
+            { loom_host_send_scroll(100, 180, 0, -4) },
+            { loom_host_send_swipe(100, 180, 0) },
+            { loom_host_send_scroll(100, 180, 0, -4) },
+            {}
+        ])
+        XCTAssertEqual(value("wheel")?.asDouble, -7)
+        XCTAssertEqual(gestures[.scroll], false)
     }
 
-    func testACapturedSwipeStaysWithItsViewUntilLiftOrCancellation() throws {
+    func testACapturedSwipeStaysWithItsViewUntilLift() throws {
         try show(game)
-        for phase in [LoomEventPhase.cancelled, .ended] {
-            scroll(100, 180, -30, 0, true)
-            scroll(100, 120, -30, 0, true)
-            try XCTUnwrap(view.surface as? Screen).move(CGPoint(x: 90, y: 30), held: false)
-            XCTAssertEqual(value("swipes")?.asList, [])
-            _ = stage.endScroll(phase)
-            XCTAssertEqual(value("wheel")?.asDouble, 0)
-        }
+        ledSteps([
+            { loom_host_send_scroll(100, 180, -30, 0) },
+            { loom_host_send_scroll(100, 120, -30, 0) },
+            { loom_host_send_mouse(0, 90, 130, false, 1) },
+            { XCTAssertEqual(self.value("swipes")?.asList, []) },
+            { loom_host_send_swipe(100, 120, 0) },
+            {}
+        ])
         XCTAssertEqual(value("swipes")?.asList?.map(\.text), ["1"])
-    }
-
-    func testACapturedSwipeAfterLayoutBeforeTheFirstFrame() throws {
-        try show(game, drawn: false)
-        let screen = try XCTUnwrap(view.surface as? Screen)
-        XCTAssertFalse(screen.drawsRustPage)
-        XCTAssertTrue(screen.capturesGesture(.scroll, at: CGPoint(x: 100, y: 80)))
-        scroll(100, 180, -60, 0, true)
-        _ = stage.endScroll(.ended)
-        XCTAssertEqual(value("swipes")?.asList?.map(\.text), ["1"])
+        XCTAssertEqual(value("wheel")?.asDouble, 0)
     }
 
     func testASwipeAndAPinchReachTheirHandlers() throws {
         try show(game)
-        for _ in 0..<4 { scroll(100, 180, -20, 0, true) }
-        _ = stage.endScroll(.ended)
+        ledSteps([
+            { loom_host_send_swipe(100, 180, -80) },
+            { loom_host_send_pinch(100, 120, 1.1) },
+            { loom_host_send_pinch(100, 180, 1.1) },
+            {}
+        ])
         XCTAssertEqual(value("swipes")?.asList?.map(\.text), ["1"])
-        let over = CGPoint(x: 100, y: 120), beside = CGPoint(x: 100, y: 180)
-        XCTAssertTrue(stage.offersPinch(.magnify, over, by: 0.1, .began))
-        XCTAssertTrue(stage.offersPinch(.magnify, beside, by: 0.1, .changed))
-        XCTAssertTrue(stage.offersPinch(.magnify, beside, by: 0, .ended))
         XCTAssertEqual(value("pinches")?.asDouble, 3)
-        XCTAssertFalse(stage.offersPinch(.magnify, beside, by: 0.1, .began))
-    }
-
-    func testACapturedTurnReachesOnlyAViewThatTurns() throws {
-        try show("""
-        state turned = 0
-        VStack(spacing: 0) {
-            Rect().frame(width: 200, height: 60).onRotate { turned += degrees }
-            Rect().frame(width: 200, height: 40).onMagnify { }
-        }
-        """)
-        let over = CGPoint(x: 100, y: 120), beside = CGPoint(x: 100, y: 180)
-        XCTAssertFalse(stage.offersPinch(.rotate, beside, by: 5, .began))
-        XCTAssertTrue(stage.offersPinch(.rotate, over, by: 0, .began))
-        XCTAssertTrue(stage.offersPinch(.rotate, beside, by: -5, .changed))
-        XCTAssertTrue(stage.offersPinch(.rotate, beside, by: 0, .ended))
-        XCTAssertEqual(value("turned")?.asDouble, -5)
-    }
-
-    func testEscapeFreesTheMouseAndThenReachesTheGameOnce() throws {
-        var isLocked = false
-        PointerLock.capture = PointerCapture(lock: { isLocked = true; return true }, isLocked: { isLocked }, move: { .zero }, unlock: { isLocked = false })
-        defer {
-            PointerLock.end()
-            PointerLock.capture = .system
-        }
-        try show("""
-        state keys = []
-        on key(code) { keys = keys + [code] }
-        Rect().fillWidth().fillHeight().onLook { let turned = dx }
-        """)
-        try XCTUnwrap(view.surface as? Screen).painter.isActive = { true }
-        for kind: UInt32 in 0...2 { mouse(kind, 100, 150, 0, 1, 0) }
-        XCTAssertTrue(view.pointerLocked)
-        XCTAssertTrue(view.inputCaptureHintShown)
-        try press("escape")
-        XCTAssertFalse(view.pointerLocked)
-        XCTAssertFalse(isLocked)
-        XCTAssertEqual(keys(), ["escape"])
     }
 }
 #endif

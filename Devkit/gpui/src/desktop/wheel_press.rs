@@ -91,7 +91,6 @@ fn follow(since: f64, window: &mut Window) {
     });
 }
 
-#[ffi_export]
 pub fn loom_host_on_wheel_press(scrolls: extern "C" fn(f32, f32) -> bool) {
     SCROLLS.set(Some(scrolls));
 }

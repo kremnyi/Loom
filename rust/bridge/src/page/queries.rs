@@ -552,8 +552,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
     }
     if let [Input::Text("runningGlide")] = request {
         let mut w = Writer(Vec::new());
-        if let Some(scroll) = live.page.running_glide() {
-            w.u64(scroll.0)?;
+        for scroll in [live.page.running_glide(), live.page.held_scroll()] {
+            w.u64(scroll.map_or(0, |scroll| scroll.0))?;
         }
         return Some(w.0);
     }
@@ -859,9 +859,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.byte(1)?;
         }
         [Input::Text("revision")] => w.u64(page.snapshot().ok()?.revision)?,
+        [Input::Text("slotsRevision")] => w.u64(page.slots_revision().ok()?)?,
         [Input::Text("captureAllowed"), Input::Text(name), Input::Bool(subtree)] => {
             let s = page.snapshot().ok()?;
-            if Some(s.revision) != live.presented { *reason = Reason::Pending; return None }
+            if Some(s.revision) != live.presented && !page.is_capturing() { *reason = Reason::Pending; return None }
             let at = if name.is_empty() { None } else { Some(unique(&s, name, None, reason)? as usize) };
             w.byte(u8::from(s.allows_picture(at, subtree)))?;
         }

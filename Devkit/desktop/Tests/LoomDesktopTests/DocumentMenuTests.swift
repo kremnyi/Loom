@@ -327,6 +327,10 @@ final class DocumentMenuTests: DocumentMenuCase {
 final class DocumentMenuRowsTests: DocumentMenuCase {
     private func texts(_ level: Int = 0) -> [String] {
         var found: [String] = []
+        guard levels.indices.contains(level) else {
+            XCTFail("no menu level \(level)")
+            return found
+        }
         (levels[level].content as? LoomView)?.runtime.root.forEachDescendant { if $0.kind == .text { found.append($0.style.text) } }
         return found
     }
@@ -336,23 +340,23 @@ final class DocumentMenuRowsTests: DocumentMenuCase {
         let area = CGRect(x: 100, y: 150, width: 220, height: 26), stage = try XCTUnwrap(Desktop.stage), pane = LoomHostView(frame: area)
         stage.window.root.addSubview(pane)
         var picked: [Int?] = []
-        for count in [3, 60] {
-            let rows = (0..<count).map { DocumentMenu.Row(title: "Choice \($0)", isEnabled: true, isHeader: false, isChecked: $0 == count - 2) }
+        for (count, checked) in [(3, 1), (3, nil), (60, 58)] as [(Int, Int?)] {
+            let rows = (0..<count).map { DocumentMenu.Row(title: "Choice \($0)", isEnabled: true, isHeader: false, isChecked: $0 == checked) }
             XCTAssertNotNil(DocumentMenu.show(rows, from: nil, over: pane, in: Desktop.window, covering: area, picked: { picked.append($0) }))
             draw()
-            XCTAssertEqual(selected(), [count - 2])
+            XCTAssertEqual(selected(), [checked ?? 0])
             XCTAssertTrue(CGRect(origin: .zero, size: size).contains(try box()))
-            XCTAssertTrue(try box().insetBy(dx: -1, dy: -1).contains(try place(0, "menu.\(count - 2)")))
+            XCTAssertTrue(try box().insetBy(dx: -1, dy: -1).contains(try place(0, "menu.\(checked ?? 0)")))
             guard count == 3 else { continue }
             XCTAssertEqual(try box().minX, area.minX, accuracy: 0.5)
             XCTAssertEqual(try box().width, area.width, accuracy: 0.5)
-            XCTAssertEqual(try place(0, "menu.1").midY, area.midY, accuracy: 0.6)
+            XCTAssertEqual(try place(0, "menu.\(checked ?? 0)").midY, area.midY, accuracy: 0.6)
             try keys("down", "enter")
         }
         pane.removeFromSuperview()
         rest(0.1)
         XCTAssertNil(menu, "a menu goes with the view that opened it")
-        XCTAssertEqual(picked, [2, nil])
+        XCTAssertEqual(picked, [2, 1, nil])
     }
 
     func testALongTitleIsCutInTheRowAndWholeInTheMenu() throws {

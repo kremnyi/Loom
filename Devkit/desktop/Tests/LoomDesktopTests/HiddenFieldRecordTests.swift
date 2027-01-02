@@ -1,5 +1,6 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
+import CLoomHost
 import Foundation
 import LoomCompiler
 import LoomCore
@@ -16,23 +17,20 @@ final class HiddenFieldRecordTests: DesktopTextTestCase {
 
     private func finds(_ told: String) -> Bool { told.contains("riv") || told.contains("qu") }
 
-    private func whatIsPrinted(_ body: () throws -> Void) throws -> String {
+    private func printing() throws -> () throws -> String {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let stream = try XCTUnwrap(fopen(file.path, "w"))
-        defer { try? FileManager.default.removeItem(at: file) }
         fflush(nil)
         let kept = [dup(1), dup(2)]
         dup2(fileno(stream), 1)
         dup2(fileno(stream), 2)
-        defer { fclose(stream) }
-        do {
-            defer {
-                fflush(nil)
-                for (at, old) in kept.enumerated() { dup2(old, Int32(at + 1)); close(old) }
-            }
-            try body()
+        return {
+            fflush(nil)
+            for (at, old) in kept.enumerated() { dup2(old, Int32(at + 1)); close(old) }
+            fclose(stream)
+            defer { try? FileManager.default.removeItem(at: file) }
+            return try String(contentsOf: file, encoding: .utf8)
         }
-        return try String(contentsOf: file, encoding: .utf8)
     }
 
     func testNothingRecordsTheTextOfAHiddenField() throws {
@@ -41,7 +39,7 @@ final class HiddenFieldRecordTests: DesktopTextTestCase {
                 for way in ["click", "app"] {
                     let name = "\(kind) \(report) \(way)"
                     let journal = LoomDiagnostics()
-                    var hidden = false, entries: [String] = [], rows: [String] = [], frames: [String] = []
+                    var hidden = false, entries: [String] = [], rows: [String] = [], frames: [String] = [], printed = ""
                     journal.onEntry = { entry in
                         guard hidden else { return }
                         entries.append("\(entry.kind) \(entry.name) \(entry.arguments ?? []) \(String(describing: entry.value)) \(String(describing: entry.previous))")
@@ -50,34 +48,34 @@ final class HiddenFieldRecordTests: DesktopTextTestCase {
                         try open("state hidden = false\nstate word = \"\"\nstate told = \"\"\nVStack { TextField(\"Input\"\(binding))\(modifiers)\(handlers).id(\"field\").fillWidth() }")
                     }
                     let e = try element(screen, "field")
-                    if way == "click" { screen.click(screen.window(e).apply(CGPoint(x: 30, y: e.frame.height / 2))) } else { XCTAssertTrue(screen.focus(on: "field")) }
+                    let isLed = way == "click"
                     func draw() { for _ in 0..<2 { screen.frame(size, scale: 1, time: 0) } }
-                    draw()
-                    for letter in "river" { screen.type(String(letter)) }
-                    draw()
-                    let printed = try whatIsPrinted {
-                        screen.runtime.set("hidden", .bool(true))
-                        draw()
-                        hidden = true
-                        let trace = try? LoomRecordingTrace<Int>(document: screen.runtime.document, seconds: 30, live: false)
-                        try? trace?.attach(to: screen.runtime)
-                        func look() throws {
-                            draw()
-                            rows.append(String(decoding: try screen.elementTree(), as: UTF8.self))
-                            if let trace, trace.isAttached(to: screen.runtime) {
-                                trace.capture(size: size, slots: screen.runtime.slots, scroll: nil, scrollKey: nil, rows: screen.elementInspector().inspectionOfEverything())
-                            }
+                    var trace: LoomRecordingTrace<Int>?, ends: (() throws -> String)?
+                    func type(_ text: String) -> [() -> Void] { text.map { letter in { if isLed { loom_host_send_text(0, String(letter), .max, .max) } else { screen.type(String(letter)) } } } }
+                    func press(_ key: String, _ modifiers: UInt32 = 0) -> () -> Void { { if isLed { _ = loom_host_send_key(HostKeystroke.name((modifiers == 0 ? "" : "ctrl-") + (key == "return" ? "enter" : key)), false, false) } else { screen.key(key, modifiers: modifiers) } } }
+                    func look() {
+                        do { rows.append(String(decoding: try screen.elementTree(), as: UTF8.self)) } catch { XCTFail("\(error)") }
+                        if let trace, trace.isAttached(to: screen.runtime) {
+                            trace.capture(size: size, slots: screen.runtime.slots, scroll: nil, scrollKey: nil, rows: screen.elementInspector().inspectionOfEverything())
                         }
-                        try look()
-                        for letter in "quartz" { screen.type(String(letter)); try look() }
-                        for key in ["backspace", "return"] { screen.key(key, modifiers: 0); try look() }
-                        screen.key("a", modifiers: 16)
-                        screen.key("backspace", modifiers: 0)
-                        try look()
-                        screen.key("z", modifiers: 18)
-                        try look()
+                    }
+                    let steps = type("river") + [{
+                        ends = try? self.printing()
+                        screen.runtime.set("hidden", .bool(true))
+                    }, {
+                        hidden = true
+                        trace = try? LoomRecordingTrace<Int>(document: screen.runtime.document, seconds: 30, live: false)
+                        try? trace?.attach(to: screen.runtime)
+                    }, look] + (type("quartz") + [press("backspace"), press("return"), press("a", 16), press("backspace"), press("z", 18)]).flatMap { [$0, look] } + [{
                         frames = trace?.frames.map { "\($0.slots) \($0.events)" } ?? []
                         trace?.detach()
+                        do { printed = try XCTUnwrap(ends)() } catch { XCTFail("\(error)") }
+                    }]
+                    if isLed {
+                        try pressLed(screen, [screen.window(e).apply(CGPoint(x: 30, y: e.frame.height / 2))], size, then: steps)
+                    } else {
+                        XCTAssertTrue(screen.focus(on: "field"))
+                        for step in steps { draw(); step() }
                     }
                     XCTAssertFalse(rows.isEmpty, name)
                     if report == "telling" { XCTAssertFalse(entries.isEmpty, name) }

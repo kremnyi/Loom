@@ -69,7 +69,32 @@ extern "C" fn attend() {
 }
 
 pub(super) fn open_speller() {
-    SPELLER.set(spelling::loom_host_speller());
+    SPELLER.set(spelling::window_speller());
+}
+
+#[cfg(test)]
+pub(super) fn give_speller(speller: u64) {
+    SPELLER.set(speller);
+}
+
+#[cfg(test)]
+pub(super) fn heard_words() -> usize {
+    WORDS.get()
+}
+
+pub(super) fn misspelled(page: u64, waits: bool, offset: usize) -> Option<loom_bridge::Misspelled> {
+    let speller = SPELLER.get();
+    if speller == 0 {
+        return None;
+    }
+    loom_bridge::misspelled_word(page, speller, WORDS.get(), waits, offset)
+}
+
+pub(super) fn accept(word: &str, keeps: bool) {
+    let letters: Vec<_> = word.encode_utf16().collect();
+    if let Some(revision) = loom_bridge::accept_word(SPELLER.get(), &letters, keeps) {
+        WORDS.set(revision);
+    }
 }
 
 pub(super) fn listen() {
@@ -126,17 +151,21 @@ impl Page {
     }
 
     pub(super) fn check_spelling(&self) {
+        self.follow_correction();
         let speller = SPELLER.get();
         if speller == 0 {
             return;
         }
-        let Some(found) = loom_bridge::spell_page(self.0.id, speller, WORDS.get(), self.0.view.get().is_capturing) else { return };
-        WORDS.set(found.revision);
-        if found.is_changed {
-            self.0.is_changed.set(true);
-        }
-        if found.is_pending {
-            window::loom_host_wake(1. / 60.);
+        let waits = self.0.view.get().is_capturing;
+        for page in self.tree() {
+            let Some(found) = loom_bridge::spell_page(page.0.id, speller, WORDS.get(), waits) else { continue };
+            WORDS.set(found.revision);
+            if found.is_changed {
+                page.0.is_changed.set(true);
+            }
+            if found.is_pending {
+                window::loom_host_wake(1. / 60.);
+            }
         }
     }
 }

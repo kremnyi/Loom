@@ -107,7 +107,7 @@ impl View {
             Input::Int(flags),
             Input::Null,
             Input::Int(1),
-            Input::Null,
+            Input::Bool(true),
             Input::Null,
             Input::List(&[]),
             Input::List(&[Input::Double(8.), Input::Bool(false), Input::Bool(true)]),
@@ -206,6 +206,7 @@ pub fn open_page(opening: Opening<'_>) -> Result<(u64, Vec<String>), String> {
         return Err("a text or a picture was not measured".into());
     }
     page.set_hosts_text();
+    page.set_looks_ahead(view.with(looks_ahead));
     let mut live = LivePage::boxed(page, surface, metrics, library);
     live.calls = Some(Vec::new());
     hear(&mut live);
@@ -335,6 +336,10 @@ pub fn seat_page(id: u64) -> Option<Vec<String>> {
     })
 }
 
+pub fn is_seated(id: u64) -> bool {
+    with_live(id, |live| Some(live.seat.is_some())).unwrap_or(false)
+}
+
 pub fn unseat_page(id: u64) {
     with_live(id, |live| live.seat.take());
 }
@@ -353,6 +358,17 @@ pub fn tell_page_host(id: u64) {
 
 pub fn stirs(id: u64) -> u64 {
     with_live(id, |live| Some(live.stirs)).unwrap_or_default()
+}
+
+pub fn focus_call(id: u64) -> u64 {
+    with_live(id, |live| Some(live.focus_call)).unwrap_or_default()
+}
+
+pub fn forget_focus_call(id: u64) {
+    with_live(id, |live| {
+        live.focus_call = 0;
+        Some(())
+    });
 }
 
 pub fn ask_children(id: u64, mut about: Vec<u8>) -> Option<Vec<u8>> {

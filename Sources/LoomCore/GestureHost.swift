@@ -5,7 +5,6 @@ package struct LoomGestureState {
     package var pressedPoint: CGPoint = .zero
     package weak var magnifyTarget: Element?, rotateTarget: Element?
     package var magnifyResolved = false, rotateResolved = false
-    package var scrollPoint: CGPoint = .zero
 
     package init() {}
 

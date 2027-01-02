@@ -64,6 +64,11 @@ extension Desktop {
 
     static func installPlatform(followsSystem: Bool, identity: HostIdentity? = nil) {
         Screen.dragBoard = dragBoard(named: "Apple CFPasteboard drag")
+        loom_host_on_drop_content { hasText, text, hasPicture, type, count in
+            var bytes = [UInt8](repeating: 0, count: count)
+            let picture = loom_host_drop_picture(&bytes, count) ? DraggedContent.Picture(mimeType: String(cString: type), data: Data(bytes)) : .unread
+            Screen.dragBoard?.write([], DraggedContent(text: hasText ? String(cString: text) : nil, picture: hasPicture ? picture : nil))
+        }
         #if os(Linux)
         HostWebViews.makePane = { WebPane() }
         CameraRecording.makeLayer = { CameraLayer() }
@@ -100,7 +105,9 @@ extension Desktop {
         if Desktop.stage?.takesPaste(plain: plain) == true { return }
         if let screen = Desktop.screen, screen.editing {
             if let text = Platform.current.pasteboard.string(forType: .string) { screen.paste(text) }
-        } else if let v = Screen.keys.firstIndex(of: "v") { key(0, UInt32(v), plain ? 19 : 18) }
+        } else {
+            _ = Desktop.stage?.takesKey("v", modifiers: plain ? 19 : 18)
+        }
     }
     #else
     static func installPlatform(followsSystem _: Bool, identity _: HostIdentity? = nil) {}

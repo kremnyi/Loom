@@ -154,6 +154,8 @@ fn a_secret_field_of_an_inner_page_offers_and_copies_nothing() {
                 5 if case < 2 => {
                     let rows = offered(page);
                     assert!(rows.contains(&"Paste".to_owned()) && !rows.iter().any(|row| row == "Copy" || row == "Cut"), "{inner} {rows:?}");
+                    let read = read_aloud(page);
+                    assert!(read.iter().all(|row| row.texts.iter().all(|text| !text.contains("alpha") && !text.contains("hidden"))), "{inner}");
                 }
                 _ => return index < 7,
             }
@@ -272,6 +274,29 @@ fn a_right_press_on_either_half_of_a_selected_letter_keeps_the_selection() {
 }
 
 #[test]
+fn a_right_press_on_the_near_half_of_the_letter_after_a_selection_drops_it() {
+    let source = r#"
+        state text = "mmmmmm"
+        ZStack(alignment: .topLeading) { TextField("Name", text: $text).frame(width: 300, height: 40) }.frame(width: 300, height: 300, alignment: .topLeading)
+    "#;
+    let mut kept = Vec::new();
+    film(source, [300., 300.], |index, page| {
+        match index {
+            0 => press(page, "tab"),
+            1 => ["home", "right", "shift-right", "shift-right"].into_iter().for_each(|name| press(page, name)),
+            2 => {
+                let [x, y, width, height] = input::Reader(&page.editor(&[Input::Int(3), Input::Int(4)]).unwrap()).frame().unwrap();
+                right(page, [(x + width * 0.25) as f32, (y + height / 2.) as f32]);
+            }
+            3 => kept.push(selection(page)),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(kept[0].clone().map(|selection| selection.is_empty()), Some(true), "{kept:?}");
+}
+
+#[test]
 fn an_own_menu_of_selectable_text_wins_over_copy() {
     let source = r#"
         ZStack(alignment: .topLeading) {
@@ -311,4 +336,151 @@ fn a_middle_click_pastes_into_a_field_of_the_window_while_an_inner_page_has_the_
         true
     });
     assert_eq!((outer, heard), (vec![r#"outer typed Text("new ")"#.to_owned()], Vec::new()));
+}
+
+#[test]
+fn the_edit_menu_of_a_scaled_mirrored_or_scrolled_inner_field_opens_under_the_pointer() {
+    const FIELD: &str = r#"
+        state text = "word"
+        TextField("Name", text: $text).fillWidth().fillHeight()
+    "#;
+    for (place, point, turned) in [
+        (r#"Media("one").frame(width: 100, height: 30).scale(1.5).margin(leading: 40, top: 40)"#, [90., 55.], false),
+        (r#"Media("one").frame(width: 100, height: 30).scale(0.5).margin(leading: 0, top: 10)"#, [50., 25.], false),
+        (r#"Media("one").frame(width: 100, height: 30).scaleX(-1)"#, [50., 15.], false),
+        (r#"ScrollView { VStack(spacing: 0) { Rect().frame(width: 100, height: 40); Media("one").frame(width: 100, height: 30); Rect().frame(width: 100, height: 900) } }.frame(width: 100, height: 200)"#, [50., 35.], true),
+    ] {
+        let source = format!("ZStack(alignment: .topLeading) {{ {place} }}.frame(width: 420, height: 260, alignment: .topLeading)");
+        let heard = Heard::default();
+        let mut inside = None;
+        film(&source, [420., 260.], |index, page| {
+            match index {
+                0 => inside = Some(put_inside(page, "one", FIELD, &heard, "one")),
+                1 => {
+                    if turned {
+                        page.wheel_by([50., 150.], [0., -20.]);
+                    }
+                }
+                2 => right(page, point),
+                3 => {
+                    let (frame, size) = page.with(|page| {
+                        let menu = page.edit_menus().open().unwrap();
+                        (menu.frame, [menu.frame.width, menu.frame.height])
+                    }).unwrap();
+                    let [x, y] = point.map(f64::from);
+                    assert!((frame.x - 0.01..=frame.x + frame.width + 0.01).contains(&x) && (frame.y - 0.01..=frame.y + frame.height + 0.01).contains(&y), "{place} {frame:?}");
+                    assert_eq!(size, [160., 210.], "{place}");
+                    pick(page, "Select All");
+                }
+                4 => assert_eq!(selection(inside.as_ref().unwrap()), Some(0..4), "{place}"),
+                _ => return index < 5,
+            }
+            true
+        });
+    }
+}
+
+#[test]
+fn the_copy_menu_of_a_view_lower_than_itself_stays_whole_in_the_window_and_copies() {
+    let text = r#"VStack(spacing: 0) { Text("Copyable").onLink { }.id("text") }.fillWidth().fillHeight()"#;
+    let heard = Heard::default();
+    take_asked();
+    film(r#"ZStack(alignment: .topLeading) { Media("one").frame(width: 100, height: 18) }.frame(width: 420, height: 260, alignment: .topLeading)"#, [420., 260.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", text, &heard, "one"),
+            1 => right(page, [50., 9.]),
+            2 => {
+                assert_eq!(offered(page), ["Copy"]);
+                let frame = page.with(|page| page.edit_menus().open().map(|menu| menu.frame)).unwrap().unwrap();
+                assert!(frame.x >= 0. && frame.y >= 0. && frame.x + frame.width <= 420. && frame.y + frame.height <= 260. && frame.height > 18., "{frame:?}");
+                take_asked();
+                pick(page, "Copy");
+            }
+            3 => assert_eq!(take_asked(), ["copy Copyable"]),
+            _ => return false,
+        }
+        true
+    });
+}
+
+#[test]
+fn a_screen_reader_reads_the_edit_menu_of_an_inner_field() {
+    run(HOLDS, INNER_FIELD, |index, page, inside| {
+        match index {
+            0 => right(page, FAR_IN_FIELD),
+            1 => {
+                let rows = read_aloud(page);
+                assert_eq!(labels(&rows), ["Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "Select All"]);
+                let enabled: Vec<_> = rows.iter().filter(|row| row.flags & IS_DISABLED == 0).map(|row| &*row.texts[0]).collect();
+                assert_eq!(enabled, offered(page));
+                assert!(rows.iter().all(|row| row.flags & screen_access::FOCUSED == 0));
+                press(page, "down");
+            }
+            2 => {
+                let rows = read_aloud(page);
+                let focused: Vec<_> = rows.iter().filter(|row| row.flags & screen_access::FOCUSED != 0).map(|row| &*row.texts[0]).collect();
+                assert_eq!(focused, ["Paste"]);
+                act(page, row(&rows, "Select All"), PRESSES, f64::NAN, "");
+            }
+            3 => {
+                assert!(!page.shows_menu());
+                assert_eq!(selection(inside), Some(0..10));
+            }
+            _ => return false,
+        }
+        true
+    });
+}
+
+#[test]
+fn an_open_menu_of_an_inner_page_takes_the_keys_before_its_focused_control() {
+    const CHILD: &str = r#"ZStack(alignment: .topLeading) { VStack(spacing: 0, alignment: .leading) { Button("Press") { emit("pressed") }.id("button").frame(width: 200, height: 40); Text("Copyable").onLink { }.id("text") } }.fillWidth().fillHeight()"#;
+    let heard = Heard::default();
+    let mut inside = None;
+    let mut button_focus = None;
+    let focused = |inside: &Option<Page>| inside.as_ref().and_then(|page| page.with(|page| page.focused_identity()).flatten());
+    take_asked();
+    film(r#"Media("one").fillWidth().fillHeight()"#, [300., 300.], |index, page| {
+        match index {
+            0 => inside = Some(put_inside(page, "one", CHILD, &heard, "one")),
+            1 => {
+                click(page, 250., 250.);
+                press(page, "tab");
+            }
+            2 => {
+                button_focus = focused(&inside);
+                assert!(button_focus.is_some());
+            }
+            3 | 7 => right(page, [10., 48.]),
+            4 => {
+                assert_eq!(offered(page), ["Copy"]);
+                press(page, "enter");
+            }
+            5 => {
+                assert_eq!(offered(page), ["Copy"]);
+                press(page, "space");
+            }
+            6 => {
+                assert_eq!(offered(page), ["Copy"]);
+                press(page, "escape");
+            }
+            8 => {
+                assert_eq!(offered(page), ["Copy"]);
+                assert_eq!(focused(&inside), button_focus);
+                assert!(heard.borrow().is_empty());
+                take_asked();
+                press(page, "down");
+                press(page, "enter");
+            }
+            9 => {
+                assert_eq!(take_asked(), ["copy Copyable"]);
+                assert!(offered(page).is_empty());
+                assert!(heard.borrow().is_empty());
+                press(page, "enter");
+            }
+            10 => assert_eq!(heard.take(), ["one pressed"]),
+            _ => return false,
+        }
+        true
+    });
 }

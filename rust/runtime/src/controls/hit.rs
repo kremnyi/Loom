@@ -125,6 +125,7 @@ pub struct HitNode {
     pub plugin_pose: bool,
     pub panel: Option<u32>,
     pub hidden: bool,
+    pub refused: bool,
     pub transparent: bool,
     pub escapes_frame: bool,
     pub moved_child: bool,
@@ -679,7 +680,7 @@ impl HitWalk {
                 budget = budget.checked_sub(1)?;
             }
             let node = tree.nodes.get(hit.instance as usize)?;
-            if node.hidden {
+            if node.hidden || node.refused {
                 continue;
             }
             let mut p = hit.point;
@@ -972,7 +973,7 @@ impl HitWalk {
         let Some(node) = tree.nodes.get(instance as usize).copied() else {
             return false;
         };
-        if node.hit_through || node.hidden || node.invisible {
+        if node.hit_through || node.hidden || node.refused || node.invisible {
             return false;
         }
         if node.transparent {
@@ -1073,7 +1074,7 @@ impl HitWalk {
         let Some(node) = tree.nodes.get(instance as usize).copied() else {
             return false;
         };
-        if node.hidden || node.invisible || node.hit_through {
+        if node.hidden || node.refused || node.invisible || node.hit_through {
             return false;
         }
         if is_raised(instance) {

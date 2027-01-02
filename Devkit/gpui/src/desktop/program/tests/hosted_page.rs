@@ -213,3 +213,81 @@ fn a_wheel_gesture_of_the_outer_list_stays_with_it_when_an_inner_list_comes_unde
         assert_eq!([color(&picture, [50, 10]), color(&picture, [50, 90])], seen, "{is_moved} {pauses}");
     }
 }
+
+pub(super) fn words(events: Vec<String>) -> Vec<String> {
+    events.iter().map(|event| event.replace("Double(", "").replace("Int(", "").replace("Bool(", "").replace(".0)", "").replace(')', "")).collect()
+}
+
+fn dragged(window: &str, child: &str, from: [f32; 2], to: [f32; 2], tapped: Option<[f32; 2]>) -> (Vec<String>, Vec<String>) {
+    let heard = Heard::default();
+    let (outer, _) = film(window, [200., 200.], |index, page| {
+        match (index, tapped) {
+            (0, _) => _ = put_inside(page, "screen:child", child, &heard, "child"),
+            (1, _) => hold(page, from[0], from[1]),
+            (2, _) => mouse_at(page, to[0], to[1], true),
+            (3, _) => let_go(page, to[0], to[1]),
+            (4, Some([x, y])) => click(page, x, y),
+            _ => return false,
+        }
+        true
+    });
+    (words(outer), words(heard.take()))
+}
+
+#[test]
+fn an_inner_page_takes_the_drag_over_it_at_its_own_place() {
+    let window = r#"VStack(spacing: 0) { Rect().frame(width: 200, height: 50); Media("screen:child").frame(width: 200, height: 150) }"#;
+    let child = r#"Rect().fillWidth().fillHeight().onTap { emit("tap") }.onDrag { emit("drag", dx, dy, x, y, ended) }"#;
+    let (outer, inner) = dragged(window, child, [30., 60.], [30., 20.], None);
+    assert_eq!(outer, [""; 0]);
+    assert_eq!(inner, ["child drag 0 -40 30 10 false", "child drag 0 -40 30 10 true"]);
+}
+
+#[test]
+fn a_handle_above_an_inner_page_takes_the_drag_and_a_disabled_one_leaves_the_tap() {
+    let window = r#"ZStack(alignment: .topLeading) { Media("screen:child").frame(width: 200, height: 200); Rect().frame(width: 8, height: 200).onDrag { emit("resize", dx, ended) }; Rect().frame(width: 8, height: 200).margin(leading: 100).onDrag { emit("off") }.disabled() }"#;
+    let child = r#"Rect().fillWidth().fillHeight().onTap { emit("tap") }"#;
+    let (outer, inner) = dragged(window, child, [4., 100.], [60., 100.], Some([104., 100.]));
+    assert_eq!(outer, ["resize 56 false", "resize 56 true"]);
+    assert_eq!(inner, ["child tap"]);
+}
+
+#[test]
+fn a_screen_reader_hears_the_controls_of_the_window_and_of_a_page_inside_and_no_nameless_slot() {
+    use super::super::super::access;
+    const OUTER: &str = r#"
+        state query = ""
+        VStack(spacing: 0) {
+            SearchField("Search", text: $query).id("find").frame(width: 100, height: 20)
+            Rect().frame(width: 100, height: 20).accessibility("Load", role: "button").onTap { emit("loaded") }
+            for row in ["Ann", "Bob"] key row { Text(row).frame(width: 100, height: 20) }
+            Media("app").frame(width: 100, height: 20)
+            Media("kid").frame(width: 100, height: 20)
+        }.frame(width: 100, height: 120, alignment: .top)
+    "#;
+    const INNER: &str = r#"Rect().fillWidth().fillHeight().accessibility("Inside", role: "button").onTap { emit("inside") }"#;
+    let kid = Heard::default();
+    let (heard, _) = film(OUTER, [100., 120.], |index, page| {
+        match index {
+            0 => drop(put_inside(page, "kid", INNER, &kid, "kid")),
+            1 => page.focus_field("find", false),
+            2 => {}
+            _ => {
+                access::set_active_for_test(true);
+                page.describe();
+                let told = access::told_for_test();
+                let named = told.iter().map(|(_, _, frame, _, [label, value, _])| (if label.is_empty() { value.as_str() } else { label.as_str() }, frame[1])).collect::<Vec<_>>();
+                assert_eq!(named, [("Search", 0.), ("Load", 20.), ("Ann", 40.), ("Bob", 60.), ("Inside", 100.)]);
+                assert_eq!(told.iter().map(|row| row.3 >> 10 & 1).collect::<Vec<_>>(), [1, 0, 0, 0, 0]);
+                for name in ["Load", "Inside"] {
+                    let row = told.iter().find(|row| row.4[0] == name).unwrap();
+                    page.perform(row.0, row.1, 0, f64::NAN, "");
+                }
+                access::set_active_for_test(false);
+            }
+        }
+        index < 3
+    });
+    assert_eq!(heard, ["loaded"]);
+    assert_eq!(kid.take(), ["kid inside"]);
+}

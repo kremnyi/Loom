@@ -294,6 +294,122 @@ fn a_shift_press_past_a_short_line_keeps_the_selection_and_more_clicks_take_word
     assert_eq!(seen, ["one", "one two three", "one two three", "one", "one"].map(|text| Some(text.to_owned())));
 }
 
+type Act = Box<dyn Fn(&Page)>;
+type Bands = &'static [[u32; 4]];
+
+fn measured<T>(elsewhere: T, windows: T) -> T {
+    if cfg!(target_os = "windows") { windows } else { elsewhere }
+}
+
+fn marks(source: &str, scale: f32, is_left: bool, acts: &[Act]) -> (Option<String>, Vec<[u32; 4]>) {
+    let _guard = exclusive();
+    let options = Options { trust: loom_compiler::Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false };
+    let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+    let environment = Environment::new(&[], &[]).unwrap().with_palette([("selection", [178. / 255., 206. / 255., 232. / 255., 1.]), ("text", RED)]).unwrap();
+    let document = Document { bytes: &bytes, trust: Trust::App, is_dark: false, is_right_to_left: false, is_fixture: false, background: None, glass: None, state: &[], functions: &[], environment, pictures: Rc::new(|_| None), models: Vec::new(), sounds: None, fonts: None, menu: None, checks_words: false };
+    let mut text = None;
+    let shown = picture(document, [400., 240.], scale, Told(Heard::default()), |index, page| {
+        page.wait(1. / 60.);
+        let index = index as usize;
+        if let Some(act) = index.checked_sub(1).and_then(|step| acts.get(step)) {
+            act(page);
+        }
+        if index == acts.len() + 1 {
+            text = chosen(page);
+            super::super::super::window::set_test_left(is_left);
+        }
+        index < acts.len() + 4
+    })
+    .unwrap();
+    super::super::super::window::set_test_left(false);
+    let fill = if is_left { [170, 170, 170] } else { [178, 206, 232] };
+    let mut bands: Vec<[u32; 4]> = Vec::new();
+    for y in 0..shown.height() {
+        let mut row = (0..shown.width()).filter(|&x| shown.get_pixel(x, y).0[..3] == fill);
+        let Some(first) = row.next() else { continue };
+        let end = row.last().unwrap_or(first) + 1;
+        match bands.last_mut().filter(|band| band[3] == y) {
+            Some(band) => *band = [band[0].min(first), band[1], band[2].max(end), y + 1],
+            None => bands.push([first, y, end, y + 1]),
+        }
+    }
+    (text, bands)
+}
+
+#[test]
+fn presses_drags_and_shift_presses_take_words_and_lines_of_selectable_text() {
+    let page = |content: &str| format!("VStack(alignment: .leading, spacing: 0) {{ {content}; Spacer() }}.padding(12).frame(width: 400, height: 240)");
+    let click = |point: [f32; 2], count: usize, shift: bool| -> Act { Box::new(move |page| pressed(page, MouseButton::Left, point, count, shift)) };
+    let drag = |[x, y]: [f32; 2]| -> Act {
+        Box::new(move |page| {
+            mouse_at(page, 110., 20., false);
+            hold(page, 110., 20.);
+            mouse_at(page, x, y, true);
+            let_go(page, x, y);
+        })
+    };
+    let scroll: Act = Box::new(|page| page.input(PlatformInput::Scroll(gpui::ScrollEvent { position: at(150., 100.), delta: gpui::ScrollDelta::Pixels(at(0., -20.)), ..Default::default() })));
+    let mut wrong = Vec::new();
+    let mut check = |name: &str, source: &str, acts: &[Act], is_left: bool, expected: &[(Option<&str>, [Bands; 2])]| {
+        for (step, &(text, bands)) in expected.iter().enumerate() {
+            for (scale, bands) in [1., 2.].into_iter().zip(bands) {
+                let seen = marks(source, scale, is_left, &acts[..=step]);
+                if seen.0 != text.map(str::to_owned) || seen.1 != bands {
+                    wrong.push(format!("{name} {scale}x left {is_left} step {step}: {seen:?}"));
+                }
+            }
+        }
+    };
+    let words = page(r#"Text("Words that can be marked").font(size: 15).selectable()"#);
+    let presses = [click([40., 20.], 2, false), click([150., 20.], 1, true), click([40., 20.], 3, false), click([300., 200.], 1, false)];
+    for is_left in [false, true] {
+        check("words", &words, &presses, is_left, &[
+            (Some("Words"), [&[[12, 11, 54, 31]], &[[24, 21, 109, 62]]]),
+            (Some("Words that can be m"), measured([&[[12, 11, 150, 31]], &[[24, 21, 300, 62]]], [&[[12, 11, 149, 31]], &[[24, 21, 299, 62]]])),
+            (Some("Words that can be marked"), measured([&[[12, 11, 188, 31]], &[[24, 21, 376, 62]]], [&[[12, 11, 186, 31]], &[[24, 21, 373, 62]]])),
+            (None, [&[], &[]]),
+        ]);
+    }
+    let spelled: [(&str, [f32; 2], &str, [Bands; 2]); 2] = [("Привет мир", [80., 20.], "мир", measured([&[[67, 11, 94, 31]], &[[134, 21, 189, 62]]], [&[[67, 11, 94, 31]], &[[133, 21, 188, 62]]])), ("😀 hello world", [90., 20.], "world", measured([&[[68, 11, 106, 31]], &[[136, 21, 212, 62]]], [&[[74, 11, 110, 31]], &[[147, 21, 221, 62]]]))];
+    for (text, point, word, bands) in spelled {
+        check(text, &page(&format!("Text(\"{text}\").font(size: 15).selectable()")), &[click(point, 2, false)], false, &[(Some(word), bands)]);
+    }
+    let drags = [drag([125., 40.]), drag([90., 56.])];
+    let looks: [(&str, &str, [(Option<&str>, [Bands; 2]); 2]); 5] = [
+        (".textAlign(.leading)", "One line and then another one that is longer than its box", [
+            (Some("en another one that is longe"), [&[[12, 11, 186, 50]], &[[24, 21, 372, 100]]]),
+            (Some("en another one that is longer than its box"), [&[[12, 11, 186, 69]], &[[24, 21, 372, 138]]]),
+        ]),
+        (".textAlign(.trailing)", "Some first line\\n\\nand after an empty line", [
+            measured((Some("me first line\n"), [&[[113, 11, 192, 31]], &[[226, 21, 384, 62]]]), (Some("ome first line\n"), [&[[106, 11, 192, 31]], &[[212, 21, 384, 62]]])),
+            measured((Some("me first line\n\nand afte"), [&[[37, 11, 194, 69]], &[[74, 21, 388, 138]]]), (Some("ome first line\n\nand afte"), [&[[39, 11, 194, 69]], &[[77, 21, 388, 138]]])),
+        ]),
+        (".textAlign(.center).lineHeight(24)", "מילים שאפשר לסמן כאן and some Latin words", [
+            measured((Some("ש"), [&[[113, 0, 122, 240]], &[[225, 0, 245, 480]]]), (Some("אפ"), [&[[108, 0, 126, 240]], &[[216, 0, 253, 480]]])),
+            measured((Some("ר ל"), [&[[92, 0, 112, 240]], &[[184, 0, 224, 480]]]), (Some("שר"), [&[[88, 0, 107, 240]], &[[176, 0, 215, 480]]])),
+        ]),
+        (".lineLimit(2)", "Words that go on for much longer than the two lines they are given here", [
+            (Some("on for much longer than the t"), measured([&[[12, 11, 189, 50]], &[[24, 21, 378, 100]]], [&[[12, 11, 191, 50]], &[[24, 21, 383, 100]]])),
+            (Some("on for much longer than"), measured([&[[12, 11, 189, 50]], &[[24, 21, 378, 100]]], [&[[12, 11, 191, 50]], &[[24, 21, 383, 100]]])),
+        ]),
+        (".markdown()", "A [link](a), **bold** and `code` over more than one line of the text", [
+            (Some("d `code` over more than o"), measured([&[[12, 11, 170, 50]], &[[24, 21, 341, 100]]], [&[[12, 11, 160, 50]], &[[24, 21, 321, 100]]])),
+            (Some("d `code` over more than one line of the text"), measured([&[[12, 11, 187, 69]], &[[24, 21, 374, 138]]], [&[[12, 11, 188, 69]], &[[24, 21, 376, 138]]])),
+        ]),
+    ];
+    for (look, text, expected) in looks {
+        check(look, &page(&format!("Text(\"{text}\").font(size: 15).frame(width: 180){look}.selectable()")), &drags, false, &expected);
+    }
+    let list = page(r#"ScrollView { LazyVStack(spacing: 6) { for i in range(30) key i { Text("Row \(i) with words").font(size: 15).textAlign(.leading).frame(width: 260, height: 24).selectable() } } }.frame(width: 300, height: 200)"#);
+    let acts = [click([45., 54.], 2, false), scroll, click([45., 100.], 3, false)];
+    check("list", &list, &acts, false, &[
+        (Some("1"), measured([&[[45, 44, 53, 64]], &[[90, 87, 107, 128]]], [&[[45, 44, 52, 64]], &[[89, 87, 104, 128]]])),
+        (Some("1"), measured([&[[45, 24, 53, 44]], &[[90, 47, 107, 88]]], [&[[45, 24, 52, 44]], &[[89, 47, 104, 88]]])),
+        (Some("Row 3 with words"), measured([&[[12, 84, 131, 104]], &[[24, 167, 262, 208]]], [&[[12, 84, 128, 104]], &[[24, 167, 257, 208]]])),
+    ]);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 const RED: [f64; 4] = [1., 0., 0., 1.];
 
 fn swept(source: &str, size: [f32; 2], from: [f32; 2], to: [f32; 2], clicks: usize) -> image::RgbaImage {
@@ -403,4 +519,24 @@ fn a_timer_first_started_while_the_window_is_hidden_runs_only_if_the_page_keeps_
         timers::drawn(&page, window::now() + 1.);
         assert_eq!(heard.take().len(), 1 - unseen.len(), "{meta}");
     }
+}
+
+#[test]
+fn a_move_with_a_held_button_asks_for_a_frame() {
+    use crate::desktop::frame_log::{self, Work};
+    film(r#"Rect().frame(width: 200, height: 100)"#, [200., 100.], |index, page| {
+        match index {
+            0 => hold(page, 20., 20.),
+            1 => {
+                frame_log::system::open(true);
+                frame_log::moving(Work::Retained);
+                page.pointer(0, [21., 20.], 1, 0, 0);
+                let asked = frame_log::total(Work::Redraw);
+                frame_log::system::open(false);
+                assert!(asked > 0, "a held move draws what it changed");
+            }
+            _ => return false,
+        }
+        true
+    });
 }

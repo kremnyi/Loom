@@ -51,6 +51,7 @@ final class ScrollObserverRegistryTests: XCTestCase {
         view.notifyScrollObservers(scroll)
         view.notifyScrollObservers(scroll)
         view.removeScrollObserver(first)
+        view.notifyScrollObservers(scroll)
         XCTAssertEqual(events, [1, 3, 1])
     }
     #endif

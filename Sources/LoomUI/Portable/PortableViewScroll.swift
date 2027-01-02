@@ -22,7 +22,7 @@ public extension LoomView {
     private var scrollJumpTime: Double? { scrollReplies.entries.isEmpty ? nil : scrolling.jumpClockOffset.map { LoomHostMotion.now() + $0 } ?? runtime.pageTime }
 
     func animatedScrollOffset(of element: Element) -> CGFloat? {
-        scrollReplies.entry(element) != nil ? visualScrollOffset(of: element).y : surface.glideOffset(of: element)
+        scrollReplies.entry(element) != nil ? visualScrollOffset(of: element).y : (isGliding(element) ? element.scrollOffset.y : nil)
     }
 
     var displayRate: Int? { nil }
@@ -37,7 +37,6 @@ public extension LoomView {
                                            animated: animated, duration: duration, timing: timing, reduced: Self.input.reducesMotion, row: position?.row)
         guard decision.accepted, !decision.ignore else { completion?(decision.accepted); return }
         releaseHeldPositionForNavigation(element)
-        surface.stopGlide(of: element)
         let replies = scrollReplies, ticket = decision.ticket
         if decision.join { return replies.join(ticket, completion) }
         let replaced = replies.take(decision.replaced)
@@ -98,7 +97,6 @@ public extension LoomView {
         cancelPendingMinimalReveal()
         surface.wakeForReading()
         if dy != 0 { preservePendingScroll(element) }
-        surface.stopGlide(of: element)
         let from = element.scrollOffset.y
         let decision = runtime.scrollOrder(element, from: from, to: dy, animated: false, duration: 0, timing: nil, relative: true)
         guard decision.accepted else { return }
@@ -141,7 +139,6 @@ public extension LoomView {
     internal func layOutHeldChanges() { updateNow() }
     internal func applyScroll(_ pager: Element) { LoomHostMotion.requestFrame(in: window, reason: 79) }
     internal func endGlide(of pager: Element) -> CGFloat? {
-        surface.stopGlide(of: pager)
         return pager.takeRevealAnimation() ?? pager.scrollOffset.x
     }
 
@@ -150,17 +147,24 @@ public extension LoomView {
         return passesWheel(event)
     }
 
-    @_spi(LoomDesktop) func holdsWheel(_ event: LoomInputEvent) -> Bool {
+    private func asks(_ name: String, at event: LoomInputEvent, _ rest: Value...) -> LoomRustReader? {
+        let point = convert(event.locationInWindow, from: nil)
+        return runtime.request([.string(name), .double(point.x), .double(point.y)] + rest, observing: true)
+    }
+
+    func holdsWheel(_ event: LoomInputEvent) -> Bool {
+        let (dx, dy) = (Double(event.scrollingDeltaX), Double(event.scrollingDeltaY)), sideways = abs(dx) > abs(dy)
         let bounces = event.hasPreciseScrollingDeltas && !event.eventPhase.isEmpty && scrollElasticity != .none
-        return hosted.hit(convert(event.locationInWindow, from: nil)) { element in
-            switch element.kind {
-            case .scroll: element.contentSize.height > element.frame.height || (bounces && !element.style.inelastic)
-            case .hscroll: !element.isPager && element.contentSize.width > element.frame.width
+        if sideways && asks("hitPager", at: event) != nil || hearsWheelInDocument(event) { return true }
+        var found = asks("scrollsAt", at: event)
+        if (found?.byte() ?? 0) & 12 != 0 { return true }
+        return asks("wheelHit", at: event, .bool(false), .bool(bounces), .null, .null) != nil || hosted.hit(convert(event.locationInWindow, from: nil)) { element in
+            element.kind == .hscroll && !element.isPager && element.contentSize.width > element.frame.width
                 && element.takesStripWheel(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas, phaseIsEmpty: event.eventPhase.isEmpty)
-            default: false
-            }
         } != nil
     }
+
+    func hearsWheelInDocument(_ event: LoomInputEvent) -> Bool { asks("wheelHandler", at: event, .null, .null) != nil }
 
     internal func dropScrolling() {
         releaseHeldPositionForNavigation()

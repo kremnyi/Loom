@@ -2696,6 +2696,20 @@ fn slider_input_delivers_every_vertical_wheel_step() {
         assert_ne!(flags & 4, 0);
     }
     assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), list(&[num(0.6), num(1.)]));
+
+    let bound = PointerPage::at_size(r#"
+        state level = 0.5
+        state got = []
+        Slider(value: $level, vertical: true).onChange { got.append(newValue) }
+    "#, 0, [40, 100], 1., 0);
+    let told = [num(0.6), num(0.6 - 14.0 / 60.), num(1.)];
+    for (dy, precise, level, changes) in [(6., true, 0, 1), (-14., false, 1, 2), (60., true, 2, 3), (60., true, 2, 3)] {
+        let result = bound.send(3, [20., 50.], &[int(0), num(dy), int(0), int(0), vec![if precise { 2 } else { 1 }], int(0), vec![1]]);
+        let [.., flags, 0, 0, 0, 0, _, _, _, _, _, _, _, _, _, _, _, _] = result.as_slice() else { panic!("invalid wheel reply") };
+        assert_ne!(flags & 4, 0, "{dy}");
+        assert_eq!(ask(bound.0, &[text("read"), int(0)]).unwrap(), told[level], "{dy}");
+        assert_eq!(ask(bound.0, &[text("read"), int(1)]).unwrap(), list(&told[..changes]), "{dy}");
+    }
 }
 
 #[test]
@@ -4823,6 +4837,27 @@ fn table_rows_check_the_live_press_policy_on_release() {
 }
 
 #[test]
+fn later_clicks_of_a_sequence_do_not_activate_a_table_row() {
+    for (table, modifier, count) in [(true, "", 1), (true, ".tapOnPress()", 1), (false, "", 2)] {
+        let page = PointerPage::open(&format!(r#"meta tableRowPointerActivation = {table}
+            state taps = 0
+            state doubles = 0
+            Rect().frame(width: 100, height: 50).background(.accent).id("target").onTap {{ taps += 1 }}.onDoubleTap {{ doubles += 1 }}{modifier}"#));
+        let at = page.center();
+        let press = |clicks: usize| {
+            page.send(0, at, &[int(clicks)]);
+            page.send(1, at, &[vec![0], vec![1], int(clicks)]);
+        };
+        let read = |slot| ask(page.0, &[text("read"), int(slot)]).unwrap();
+        press(1);
+        press(2);
+        assert_eq!((read(0), read(1)), (int(count), int(1)), "{table} {modifier}");
+        press(1);
+        assert_eq!(read(0), int(count + 1), "{table} {modifier}");
+    }
+}
+
+#[test]
 fn overlapping_tabs_send_a_pick_after_release_and_wait_for_the_page() {
     use loom_runtime::session::Input;
     let page = PointerPage::open(r#"Segments(titles: ["First", "Second"], selected: 0, overlapping: true).id("target")"#);
@@ -5588,6 +5623,27 @@ fn capture_requires_the_current_host_placement_even_before_the_first_frame() {
         assert_eq!(can("public"), Some(vec![1]));
         assert_eq!(can("private"), Some(vec![0]));
         assert_eq!(can(""), Some(vec![0]));
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_capture_judges_the_page_it_draws_and_a_window_only_the_page_it_showed() {
+    let id = motion_tests::test_page(r#"VStack {
+        Rect().frame(width: 10, height: 10).id("private").preventsCapture()
+        Rect().frame(width: 10, height: 10).id("public")
+    }"#);
+    let can = |name| super::queries::query(id, &[Input::Text("captureAllowed"), Input::Text(name), Input::Bool(true)]);
+    for flags in [0_i64, 262144, 0] {
+        let mut surface = motion_tests::packet(None, None);
+        surface[60..68].copy_from_slice(&flags.to_le_bytes());
+        assert_eq!(step(id, Some(&surface), Output::Advance).state, crate::DONE);
+        let is_capture = flags != 0;
+        assert_eq!(can("public") == Some(vec![1]), is_capture);
+        assert_eq!(can("private") == Some(vec![0]), is_capture);
+        assert_eq!(can("") == Some(vec![0]), is_capture);
+        assert_ne!(can("private"), Some(vec![1]));
+        assert_ne!(can(""), Some(vec![1]));
     }
     assert!(crate::free(id));
 }
@@ -8217,6 +8273,23 @@ fn a_part_that_lifts_out_of_its_block_leaves_from_where_the_path_put_it() {
 }
 
 #[test]
+fn a_request_to_pass_a_press_is_kept_until_taken_once() {
+    let ask = |args: &[Vec<u8>]| {
+        let packet = [b"LPS1LPI1".to_vec(), list(args)].concat();
+        let answer = crate::loom_page_input(0, packet.as_ptr(), packet.len());
+        let is_done = answer.state == crate::DONE;
+        crate::loom_bridge_free(answer.id);
+        is_done
+    };
+    crate::take_passed_press();
+    ask(&[text("passesPress")]);
+    assert_eq!(crate::take_passed_press(), None);
+    assert!(ask(&[text("passesPress"), int(42)]));
+    assert_eq!(crate::take_passed_press(), Some(42));
+    assert_eq!(crate::take_passed_press(), None);
+}
+
+#[test]
 fn placed_tree_picture_checks_the_whole_page_on_each_preparation() {
     let page = motion_tests::test_page(r#"state locked = false
         ZStack { Rect().fill(.accent).frame(width: 8, height: 4).preventsCapture(locked) }.frame(width: 12, height: 10)"#);
@@ -8454,4 +8527,51 @@ fn flight_two_new_rows_share_the_union_of_their_content() {
         }).unwrap();
         assert!(crate::free(page));
     }
+}
+
+#[test]
+fn the_window_keeps_what_its_host_told_the_page_once() {
+    use super::{PageHandle, Surface};
+    use crate::{commands, find};
+    use loom_runtime::controls::scroll::Indicator;
+    let id = motion_tests::hosted(motion_tests::test_page("Rect().frame(width: 40, height: 40)"));
+    let told = |surface: Surface| (surface.indicator.is_some(), surface.draws_below, surface.fields, surface.button_feedback.enabled, surface.button_feedback.hover, surface.button_feedback.keeps_size,
+        [surface.overflows_viewport, surface.app_pointer, surface.raises_thumbs, surface.hosts_glass, surface.never_key, surface.gives_outlines], surface.row_keep, surface.resources);
+    let surface = || find::<PageHandle>(id).unwrap().lock().unwrap().as_ref().unwrap().surface;
+    {
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let host = &mut guard.as_mut().unwrap().surface;
+        host.indicator = Some(Indicator { width: 3., expanded: 7., radius: 1.5, inset: 2., top: None, bottom: None, hold: 1., fade: 0.2, color: None });
+        host.button_feedback = loom_runtime::page::ButtonFeedback { enabled: true, hover: true, keeps_size: true };
+        host.fields.hosts_text_fields = true;
+        (host.draws_below, host.row_keep, host.resources) = (40., Some(2.), 7);
+        (host.overflows_viewport, host.app_pointer, host.raises_thumbs, host.hosts_glass, host.never_key, host.gives_outlines) = (true, true, true, true, true, true);
+    }
+    let words = || crate::with_page(id, |page| page.host_words()).unwrap();
+    crate::with_page(id, |page| {
+        page.set_flat_tabs(true);
+        page.set_tab_motion(true);
+        page.set_lifts_over_media(true);
+        page.set_looks_ahead(false);
+        page.follow_frame_ticks(false, true);
+        page.set_scroller_insets([40., 20.]);
+        page.set_host_rows(super::projected_rows(Input::List(&[Input::List(&[Input::Int(0), Input::Int(0), Input::Int(1)])])).unwrap());
+        page.set_loop_pause(loom_runtime::page::LoopPause::All);
+    }).unwrap();
+    let (kept, said) = (told(surface()), words());
+    assert!(crate::seat_page(id).is_some());
+    let view = crate::View {
+        size: [200., 100.], scale: 1., now: 0.2, is_dark: false, is_right_to_left: false, is_fixture: false, is_capturing: false,
+        is_active: true, is_key: true, reduces_transparency: false, blurs: true, is_spoken: false, reduces_motion: false, forbids_selection: false,
+    };
+    let place = [Input::Double(1.), Input::Double(1.), Input::Int(0), Input::Bool(true)];
+    let overheard = [Input::Int(commands::control::OVERHEARD), Input::Bool(false)];
+    assert!(view.with(|settings| crate::input_page(id, &[settings, Input::List(&[]), Input::List(&place), Input::List(&[Input::List(&overheard)])])).is_some());
+    assert_eq!(told(surface()), kept, "after the window gave the page its input");
+    assert_eq!(words(), said, "after the window gave the page its input");
+    assert!(view.with(|settings| crate::command_page(id, &[Input::Text("render"), settings, Input::List(&[])])).is_some());
+    assert_eq!(told(surface()), kept, "after the window drew the page");
+    assert_eq!(words(), said, "after the window drew the page");
+    assert!(crate::free(id));
 }
