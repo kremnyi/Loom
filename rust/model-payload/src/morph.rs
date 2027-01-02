@@ -1,8 +1,6 @@
-use std::collections::HashSet;
-
 use super::{
     Error, Mesh, Reader, Rule, SignedLimits, Words,
-    animation::{clip_key, valid_name, valid_times},
+    animation::{NameSet, clip_key, valid_name, valid_times},
     consume, exceeds,
 };
 use Error::{LimitExceeded, Malformed};
@@ -75,7 +73,7 @@ pub(super) fn clips<'a>(
     if exceeds(count, limits.clips) {
         return Err(LimitExceeded);
     }
-    let mut clips = Vec::new();
+    let mut clips = Vec::with_capacity(count.min(reader.0.len() / 12));
     for _ in 0..count {
         let name = reader.name(limits)?;
         let duration = f32::from_bits(reader.word()?);
@@ -83,7 +81,7 @@ pub(super) fn clips<'a>(
         if track_count > meshes.len() {
             return Err(Malformed);
         }
-        let mut tracks = Vec::new();
+        let mut tracks = Vec::with_capacity(track_count.min(reader.0.len() / 8));
         for _ in 0..track_count {
             let mesh = reader.word()?;
             let keys = reader.word()? as usize;
@@ -126,7 +124,12 @@ pub(super) fn validate(
             consume(&mut words_left, target.normals.len())?;
         }
     }
-    let mut names = HashSet::new();
+    if clips.is_empty() {
+        return Ok(());
+    }
+    let mut names = NameSet::with_capacity(clips.len());
+    let mut seen: Vec<u16> = Vec::new();
+    let mut stamp = 0u16;
     for clip in clips {
         if !valid_name(clip.name)
             || !names.insert(clip_key(clip.name))
@@ -135,9 +138,26 @@ pub(super) fn validate(
         {
             return Err(Malformed);
         }
-        let mut seen = vec![false; meshes.len()];
+        let check_dups = clip.tracks.len() > 1;
+        if check_dups {
+            if seen.is_empty() {
+                seen.resize(meshes.len(), 0);
+            }
+            stamp = stamp.wrapping_add(1);
+            if stamp == 0 {
+                seen.fill(0);
+                stamp = 1;
+            }
+        }
         for track in &clip.tracks {
-            if std::mem::replace(&mut seen[track.mesh as usize], true) || track.times.is_empty() {
+            if check_dups {
+                let slot = &mut seen[track.mesh as usize];
+                if *slot == stamp {
+                    return Err(Malformed);
+                }
+                *slot = stamp;
+            }
+            if track.times.is_empty() {
                 return Err(Malformed);
             }
             consume(&mut limits.total_keys, track.times.len())?;

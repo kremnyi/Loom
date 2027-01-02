@@ -653,11 +653,13 @@ pub fn decode_with_signed_limits(
         let joint_indices = joint_bytes.as_chunks::<2>().0;
         let joint_weights = reader.words(skin_vertices, 16)?;
         let cards = reader.words(vertices, card_size)?;
-        if !cards.holds(Rule::Within(30.0)) {
+        if card_size != 0 && !cards.holds(Rule::Within(30.0)) {
             return Err(Malformed);
         }
-        valid &= Rule::Joints(joint_count).holds(joint_bytes);
-        valid &= joint_weights.holds(Rule::Shares);
+        if skin {
+            valid &= Rule::Joints(joint_count).holds(joint_bytes);
+            valid &= joint_weights.holds(Rule::Shares);
+        }
         let colors = reader.take(vertices.checked_mul(color_size).ok_or(Malformed)?)?;
         let (targets, morph_weights) = if flags & 64 != 0 {
             morph::targets(&mut reader, vertices, normal_size != 0, &mut valid)?
@@ -666,8 +668,8 @@ pub fn decode_with_signed_limits(
         };
         let indices = reader.words(triangles, 12)?;
         valid &= positions.finite()
-            && normals.finite()
-            && texcoords.finite()
+            && (normal_size == 0 || normals.finite())
+            && (uv_size == 0 || texcoords.finite())
             && indices.holds(Rule::Indices(vertices));
         meshes.push(Mesh {
             colors,
