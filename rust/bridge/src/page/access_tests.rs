@@ -259,7 +259,7 @@ fn a_dimmed_control_takes_a_voice_press_as_it_takes_a_click() {
             let twice = (why.parse::<u32>().unwrap() * 2).to_string();
             let expected = if offered { twice.as_str() } else { "0" };
             assert_eq!(spoken.state()[..4], [expected, "false", "false", "0"], "press {label} {trust:?}");
-            assert_eq!(offered, why != "0" || label == "Color", "offer {label} {trust:?}");
+            assert_eq!(offered, why != "0", "offer {label} {trust:?}");
             assert!(spoken.menus.is_empty() && spoken.sent().is_empty(), "{label} {trust:?}");
         }
     }
