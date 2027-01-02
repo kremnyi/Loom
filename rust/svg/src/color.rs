@@ -202,7 +202,10 @@ fn relative_color(body: &str, polar: bool) -> Option<u32> {
 
 fn function(name: &str, body: &str) -> Option<u32> {
     if matches!(name, "rgb" | "rgba" | "hsl" | "hsla")
-        && let Some(relative) = body.trim_ascii_start().strip_prefix("from ")
+        && let Some(relative) = body
+            .trim_ascii_start()
+            .strip_prefix("from")
+            .filter(|rest| rest.as_bytes().first().is_some_and(u8::is_ascii_whitespace))
     {
         return relative_color(relative, name.starts_with('h'));
     }

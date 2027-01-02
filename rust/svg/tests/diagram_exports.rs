@@ -197,3 +197,23 @@ fn color_mix_function_name_matches_ascii_case_insensitively() {
         assert_eq!(compiled.vector, icon(plain));
     }
 }
+
+#[test]
+fn relative_color_accepts_ascii_whitespace_after_from() {
+    let red = icon(r##"<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="#ff0000"/></svg>"##);
+    for expr in [
+        "rgb(from&#9;#ff0000 r g b)",
+        "rgb(from&#10;#ff0000 r g b)",
+        "rgb(from&#13;#ff0000 r g b)",
+        "hsl(from&#9;#ff0000 h s l)",
+    ] {
+        let source = format!(r##"<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="{expr}"/></svg>"##);
+        let compiled = compile(&source, &Limits::SKIN_ICON).unwrap();
+        assert!(compiled.warnings.is_empty(), "{expr}: {:?}", compiled.warnings);
+        assert_eq!(compiled.vector, red, "{expr}");
+    }
+    let form_feed = r##"<svg viewBox="0 0 10 10"><style>rect{fill:rgb(from\x0c#ff0000 r g b)}</style><rect width="10" height="10"/></svg>"##.replace("\\x0c", "\x0c");
+    let compiled = compile(&form_feed, &Limits::SKIN_ICON).unwrap();
+    assert!(compiled.warnings.is_empty(), "form_feed: {:?}", compiled.warnings);
+    assert_eq!(compiled.vector, red);
+}
