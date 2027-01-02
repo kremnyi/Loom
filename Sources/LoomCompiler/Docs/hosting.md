@@ -137,7 +137,7 @@ A host can hand media bytes to a document at run time instead of naming a bundle
   Other flags (`tint`, host-specific ones) stay in `flags`.
   A hosted control, or a hosted layer that adopts `LoomHostedPlaybackLayer`, is kept when only the flags change (same kind and name or data id, `LoomMediaSource.identity`) and gets `update` with the new source; other hosted layers are re-created for any change of the source string.
   `Media("lottie:data:\(anim):from=0:to=59:play=\(taps)").onChange { if newValue.event == "end" { done = true } }`
-- **Events.** A control that adopts `LoomMediaPlaybackControl`, or a hosted layer that adopts `LoomHostedPlaybackLayer`, gets `onPlaybackEvent`.
+- **Events.** A hosted layer that adopts `LoomHostedPlaybackLayer` gets `onPlaybackEvent`.
   Calling it with `LoomMediaPlaybackEvent.ended(frame:)` (`["event": "end", "frame": n]`), `.looped(frame:)`, `.reached(frame:)` (`["event": "frame", "frame": n]`, once per `at=` trigger the player passes) or `.loaded(frames:)` (`["event": "load", "frames": count]`, the animation's frame count once the player has parsed it) runs the element's own `onChange`.
   Unlike the `changed` callback, a playback event never falls through to an ancestor's `onTap`.
 
