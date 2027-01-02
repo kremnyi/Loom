@@ -48,6 +48,7 @@ struct Format {
     channels: u8,
     width: usize,
     float: bool,
+    law: Option<Encoding>,
     padding_mask: u32,
 }
 
@@ -88,6 +89,7 @@ impl Format {
                 (1u32 << (bits - precision)) - 1
             }
             3 if matches!(bits, 32 | 64) && precision == bits => 0,
+            6 | 7 if bits == 8 && precision == 8 => 0,
             _ => return Err(Error::BadFormat),
         };
         Ok(Self {
@@ -95,6 +97,11 @@ impl Format {
             channels: channels as u8,
             width: width.into(),
             float: tag == 3,
+            law: match tag {
+                6 => Some(Encoding::ALaw),
+                7 => Some(Encoding::MuLaw),
+                _ => None,
+            },
             padding_mask,
         })
     }
@@ -111,11 +118,11 @@ impl Format {
             return Err(Error::BadSamples);
         }
         let (width, little) = (self.width, true);
-        let encoding = match width {
+        let encoding = self.law.unwrap_or(match width {
             _ if self.float => Encoding::Float { width, little },
             1 => Encoding::Unsigned,
             _ => Encoding::Integer { width, little },
-        };
+        });
         encoding.open(input, audio, frames, channels, self.rate.into(), limits)
     }
 
@@ -146,6 +153,7 @@ mod tests {
                 channels: 1,
                 width,
                 float: false,
+                law: None,
                 padding_mask: (1 << spare) - 1,
             };
             for count in [1, 2, 11, 12, 13, 47, 48, 49, 100] {

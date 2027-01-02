@@ -92,7 +92,7 @@ A TGA1 payload is the only audio data the engine accepts from outside the app: a
 
 `decode_wave` of `rust/audio-payload` converts one complete little-endian RIFF/WAVE file to planar Float32 without AVFoundation. `Payload::encode` writes the TGA1 bytes. A host calls it from its own Rust library; Swift only passes the bytes on.
 
-Import accepts mono or stereo unsigned 8-bit PCM, signed 16/24/32-bit PCM and IEEE Float32/64. WAVE_FORMAT_EXTENSIBLE accepts PCM or IEEE subtypes with unspecified or standard center / left-right speaker masks. Reduced-precision PCM must be left-aligned with zero low bits. Integer negative full scale maps to −1; float samples retain headroom up to ±4. There is no resampling, downmixing or clipping.
+Import accepts mono or stereo unsigned 8-bit PCM, signed 16/24/32-bit PCM, IEEE Float32/64 and 8-bit A-law and µ-law. WAVE_FORMAT_EXTENSIBLE accepts PCM or IEEE subtypes with unspecified or standard center / left-right speaker masks. Reduced-precision PCM must be left-aligned with zero low bits. Integer negative full scale maps to −1; float samples retain headroom up to ±4. There is no resampling, downmixing or clipping.
 
 The file must have one `fmt ` chunk before a single nonempty, frame-aligned `data` chunk. Other chunks are skipped with RIFF word padding; frame counts come from the audio bytes, not metadata. The decoder checks file size, rate, channels, duration and expanded payload size (including the TGA1 header) before allocating samples. It rejects incomplete chunks, trailing bytes, unsupported formats and invalid samples.
 
@@ -106,7 +106,7 @@ This is an explicit import API, not fallback detection in `Pcm::parse`. Keep plu
 |---|---|
 | M4A | AAC-LC, Apple Lossless; the first sound track of the file |
 | ADTS (`.aac`) | AAC-LC, one block per frame |
-| CAF | AAC-LC, Apple Lossless (mono or stereo), signed 8/16/24/32-bit PCM and Float32/64 in either byte order with up to 8 channels, as the caller's limits allow |
+| CAF | AAC-LC, Apple Lossless (mono or stereo), signed 8/16/24/32-bit PCM and Float32/64 in either byte order, A-law and µ-law, with up to 8 channels, as the caller's limits allow |
 | FLAC (`.flac`) | 4 to 24 bits per sample, with an ID3v2 tag in front of it or without |
 | Ogg (`.ogg`, `.oga`) | Vorbis I: both kinds of floor, all three kinds of residue, coupled channels, blocks of 64 to 8192 samples |
 | MP3 | Layer III of MPEG-1, MPEG-2 and MPEG-2.5 at 8 to 48 kHz, with a constant, variable or free bit rate and every stereo mode |

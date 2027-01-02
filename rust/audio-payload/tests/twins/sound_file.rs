@@ -859,6 +859,23 @@ fn core_audio_samples_keep_their_values() {
 }
 
 #[test]
+fn core_audio_law_sounds_play() {
+    for (name, expected) in [
+        (b"alaw", [-5504.0 / 32768.0, 5504.0 / 32768.0]),
+        (b"ulaw", [-32124.0 / 32768.0, 32124.0 / 32768.0]),
+    ] {
+        let law = |depth| {
+            let mut file = pcm_file(0, depth, &[0x00, 0x80], 1, false);
+            let at = file.windows(4).position(|word| word == b"lpcm").unwrap();
+            file[at..at + 4].copy_from_slice(name);
+            file
+        };
+        assert_eq!(decode(&law(8)).samples, expected);
+        reject(&law(16), Error::BadFormat);
+    }
+}
+
+#[test]
 fn other_kinds_of_sound_are_refused() {
     let one = lined(&[(8, 1)]);
     let file_at = |tables: &[u8], channels, rate, packet: &[u8]| {

@@ -55,12 +55,18 @@ pub(crate) fn open(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     let packet_frames = desc.read(32);
     let channels = desc.read(32) as usize;
     let depth = desc.read(32) as usize;
-    if &format == b"lpcm" {
+    let law = match &format {
+        b"alaw" => Some(Encoding::ALaw),
+        b"ulaw" => Some(Encoding::MuLaw),
+        _ => None,
+    };
+    if law.is_some() || &format == b"lpcm" {
         let little = flags & 2 != 0;
         let width = depth / 8;
-        let encoding = match (flags & 1, depth) {
-            (1, 32 | 64) => Encoding::Float { width, little },
-            (0, 8 | 16 | 24 | 32) => Encoding::Integer { width, little },
+        let encoding = match (law, flags & 1, depth) {
+            (Some(law), _, 8) => law,
+            (None, 1, 32 | 64) => Encoding::Float { width, little },
+            (None, 0, 8 | 16 | 24 | 32) => Encoding::Integer { width, little },
             _ => return Err(Error::BadFormat),
         };
         if packet_frames != 1

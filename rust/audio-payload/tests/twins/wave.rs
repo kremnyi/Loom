@@ -93,6 +93,22 @@ fn integer_endpoints_and_sign_extension() {
 }
 
 #[test]
+fn telephone_a_law_and_mu_law_sounds_play() {
+    for (tag, expected) in [
+        (6, [-5504.0 / 32768.0, 5504.0 / 32768.0]),
+        (7, [-32124.0 / 32768.0, 32124.0 / 32768.0]),
+    ] {
+        let body = chunk("data", &[0x00, 0x80]);
+        let mut fmt = format(8, 1, tag, None, 0);
+        assert_eq!(samples(&wave(&[&fmt, &body]), Limits::PLUGIN), expected);
+        let long = extended(8, 1, 8, 4);
+        fmt = [&long[..32], &tag.to_le_bytes(), &long[34..]].concat();
+        assert_eq!(samples(&wave(&[&fmt, &body]), Limits::PLUGIN), expected);
+        reject(&wave(&[&format(16, 1, tag, None, 0), &body]));
+    }
+}
+
+#[test]
 fn sliced_stereo_with_ancillary_chunks_round_trips_through_pcm() {
     let junk = chunk("JUNK", &[1, 2, 3]);
     let body = chunk("data", &[0, 128, 64, 192, 255, 1]);
@@ -295,7 +311,7 @@ fn invalid_format_fields_and_unsupported_codecs() {
     }
     for fmt in [
         float(16),
-        format(8, 1, 7, None, 0),
+        format(8, 1, 0x11, None, 0),
         plain(64),
         plain(12),
         format(16, 0, 1, None, 0),
