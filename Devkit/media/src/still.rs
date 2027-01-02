@@ -8,6 +8,7 @@ use std::{
 type Word = [u8; 4];
 
 const SIDE: usize = 16;
+const TURN_TILE: usize = 32;
 const OPAQUE: u32 = u32::from_ne_bytes([0, 0, 0, 255]);
 const MOST_ROWS: u32 = 256;
 const SHARE_BITS: u32 = 40;
@@ -380,23 +381,52 @@ fn transpose<const N: usize>(
     pixels: &mut [Word],
 ) {
     let down = packed.len() / across;
-    for top in (0..down).step_by(SIDE) {
-        let rows = SIDE.min(down - top);
-        let x = if flips[0] { down - top - rows } else { top };
-        for left in (0..across).step_by(SIDE) {
-            let columns = SIDE.min(across - left);
-            let mut tile = [[[0; 4]; SIDE]; SIDE];
-            for (row, wide) in tile[..rows].iter_mut().enumerate() {
-                let packed = &packed[(top + row) * across + left..][..columns];
-                widen_row(packed, &mut wide[..columns]);
-            }
-            if flips[0] {
-                tile[..rows].reverse();
-            }
-            let turned: [[Word; SIDE]; SIDE] = from_fn(|column| tile.map(|row| row[column]));
-            for (y, line) in (left..).zip(&turned[..columns]) {
-                let y = if flips[1] { across - 1 - y } else { y };
-                pixels[y * down + x..][..rows].copy_from_slice(&line[..rows]);
+    let [flip_x, flip_y] = flips;
+    let mut turned = [[[0; 4]; TURN_TILE]; TURN_TILE];
+    for top in (0..down).step_by(TURN_TILE) {
+        let rows = TURN_TILE.min(down - top);
+        let x = if flip_x { down - top - rows } else { top };
+        for left in (0..across).step_by(TURN_TILE) {
+            let columns = TURN_TILE.min(across - left);
+            if rows == TURN_TILE && columns == TURN_TILE {
+                for r in 0..TURN_TILE {
+                    let src_row = if flip_x {
+                        top + TURN_TILE - 1 - r
+                    } else {
+                        top + r
+                    };
+                    let src = &packed[src_row * across + left..][..TURN_TILE];
+                    for (c, pixel) in src.iter().enumerate() {
+                        turned[c][r] = word(pixel);
+                    }
+                }
+                if flip_y {
+                    for (c, line) in turned.iter().enumerate() {
+                        let y = across - 1 - (left + c);
+                        pixels[y * down + x..][..TURN_TILE].copy_from_slice(line);
+                    }
+                } else {
+                    for (c, line) in turned.iter().enumerate() {
+                        let y = left + c;
+                        pixels[y * down + x..][..TURN_TILE].copy_from_slice(line);
+                    }
+                }
+            } else {
+                for r in 0..rows {
+                    let src_row = if flip_x { top + rows - 1 - r } else { top + r };
+                    let src = &packed[src_row * across + left..][..columns];
+                    for (c, pixel) in src.iter().enumerate() {
+                        turned[c][r] = word(pixel);
+                    }
+                }
+                for (c, line) in turned[..columns].iter().enumerate() {
+                    let y = if flip_y {
+                        across - 1 - (left + c)
+                    } else {
+                        left + c
+                    };
+                    pixels[y * down + x..][..rows].copy_from_slice(&line[..rows]);
+                }
             }
         }
     }
