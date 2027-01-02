@@ -263,7 +263,6 @@ final class DrawerTests: LoomUITestCase {
             weakDrawer = drawer
         }
         let shown = try XCTUnwrap(weakDrawer?.view)
-        autoreleasepool { XCTAssertTrue(LoomDrawer.hosting(shown) === weakDrawer) }
         XCTAssertTrue(shown.superview === parent)
         XCTAssertEqual(shown.frame, parent.bounds)
         XCTAssertTrue(shown.hitTest(NSPoint(x: 600, y: 100)) === shown)

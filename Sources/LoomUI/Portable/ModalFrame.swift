@@ -74,7 +74,10 @@ final class ModalFrame {
 
     func value(_ key: String) -> Value? { page.runtime.value(of: key) }
 
-    func field(_ key: String, _ name: String) -> Value? { value(key).flatMap { LoomSurfaceValues.field($0, name) } }
+    func field(_ key: String, _ name: String) -> Value? {
+        guard case let .record(fields) = value(key) else { return nil }
+        return fields[name]
+    }
 
     var windowMotion: [(carrier: String, target: LoomKeyframeTarget)] { [("chrome", page), ("box", box)] }
 

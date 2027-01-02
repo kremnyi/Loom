@@ -8,8 +8,6 @@ public protocol LoomMorphCornerProviding: AnyObject {
 }
 
 public enum LoomDocumentModal {
-    public typealias KeyResult = KeyHandlerResult
-
     public static var host = Host()
     public static let stackDidChange = Notification.Name("ModalStackDidChange")
     public static var layerDuration: Double?
@@ -19,10 +17,10 @@ public enum LoomDocumentModal {
 
     public struct Bindings {
         public var responder: (() -> LoomPlatformResponder?)?
-        public var any: (() -> KeyResult)?
-        public var escape: (() -> KeyResult)?
-        public var enter: (() -> KeyResult)?
-        public var pointer: (() -> KeyResult)?
+        public var any: (() -> KeyHandlerResult)?
+        public var escape: (() -> KeyHandlerResult)?
+        public var enter: (() -> KeyHandlerResult)?
+        public var pointer: (() -> KeyHandlerResult)?
         public var closingPress: (() -> Void)?
     }
 

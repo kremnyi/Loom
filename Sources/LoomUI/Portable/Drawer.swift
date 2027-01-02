@@ -36,7 +36,6 @@ public final class LoomDrawer {
     public private(set) var content: any LoomPageView
     public let motion: LoomDrawerMotion
     public var maximumPanelWidth: CGFloat { get { number("maximumWidth") } set { set("maximumWidth", .double(Double(newValue))) } }
-    public var minimumGap: CGFloat { get { number("gap") } set { set("gap", .double(Double(newValue))) } }
     public var scrimOpacity: CGFloat { get { number("dim") } set { set("dim", .double(Double(newValue))) } }
     public var rightToLeft: Bool { get { flag("rtl") } set { set("rtl", .bool(newValue)) } }
     public var onDismiss: (() -> Void)?
@@ -73,10 +72,6 @@ public final class LoomDrawer {
 
     deinit {
         keyMonitor?.cancel()
-    }
-
-    public static func hosting(_ view: LoomPlatformView) -> LoomDrawer? {
-        LoomPlatformView.liveDrawers.live.first { $0.view === view }
     }
 
     private func number(_ slot: String) -> CGFloat { CGFloat(view.runtime.value(of: slot)?.asFiniteDouble ?? 0) }

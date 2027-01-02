@@ -97,7 +97,6 @@ final class PortableDrawerTests: HeldMotionTestCase {
             first = drawer
         }()
         let shown = try XCTUnwrap(first?.view)
-        XCTAssertTrue(LoomDrawer.hosting(shown) === first)
         XCTAssertEqual(shown.frame, root.bounds)
         let second = drawer(try page("Second"))
         second.present(in: root)
