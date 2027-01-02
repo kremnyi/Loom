@@ -104,6 +104,18 @@ fn relative_color_resolves_var_fallback_with_spaces_and_nested_calls() {
             "rgb(from var(--missing, #ff0000)\tr g b)",
             "#ff0000",
         ),
+        (
+            "RGB(from var(--missing, #ff0000) r g b)",
+            "#ff0000",
+        ),
+        (
+            "HSL(FROM var(--missing, #cccccc) h s clamp(0, l + 23, 100) / alpha)",
+            "#ffffff",
+        ),
+        (
+            "rgb( from\tvar(--missing, #ff0000) r g b)",
+            "#ff0000",
+        ),
     ] {
         let source = format!(
             r#"<svg viewBox="0 0 10 10" style="--_c:{expr}"><rect width="10" height="10" fill="var(--_c)"/></svg>"#

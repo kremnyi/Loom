@@ -538,8 +538,12 @@ fn resolved_value(raw: &str, root: &Attributes) -> Option<String> {
     let value = variable(raw, root)?;
     if strip_ascii_prefix(value, "color-mix(").is_some() {
         mixed_paint(value, root)
-    } else if let Some((function, relative)) = value.split_once("(from ")
-        && matches!(function, "hsl" | "hsla" | "rgb" | "rgba")
+    } else if let Some((function, body)) = value.split_once('(')
+        && let function = function.to_ascii_lowercase()
+        && matches!(function.as_str(), "hsl" | "hsla" | "rgb" | "rgba")
+        && let Some(relative) = strip_ascii_prefix(body.trim_ascii_start(), "from")
+            .filter(|rest| rest.as_bytes().first().is_some_and(u8::is_ascii_whitespace))
+            .map(str::trim_ascii_start)
         && strip_ascii_prefix(relative, "var(").is_some()
     {
         let sep = end_of(relative.as_bytes(), 0, relative.len(), is_space);
