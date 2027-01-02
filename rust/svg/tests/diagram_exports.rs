@@ -152,3 +152,24 @@ fn color_mix_percentage_rejects_hexadecimal_and_trailing_decimal_point() {
         assert_eq!(icon(&source), icon(&plain), "{mixed}");
     }
 }
+
+#[test]
+fn var_function_name_matches_ascii_case_insensitively() {
+    let inline = r##"<svg viewBox="0 0 10 10"><rect width="10" height="10" style="--c:#ff0000;--s:#00ff00;fill:VAR(--c);stroke:Var(--s)"/></svg>"##;
+    let inline_plain = r##"<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="#ff0000" stroke="#00ff00"/></svg>"##;
+    let compiled = compile(inline, &Limits::SKIN_ICON).unwrap();
+    assert!(compiled.warnings.is_empty(), "{:?}", compiled.warnings);
+    assert_eq!(compiled.vector, icon(inline_plain));
+
+    let root = r##"<svg viewBox="0 0 10 10" style="--_mb:#f0f1fe;--_nb:VAR(--_pb);--_pb:#6a6fdc;--_sw:Var(--missing, 2px)"><rect width="10" height="10" fill="VAR(--_mb)" stroke="Var(--_nb)" stroke-width="VAR(--_sw)"/></svg>"##;
+    let root_plain = r##"<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="#f0f1fe" stroke="#6a6fdc" stroke-width="2px"/></svg>"##;
+    let compiled = compile(root, &Limits::SKIN_ICON).unwrap();
+    assert!(compiled.warnings.is_empty(), "{:?}", compiled.warnings);
+    assert_eq!(compiled.vector, icon(root_plain));
+
+    let relative = r##"<svg viewBox="0 0 10 10" style="--_bg:#ff0000;--_c:rgb(from VAR(--_bg) r g b)"><rect width="10" height="10" fill="var(--_c)"/></svg>"##;
+    let relative_plain = r##"<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="#ff0000"/></svg>"##;
+    let compiled = compile(relative, &Limits::SKIN_ICON).unwrap();
+    assert!(compiled.warnings.is_empty(), "{:?}", compiled.warnings);
+    assert_eq!(compiled.vector, icon(relative_plain));
+}

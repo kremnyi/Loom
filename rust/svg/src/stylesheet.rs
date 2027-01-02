@@ -422,7 +422,7 @@ fn apply_cleaned<'s>(
     }
     for name in [Name::Fill, Name::Stroke] {
         if let Some(raw) = out.get(name)
-            && raw.starts_with("var(")
+            && strip_ascii_prefix(raw, "var(").is_some()
             && let Some(value) = variable(raw, out)
             && (value.eq_ignore_ascii_case("none") || color(value, Some(0)).is_some())
         {
@@ -445,12 +445,25 @@ pub(crate) fn apply_inline_style<'a>(
     }
 }
 
+fn strip_ascii_prefix<'a>(value: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = value.as_bytes().get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix.as_bytes())
+        .then(|| &value[prefix.len()..])
+}
+
+fn has_var_function(value: &str) -> bool {
+    value
+        .as_bytes()
+        .windows(4)
+        .any(|part| part.eq_ignore_ascii_case(b"var("))
+}
+
 fn variable<'a>(mut value: &'a str, root: &'a Attributes) -> Option<&'a str> {
     for _ in 0..MAXIMUM_NESTING {
         if value.len() > 512 {
             return None;
         }
-        let Some(body) = value.strip_prefix("var(") else {
+        let Some(body) = strip_ascii_prefix(value, "var(") else {
             return Some(value);
         };
         let body = body.strip_suffix(')')?;
@@ -527,7 +540,7 @@ fn resolved_value(raw: &str, root: &Attributes) -> Option<String> {
         mixed_paint(value, root)
     } else if let Some((function, relative)) = value.split_once("(from ")
         && matches!(function, "hsl" | "hsla" | "rgb" | "rgba")
-        && relative.starts_with("var(")
+        && strip_ascii_prefix(relative, "var(").is_some()
     {
         let sep = end_of(relative.as_bytes(), 0, relative.len(), is_space);
         if sep >= relative.len() {
@@ -537,7 +550,7 @@ fn resolved_value(raw: &str, root: &Attributes) -> Option<String> {
         let base = color(variable(origin, root)?, None)?;
         Some(format!("{function}(from #{base:08x} {channels}"))
     } else {
-        (!value.contains("var(")).then(|| value.to_string())
+        (!has_var_function(value)).then(|| value.to_string())
     }
 }
 
@@ -561,7 +574,7 @@ pub(crate) fn resolve_root_defaults(tree: &mut [Element], root: usize) {
             Name::FontSize,
         ] {
             if let Some(raw) = element.attrs.get(name)
-                && (raw.starts_with("var(") || raw.starts_with("color-mix("))
+                && (strip_ascii_prefix(raw, "var(").is_some() || raw.starts_with("color-mix("))
                 && let Some(value) = resolved_value(raw, &defaults)
                 && is_valid(name.text(), &value)
                 && (!is_paint_property(name.text()) || is_paint(name.text(), &value))
