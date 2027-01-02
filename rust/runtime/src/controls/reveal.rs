@@ -604,12 +604,16 @@ impl<M: Motion> Row<M> {
         self.instance.is_some() && self.identity == Some(identity)
     }
 
-    pub fn primary(&self) -> Option<&Item> {
+    fn primary_in<'a>(&self, options: &'a [Item]) -> Option<&'a Item> {
         if self.run.direction > 0. {
-            self.options.first()
+            options.first()
         } else {
-            self.options.last()
+            options.last()
         }
+    }
+
+    pub fn primary(&self) -> Option<&Item> {
+        self.primary_in(&self.options)
     }
 
     pub fn configure(&mut self, parameters: impl FnOnce(bool) -> M::Parameters, animated: bool) {
@@ -752,6 +756,11 @@ impl<M: Motion> Row<M> {
     ) -> Update {
         if !lists_changed {
             return Update::Keep;
+        }
+        if self.buttons.tracking
+            && self.primary().map(|item| &item.id) != self.primary_in(items).map(|item| &item.id)
+        {
+            return Update::Ended;
         }
         let compatible = self.options.len() == items.len()
             && self.options.iter().zip(items.iter()).all(|(a, b)| {

@@ -987,6 +987,26 @@ fn timeout_closes_only_an_active_waiting_session() {
 }
 
 #[test]
+fn a_full_swipe_cannot_commit_the_opposite_action_after_a_row_update() {
+    for direction in [1., -1.] {
+        let mut r = row();
+        r.run.direction = direction;
+        let primary = if direction > 0. { 0 } else { r.options.len() - 1 };
+        r.options[primary].id = "unread".into();
+        r.options[primary].animation_group = Some("7".into());
+        r.begin();
+        let mut next = r.options.clone();
+        next[primary].title = "Mark unread".into();
+        next[1].animation_group = Some(next[1].group().into());
+        next[1].id = "unpin".into();
+        assert_eq!(r.update(true, &mut next, true, || 11.), Update::Replace { close: false });
+        let mut next = r.options.clone();
+        next[primary].id = "read".into();
+        assert_eq!(r.update(true, &mut next, true, || 12.), Update::Ended);
+    }
+}
+
+#[test]
 fn updates_follow_groups_and_destruction_and_replace_only_with_changes() {
     let mut r = row();
     for changed in [true, false] {
