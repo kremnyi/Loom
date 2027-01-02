@@ -2077,6 +2077,7 @@ impl DesktopPage {
         self.dust_sample = None;
         self.used = 0;
         self.empty_used = 0;
+        self.children.truncate(Slots::LIMIT);
     }
     pub(crate) fn child(&mut self, name: &str, handle: u64, background: u32, media_only: bool) -> bool {
         if name.is_empty()
@@ -2930,6 +2931,18 @@ pub(super) mod font_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pages_of_views_that_left_do_not_pile_up() {
+        let mut page = DesktopPage::default();
+        for view in 1..=1000 {
+            page.begin();
+            assert!(page.child(&format!("view{view}"), view, 0, false));
+        }
+        page.begin();
+        assert_eq!(page.children.len(), Slots::LIMIT);
+        assert_eq!(page.children[0].1, 1000);
+    }
     use super::super::Shape;
     use crate::desktop::media::{named_pictures::{HostPicture, loom_host_page_image_source}, tests::{exclusive, let_go_of_unpainted}, texture_id};
     use loom_render::{
