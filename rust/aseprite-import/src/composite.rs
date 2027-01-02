@@ -471,9 +471,14 @@ impl Document<'_> {
                 }
             }
         }
+        let initial_palette = if self.palette_changes.first().is_some_and(|&(at, _)| at > 0) {
+            &[]
+        } else {
+            self.palette.as_slice()
+        };
         let mut state = Compositor {
             doc: self,
-            palette: &self.palette,
+            palette: initial_palette,
             palette_bg: [0; 256],
             palette_fg: [0; 256],
             tree,
@@ -481,7 +486,7 @@ impl Document<'_> {
             active: vec![false; self.layers.len()],
         };
         if self.depth == 8 {
-            state.refresh_palette(&self.palette);
+            state.refresh_palette(initial_palette);
         }
         let mut canvas = vec![0; cells];
         let mut base = Vec::new();

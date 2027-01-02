@@ -122,6 +122,45 @@ fn linked_pixels_use_the_palette_in_effect_on_each_frame() {
 }
 
 #[test]
+fn frame_before_first_palette_chunk_does_not_use_future_palette() {
+    let palette = |red, green| {
+        let mut data = vec![0; 20];
+        data[0] = 2;
+        data[4] = 1;
+        data[8] = 1;
+        data.extend([0, 0, red, green, 0, 255]);
+        chunk(0x2019, &data)
+    };
+    let mut link = [0; 18];
+    link[6] = 255;
+    link[7] = 1;
+    let linked = chunk(0x2005, &link);
+
+    let mut with_cel = file(1, 8, &[layer(0, false, 255), cel(0, 1, false, &[1])]);
+    with_cel[6] = 2;
+    with_cel.extend_from_slice(&file(1, 8, &[palette(255, 0), linked])[128..]);
+    let size = with_cel.len() as u32;
+    with_cel[..4].copy_from_slice(&size.to_le_bytes());
+    let err = parse(&with_cel)
+        .unwrap()
+        .compose_frames(|_, _| {})
+        .unwrap_err();
+    assert_eq!(err, "aseprite indexed sprite is missing its palette chunk");
+
+    let mut empty_first = file(1, 8, &[layer(0, false, 255)]);
+    empty_first[6] = 2;
+    empty_first.extend_from_slice(&file(1, 8, &[palette(255, 0), cel(0, 1, false, &[1])])[128..]);
+    let size = empty_first.len() as u32;
+    empty_first[..4].copy_from_slice(&size.to_le_bytes());
+    let mut colors = Vec::new();
+    parse(&empty_first)
+        .unwrap()
+        .compose_frames(|_, pixels| colors.push(pixels[0]))
+        .unwrap();
+    assert_eq!(colors, [0x0000_0000, 0xff00_00ff]);
+}
+
+#[test]
 fn opacity_and_group_isolation() {
     for (back, top, alpha, expected) in [
         (128, 255, 255, [92, 143, 92, 255]),
