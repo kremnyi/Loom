@@ -2,7 +2,7 @@ use super::{Error, TableRange};
 use crate::desktop::{media, text};
 use std::{marker::PhantomData, rc::Rc};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Face<'a> {
     pub family: &'a str,
     pub size: f32,

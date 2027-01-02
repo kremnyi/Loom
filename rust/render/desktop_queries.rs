@@ -376,7 +376,6 @@ impl<'a> Reader<'a> {
 
     fn clusters(&self) -> Result<Vec<TextCluster>, Error> {
         let baselines = self.baselines();
-        let [ascent, descent] = self.extents()?;
         let pieces = self.pieces();
         let (mut clusters, mut unit) = (Vec::new(), 0);
         for (line, &piece) in pieces.iter().enumerate() {
@@ -386,9 +385,10 @@ impl<'a> Reader<'a> {
             }
             let order = |shape: &Shape<'_>| if shape.glyph.backwards { -(shape.byte as i64) } else { shape.byte as i64 };
             row.sort_by(|a, b| a.glyph.left.total_cmp(&b.glyph.left).then(order(a).cmp(&order(b))));
+            let faces: Vec<_> = row.iter().map(|shape| shape.index.map_or(self.laid.font, |_| self.face(shape.byte))).collect();
+            let [ascent, descent] = tallest(&faces)?;
             let mut glyph_index = 0;
-            for Shape { text, byte, index, glyph } in row {
-                let face = if index.is_some() { self.face(byte) } else { self.laid.font };
+            for (Shape { text, index, glyph, .. }, face) in row.into_iter().zip(faces) {
                 clusters.push(TextCluster {
                     text: text.to_owned(),
                     index,
@@ -415,6 +415,13 @@ impl<'a> Reader<'a> {
         let index = spans.partition_point(|span| (span.bytes.start + span.bytes.count) as usize <= byte);
         spans.get(index).or(spans.last()).map_or(self.laid.font, |span| span.face)
     }
+}
+
+fn tallest(faces: &[resources::Face<'_>]) -> Result<[f64; 2], Error> {
+    faces.chunk_by(|a, b| a == b).try_fold([0.; 2], |[ascent, descent]: [f64; 2], same| {
+        let metrics = same[0].metrics()?;
+        Ok([ascent.max(metrics.ascent.into()), descent.max(metrics.descent.into())])
+    })
 }
 
 fn join(glyph: &mut LoomTextGlyph, other: LoomTextGlyph) {

@@ -913,6 +913,32 @@ fn the_first_span_sets_the_line_height_of_measured_spans() {
 }
 
 #[test]
+fn every_line_of_clusters_is_as_tall_as_its_own_letters() {
+    let _guard = installed();
+    let spans = "[\"a\", [\"text\": \"b\", \"size\": 24], \"\\nc\\n\", [\"text\": \"d\", \"size\": 17]]";
+    let [letters, ascent, descent] = columns(
+        &Host::default(),
+        &format!("text.clusters({spans}, 13)"),
+        ["text", "lineAscent", "lineDescent"],
+    );
+    let heights = [24., 24., 24., 13., 13., 17.].map(|size| {
+        let metrics = resources::Face {
+            family: ".SystemUIFont",
+            size,
+            weight: 400.,
+            flags: 0,
+            color: 0,
+        }
+        .metrics()
+        .unwrap();
+        (f64::from(metrics.ascent), f64::from(metrics.descent))
+    });
+    assert_eq!(letters, "a|b|\n|c|\n|d");
+    near(&numbers(&ascent), &heights.map(|(ascent, _)| ascent), 1e-3);
+    near(&numbers(&descent), &heights.map(|(_, descent)| descent), 1e-3);
+}
+
+#[test]
 fn the_drawing_size_includes_trailing_spaces() {
     let head = "func edge(value, font) = max(map(text.clusters(value, font), c => c.x + c.width))
         func sizes(value, font) = [text.drawingSize(value, font)[0], edge(value, font), text.size(value, font)[0], text.drawingSize(value, font)[1], text.size(value, font)[1]]";
