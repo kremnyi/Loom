@@ -2397,8 +2397,13 @@ impl PageLayout {
             return;
         }
         let len = tree.nodes.len();
-        let room = (len + new).next_power_of_two() - len;
-        tree.nodes.reserve(room);
+        let needed = len + new;
+        let mut capacity = needed.next_power_of_two();
+        if len > 0 && capacity >= 4096 && needed <= capacity - capacity / 4 {
+            capacity -= capacity / 4;
+        }
+        let room = capacity - len;
+        tree.nodes.reserve_exact(room);
         let slots = if len == 0 { new } else { room };
         self.bound.reserve_exact(slots);
         self.paints.reserve_exact(slots);
@@ -3766,28 +3771,30 @@ mod tests {
     use crate::model::Trust;
     use crate::session::Event;
 
+    fn add_group(page: &mut PageLayout, index: u32) -> u32 {
+        let instance = Instance {
+            identity: InstanceId(index as u64),
+            node: crate::model::NodeId(0),
+            kind: Kind::Group as u8,
+            parent: None,
+            row_key: None,
+            row_index: None,
+            properties: Default::default(),
+            locals: Default::default(),
+        };
+        page.create_at(&instance, index)
+    }
+
+    fn capacities(page: &PageLayout) -> [usize; 3] {
+        [page.layout.tree.nodes.capacity(), page.bound.capacity(), page.paints.capacity()]
+    }
+
     #[test]
     fn a_batch_of_entering_rows_only_needs_room_for_nodes_it_cannot_recycle() {
         let mut page = PageLayout::default();
-        let add = |page: &mut PageLayout, index: u32| {
-            let instance = Instance {
-                identity: InstanceId(index as u64),
-                node: crate::model::NodeId(0),
-                kind: Kind::Group as u8,
-                parent: None,
-                row_key: None,
-                row_index: None,
-                properties: Default::default(),
-                locals: Default::default(),
-            };
-            page.create_at(&instance, index)
-        };
-        let capacities = |page: &PageLayout| {
-            [page.layout.tree.nodes.capacity(), page.bound.capacity(), page.paints.capacity()]
-        };
         page.reserve_instances(64);
         let initial = capacities(&page);
-        let nodes: Vec<_> = (0..64).map(|i| add(&mut page, i)).collect();
+        let nodes: Vec<_> = (0..64).map(|i| add_group(&mut page, i)).collect();
         assert_eq!(capacities(&page), initial);
         page.layout.tree.remove_batch(&nodes[..48]);
         page.layout.tree.recycle();
@@ -3798,11 +3805,32 @@ mod tests {
         let reserved = capacities(&page);
         assert!(reserved.iter().all(|&n| (113..=128).contains(&n)));
         for i in 64..161 {
-            add(&mut page, i);
+            add_group(&mut page, i);
         }
         assert_eq!(capacities(&page), reserved);
         assert_eq!(page.layout.tree.live_count(), 113);
         assert_eq!(page.dirty.elements.len(), 97);
+    }
+
+    #[test]
+    fn a_large_page_grows_in_steps_and_accounts_for_recycled_rows() {
+        let mut page = PageLayout::default();
+        page.reserve_instances(2048);
+        let nodes: Vec<_> = (0..2048).map(|i| add_group(&mut page, i)).collect();
+        page.layout.tree.remove_batch(&nodes[..128]);
+        page.layout.tree.recycle();
+        page.reserve_instances(128);
+        assert_eq!(capacities(&page), [2048; 3]);
+        page.reserve_instances(1152);
+        let reserved = capacities(&page);
+        assert_eq!(reserved, [3072; 3]);
+        for i in 2048..3200 {
+            add_group(&mut page, i);
+        }
+        assert_eq!(page.layout.tree.live_count(), 3072);
+        assert_eq!(capacities(&page), reserved);
+        page.reserve_instances(1);
+        assert_eq!(capacities(&page), [4096; 3]);
     }
 
     #[test]
