@@ -77,14 +77,6 @@ final class HostTextPlanTests: XCTestCase {
         }
         XCTAssertEqual(try drawn(plan(spoilers: hidden, framed)), "mmmmmm.")
     }
-
-    func testAHighlightLiesUnderTheLetters() throws {
-        let label = LoomCoreTextBackend.Label("a", font: .systemFont(ofSize: 10), color: .black), rect = CGRect(x: 0, y: 0, width: 4, height: 1)
-        let highlight = try XCTUnwrap(try XCTUnwrap(label.layout(width: 100)).withHighlight([rect], color: yellow).decoration)
-        XCTAssertEqual(try drawn(plan(highlight)), "yybbbb.")
-        XCTAssertEqual(try drawn(plan(highlight), .only), "..bbbb.")
-        XCTAssertEqual(highlight.bounds, rect)
-    }
 }
 
 #if LOOM_PORTABLE

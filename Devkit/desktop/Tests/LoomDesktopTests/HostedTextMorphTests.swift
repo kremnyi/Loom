@@ -40,6 +40,16 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         try XCTUnwrap(label(text, size: size).layout(width: width, lineLimit: lineLimit)).withFixedColors()
     }
 
+    private func marked(_ text: LoomHostTextLayout, _ rect: CGRect) throws -> LoomHostTextLayout {
+        let mark = LoomHostTextDecoration(bounds: rect) { [red] context, _, letters in
+            context.setFillColor(red)
+            context.fill(rect)
+            letters()
+        }
+        return try XCTUnwrap(LoomHostTextLayout(lines: text.lines, origins: text.origins, size: text.size, lineHeight: text.lineHeight, string: text.string as String,
+                                                paletteIdentity: 0, supported: true, decoration: mark)).withFixedColors()
+    }
+
     private func spans(_ layout: LoomHostTextLayout) -> Value {
         revision += 1
         let id = "chat/message.v\(revision)"
@@ -274,7 +284,7 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         XCTAssertEqual(try captureData(size, 1) { screen.frame(self.size, scale: $0, time: 2.05) }, worldFresh)
         XCTAssertNil(screen.selectedText)
         XCTAssertTrue(screen.drawsRustPage)
-        XCTAssertGreaterThan(try reds(show(base.withHighlight([CGRect(x: 0, y: 0, width: 20, height: 16)], color: red)).0), 50)
+        XCTAssertGreaterThan(try reds(show(marked(base, CGRect(x: 0, y: 0, width: 20, height: 16))).0), 50)
     }
 
     func testRustDrawsHostTextSelection() throws {
@@ -364,7 +374,7 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
             change(screen, to: to, at: 1)
         }
         let lines = try XCTUnwrap(label("at nine").hostLayout(lines: old.lines, origins: old.origins, size: old.size, lineHeight: old.lineHeight, paletteIdentity: 0, lineFills: [[(box, red)]]))
-        XCTAssertEqual([old, lines, old.withHighlight([box], color: red), old.withFills([(box, red)])].map(\.splitsLetters), [true, false, false, true])
+        XCTAssertEqual([old, lines, try marked(old, box), old.withFills([(box, red)])].map(\.splitsLetters), [true, false, false, true])
     }
 
     private func isDark(_ color: (r: Int, g: Int, b: Int)) -> Bool { color.r < 100 && color.g < 100 && color.b < 100 }

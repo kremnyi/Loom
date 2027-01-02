@@ -35,10 +35,6 @@ public struct LoomHostTextAction {
     }
 
     @_spi(LoomDesktop) public func spokenLabel(in text: NSString) -> String { label ?? range.map(text.substring) ?? "" }
-
-    func hit(at index: Int, in element: Element, frame: CGRect) -> LoomTextActionHit {
-        LoomTextActionHit(element: element, index: index, id: id, payload: payload, cursor: cursor, frame: frame)
-    }
 }
 
 extension LoomHostTextAction {
@@ -132,7 +128,7 @@ public struct LoomHostTextLayout {
     public let onSpoilerReveal: (() -> Void)?
     public private(set) var emojis: [(range: NSRange, id: String, rect: CGRect)]
     public let inlineMediaTint: LoomColor?
-    public private(set) var decoration: LoomHostTextDecoration?
+    public let decoration: LoomHostTextDecoration?
     private(set) var estimatedCost: Int
     private(set) var glyphInk: LoomHostGlyphInk?
 
@@ -295,24 +291,6 @@ public struct LoomHostTextLayout {
         var result = self
         result.paletteIdentity = identity
         result.usesFixedColors = false
-        return result
-    }
-
-    public func withHighlight(_ rects: [CGRect], color: LoomColor) -> Self {
-        guard supported, !rects.isEmpty else { return self }
-        let inner = decoration
-        let bounds = rects.reduce(inner?.bounds ?? .null) { $0.union($1) }
-        var result = self
-        result.decoration = LoomHostTextDecoration(
-            bounds: bounds, cost: inner?.cost ?? 1024, selectionGeometry: inner?.selectionGeometry,
-            drawsLiveWithConcealedSpoilers: inner?.drawsLiveWithConcealedSpoilers ?? false
-        ) { context, pass, drawGlyphs in
-            if pass == .full {
-                context.setFillColor(color)
-                rects.forEach { context.fill($0) }
-            }
-            if let inner { inner.draw(context, pass, drawGlyphs) } else { drawGlyphs() }
-        }
         return result
     }
 
