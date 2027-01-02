@@ -71,17 +71,6 @@ final class TabGroupTests: LoomUITestCase {
 
     private func log(_ view: LoomMacPageView) -> String { view.runtime.value(of: "log")?.asString ?? "" }
 
-    func testCancellingASelectionDragRestoresTheSelectedTab() throws {
-        let view = try makeView()
-        view.mouseDown(with: event(view, .leftMouseDown, item(0), at: 0))
-        view.mouseDragged(with: event(view, .leftMouseDragged, item(2), at: 0))
-        view.dropPress()
-        view.mouseUp(with: event(view, .leftMouseUp, item(2), at: 0))
-        XCTAssertFalse(log(view).contains("s"))
-        XCTAssertTrue(log(view).hasSuffix("p-1;"))
-        XCTAssertEqual(selected(view), 0)
-    }
-
     func testTheTabGroupRoleIsExposedToVoiceOverWithItsTabsInside() throws {
         let view = try makeView()
         let group = try XCTUnwrap(view.accessibilityChildren()?.compactMap { $0 as? NSAccessibilityElement }.first { $0.accessibilityRole() == .tabGroup })

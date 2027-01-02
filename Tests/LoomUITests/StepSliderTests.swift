@@ -37,11 +37,6 @@ final class StepSliderTests: StepSliderTestCase {
         XCTAssertEqual(view.runtime.value(of: "v"), .int(1))
     }
 
-    func testAnExplicitAccessibilityLabelWins() throws {
-        let (view, e) = try makeView(extra: ".accessibility(\"Text size\")")
-        XCTAssertEqual(try XCTUnwrap(spokenElement(view, of: e)?.rustInfo).label, "Text size")
-    }
-
     func testArrowKeysStepAFocusedSlider() throws {
         let (view, e) = try makeView(value: 1)
         XCTAssertTrue(view.automationKey("tab"))

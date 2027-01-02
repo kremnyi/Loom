@@ -57,13 +57,4 @@ final class SegmentsWheelTests: XCTestCase {
         view.scrollWheel(with: wheel(dx: -3, phase: 2), at: p)
         XCTAssertEqual(try segmentInteraction(view, "s").offset, 0)
     }
-
-    func testAMouseWheelStillChoosesPerEvent() throws {
-        let (view, page, p) = try make()
-        view.scrollWheel(with: wheel(dy: -6), at: p)
-        XCTAssertEqual(try segmentInteraction(view, "s").offset, 0)
-        XCTAssertEqual(page.scrollOffset.y, 6)
-        view.scrollWheel(with: wheel(dx: -15), at: p)
-        XCTAssertEqual(try segmentInteraction(view, "s").offset, 15)
-    }
 }

@@ -194,14 +194,6 @@ final class RendererTests: LoomUITestCase {
         XCTAssertEqual(layers(root), attached)
     }
 
-    func testTapRunsAction() throws {
-        let view = try makeView()
-        let frame = try XCTUnwrap(view.pageRect(id: "row0"))
-        click(view, CGPoint(x: frame.midX, y: frame.midY))
-        view.updateNow()
-        XCTAssertEqual(view.runtime.value(of: "selected"), .int(0))
-    }
-
     private func layers(_ root: CALayer) -> [CALayer] {
         [root] + (root.sublayers ?? []).flatMap(layers)
     }

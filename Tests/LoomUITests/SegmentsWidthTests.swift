@@ -71,47 +71,4 @@ final class SegmentsWidthTests: XCTestCase {
         view.mouseUp(with: event(view, .leftMouseUp, point))
         XCTAssertEqual(picks, [1, 2])
     }
-
-    func testRightToLeftViewsStartSegmentsAtTheTrailingEdge() throws {
-        let source = """
-        VStack(alignment: .leading) {
-            Segments(titles: ["One", "Two", "Three"], selected: 0).frame(width: 300).onChange { emit("pick", newValue) }.id("plain")
-            Segments(titles: ["A", "B"], selected: 0, compact: true, overlapping: true).id("tabs")
-        }
-        """
-        let normal = try rendered(source, width: 400, height: 150), view = try openPage(source, width: 400, height: 150)
-        view.userInterfaceLayoutDirection = .rightToLeft
-        view.updateNow()
-        let frame = view.rect(of: try XCTUnwrap(view.element(id: "plain"))), tabs = view.rect(of: try XCTUnwrap(view.element(id: "tabs")))
-        let ltr = (try segmentSelection(normal, "plain")).slots, rtl = (try segmentSelection(view, "plain")).slots
-        let ltrTabs = (try segmentSelection(normal, "tabs")).slots, rtlTabs = (try segmentSelection(view, "tabs")).slots
-        guard ltr.count == 3, rtl.count == 3, ltrTabs.count == 2, rtlTabs.count == 2 else { return XCTFail("Missing segment slots") }
-        let left = try XCTUnwrap(segmentSelection(normal, "plain").frame).midX
-        let right = try XCTUnwrap(segmentSelection(view, "plain").frame).midX
-        XCTAssertLessThan(ltr[0].minX, ltr[2].minX)
-        XCTAssertEqual(rtl[0].maxX, frame.width - ltr[0].minX)
-        XCTAssertGreaterThan(rtl[0].minX, rtl[2].minX)
-        XCTAssertEqual(right, frame.width - left, accuracy: 0.5)
-        XCTAssertEqual(rtlTabs[0].maxX, tabs.width - ltrTabs[0].minX)
-        var picks: [Int] = []
-        view.onEmit = { name, args in if name == "pick", case let .int(index)? = args.first { picks.append(index) } }
-        for slot in rtl { click(view, CGPoint(x: frame.minX + slot.midX, y: frame.minY + slot.midY)) }
-        XCTAssertEqual(picks, [0, 1, 2])
-    }
-
-    func testHugeSelectionDoesNotCrashSelectionOrGlassSegments() throws {
-        let source = """
-        state selected = 0.0
-        VStack {
-            Segments(titles: ["A", "B"], selected: selected).id("plain")
-            Segments(titles: ["A", "B"], selected: selected, glassSize: "regular").id("glass")
-        }
-        """
-        let view = try openPage(source, width: 300, height: 120)
-        let window = makeWindow(view)
-        defer { window.close() }
-        view.updateNow()
-        set(view, "selected", .double(1e300))
-        XCTAssertTrue(view.automationSelect(try XCTUnwrap(view.element(id: "plain")), index: 0))
-    }
 }

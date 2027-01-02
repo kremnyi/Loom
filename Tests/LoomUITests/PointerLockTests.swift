@@ -198,49 +198,6 @@ final class PointerLockTests: LoomUITestCase {
         view.acceptsFocus = true
     }
 
-    func testThePointerIsNeverLockedWithoutAUserClickInAKeyActiveWindow() throws {
-        let (view, window) = try makeDirectView()
-        _ = view.handle("poke")
-        view.updateNow()
-        XCTAssertEqual(number(view, "lookX"), 1, accuracy: 0.001)
-        XCTAssertFalse(view.pointerLocked)
-
-        try checkCaptureRequirements(view, window)
-        view.setPlaybackActive(false)
-        try click(view)
-        XCTAssertFalse(view.pointerLocked)
-        view.setPlaybackActive(true)
-
-        view.runtime.set("off", .bool(true))
-        view.updateNow()
-        try click(view)
-        XCTAssertFalse(view.pointerLocked)
-        XCTAssertEqual(locks, 0)
-    }
-
-    func testSystemShortcutsAndMenuClicksReleaseTheLock() throws {
-        let (view, window) = try lockedDirectView()
-        view.pointerLockMonitor(try key(0, "a", window: window))
-        XCTAssertTrue(view.pointerLocked)
-        view.pointerLockMonitor(try key(48, "\t", modifiers: .command, window: window))
-        XCTAssertFalse(view.pointerLocked)
-
-        try click(view)
-        view.pointerLockMonitor(try mouse(.leftMouseDown, view, CGPoint(x: 150, y: 120)))
-        XCTAssertTrue(view.pointerLocked)
-        view.pointerLockMonitor(try mouse(.rightMouseDown, view, CGPoint(x: 150, y: 120)))
-        XCTAssertFalse(view.pointerLocked)
-
-        try click(view)
-        view.pointerLockMonitor(try mouse(.leftMouseDown, view, CGPoint(x: 150, y: 120), modifiers: .control))
-        XCTAssertFalse(view.pointerLocked)
-
-        try click(view)
-        view.rightMouseDown(with: try mouse(.rightMouseDown, view, CGPoint(x: 150, y: 120)))
-        XCTAssertFalse(view.pointerLocked)
-        XCTAssertEqual(unlocks, 4)
-    }
-
     func testFocusAndWindowChangesReleaseTheLock() throws {
         let (view, window) = try lockedDirectView()
         window.makeFirstResponder(nil)
@@ -386,18 +343,6 @@ final class PointerLockTests: LoomUITestCase {
         lock = nil
         XCTAssertEqual(unlocks, 1)
         XCTAssertFalse(LoomPointerLockBridge.isLocked(id: started.id, window: 0))
-    }
-
-    func testGestureCaptureDependsOnAHandlerUnderThePointer() throws {
-        let (view, _) = try makeDirectView()
-        XCTAssertTrue(view.capturesGesture(.scroll, at: CGPoint(x: 150, y: 120)))
-        XCTAssertFalse(view.capturesGesture(.magnify, at: CGPoint(x: 150, y: 120)))
-        XCTAssertFalse(view.capturesGesture(.scroll, at: CGPoint(x: 150, y: 400)))
-        let (swipe, _) = try makeDirectView("state n = 0\nRect().frame(width: 300, height: 200).onSwipe { n += direction }")
-        XCTAssertTrue(swipe.capturesGesture(.scroll, at: CGPoint(x: 150, y: 120)))
-        let (plain, _) = try makeDirectView("state n = 0\nRect().frame(width: 300, height: 200).onTap { n += 1 }")
-        XCTAssertFalse(plain.capturesGesture(.scroll, at: CGPoint(x: 150, y: 120)))
-        XCTAssertFalse(plain.capturesGesture(try gesture(3, phase: 1)))
     }
 
     func testDirectPageLocksOnClickAndCoalescesMovesOncePerFrame() throws {

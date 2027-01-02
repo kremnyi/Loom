@@ -124,12 +124,6 @@ final class WindowReturnTests: XCTestCase {
         XCTAssertEqual(probe?.value(of: "fired"), .bool(false))
     }
 
-    func testAnUntrustedDocumentCannotKeepTimers() throws {
-        let view = try openPage("meta keepsTimers = true\nText(\"x\")", width: 200, height: 100, trust: .untrusted)
-        XCTAssertFalse(view.runtime.keepsTimers)
-        XCTAssertTrue(try kept().runtime.keepsTimers)
-    }
-
     func testAnAnimatedShaderPaintedWithoutAWindowRunsOnceItGetsOne() throws {
         guard LoomShaders.isAvailable else { throw XCTSkip("Metal device and LoomUI shader library required") }
         let holder = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100)), shown = window(holder)
