@@ -248,7 +248,7 @@ impl OverrideRecord {
         Ok(data)
     }
 
-    pub fn report(&self) -> Value {
+    pub fn report(&self) -> Object {
         let mut fields = vec![
             ("id", Value::string(&self.id)),
             ("state", Value::string(self.state.raw_value())),
@@ -263,7 +263,7 @@ impl OverrideRecord {
         if self.attempts > 0 {
             fields.push(("redoAttempts", Value::Int(self.attempts)));
         }
-        Value::Record(object(fields))
+        object(fields)
     }
 }
 

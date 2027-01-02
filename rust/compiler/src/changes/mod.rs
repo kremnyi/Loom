@@ -13,6 +13,7 @@
 //! * `module_catalog`: the sources of the screens and the modules that they import.
 //! * `modules`: which file an import of a screen stands for.
 //! * `waiting`: the changes of a folder that wait, are applied again or have failed.
+//! * `reconcile`: one request that follows an update with every change of the folder.
 
 pub mod components;
 pub mod decoders;
@@ -25,6 +26,7 @@ pub mod modules;
 pub mod paths;
 pub mod policy;
 pub mod prelude_cache;
+pub mod reconcile;
 pub mod record;
 pub mod rules;
 pub mod signing;

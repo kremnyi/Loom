@@ -4,6 +4,7 @@
 
 use super::merge::{self, MergeResult};
 use super::record::{Base, Date, MAX_REASON, OverrideRecord, State, bounded, sha256_text};
+use std::fmt::{self, Display, Formatter};
 
 pub const MAX_OVERRIDES: usize = 64;
 pub const SOURCE_UNAVAILABLE: &str = "the new screen's source is not available yet";
@@ -15,6 +16,18 @@ pub enum Outcome {
     Pending(String),
     Failed(String),
     Skipped(String),
+}
+
+impl Display for Outcome {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match self {
+            Self::Current => f.write_str("current"),
+            Self::Reapplied => f.write_str("reapplied"),
+            Self::Pending(reason) => write!(f, "pending: {reason}"),
+            Self::Failed(reason) => write!(f, "failed: {reason}"),
+            Self::Skipped(reason) => write!(f, "skipped: {reason}"),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

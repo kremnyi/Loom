@@ -11,7 +11,7 @@ use crate::{
 };
 use std::{cell::RefCell, rc::Rc};
 
-type Ask<'a> = &'a dyn Fn(u32, Vec<u8>) -> Option<Vec<u8>>;
+pub type Ask<'a> = &'a dyn Fn(u32, Vec<u8>) -> Option<Vec<u8>>;
 type FixtureReply = fn(&[u8]) -> Option<Value>;
 
 #[derive(Clone, Copy)]
@@ -408,20 +408,21 @@ pub fn request_with_fixture_host(input: &[u8], ask: Ask, host: FixtureHost) -> O
     if !cfg!(debug_assertions) {
         return respond(input, ask, host);
     }
+    on_deep_stack(ask, move |ask| respond(input, ask, host))
+}
+
+/// Does the work on a thread of its own, whose stack is deep. Its questions are answered on the thread of the caller.
+pub(crate) fn on_deep_stack(ask: Ask, work: impl FnOnce(Ask) -> Option<Vec<u8>> + Send) -> Option<Vec<u8>> {
     std::thread::scope(|scope| {
         let (questions, queue) = std::sync::mpsc::sync_channel(0);
         let (answers, replies) = std::sync::mpsc::sync_channel(0);
         let worker = std::thread::Builder::new()
             .stack_size(16 << 20)
             .spawn_scoped(scope, move || {
-                respond(
-                    input,
-                    &|kind, data| {
-                        questions.send((kind, data)).ok()?;
-                        replies.recv().ok()?
-                    },
-                    host,
-                )
+                work(&|kind, data| {
+                    questions.send((kind, data)).ok()?;
+                    replies.recv().ok()?
+                })
             })
             .ok()?;
         for (kind, data) in queue {

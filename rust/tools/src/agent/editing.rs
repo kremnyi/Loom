@@ -388,6 +388,7 @@ impl Host {
         if let Some(id) = named("retry") {
             folder.retry(id).map_err(failure)?;
         }
-        Ok(object([("changes", Value::list(folder.waiting()))]))
+        let waiting = folder.waiting().into_iter().map(Value::Record);
+        Ok(object([("changes", Value::list(waiting.collect()))]))
     }
 }

@@ -194,7 +194,7 @@ final class ModuleOverrideTests: XCTestCase {
         try (post + "\ncomponent PostFooter() {\n    Text(\"footer\")\n}\n").write(to: url, atomically: true, encoding: .utf8)
         LoomScreenResolver.versioning = LoomOverrideVersioning(flavour: "beta", build: "101", abi: abi)
         XCTAssertEqual(try shown(host).origin, .bundled, "an outdated module change is not shown")
-        XCTAssertEqual(host.reconciler.reconcile(id: "news.post"), "reapplied")
+        XCTAssertEqual(host.resolver.reconcile(baseSource: host.bundledSource(of:), bundledDocument: host.bundledDocument(of:)).outcomes, ["news.post": "reapplied"])
         guard case .override = try shown(host).origin else { return XCTFail("the reapplied module change is shown") }
         let merged = try XCTUnwrap(host.source(of: "news.post"))
         XCTAssertFalse(merged.contains("AVATAR"))

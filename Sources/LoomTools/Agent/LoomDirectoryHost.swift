@@ -53,27 +53,6 @@ public final class LoomDirectoryHost {
 
     func screenURL(_ id: String) -> URL? { bundled()[id] }
 
-    public lazy var reconciler = LoomOverrideReconciler(resolver: resolver, baseSource: { [weak self] in self?.bundledSource(of: $0) },
-                                                        bundledDocument: { [weak self] in self?.bundledDocument(of: $0) })
-
-    public func versionReport() -> [String: Any]? {
-        guard resolver.tracksVersions, let versioning = LoomScreenResolver.versioning else { return nil }
-        let changes = reconciler.overrideIDs().map { id -> [String: Any] in
-            var entry = resolver.record(id: id)?.report ?? ["id": id, "state": LoomOverrideRecord.State.pending.rawValue, "base": "unknown", "reason": "made before versions were recorded"]
-            entry["baseNow"] = resolver.currentBase(id: id)
-            entry["shown"] = resolver.activeOverrideSource(id: id) != nil
-            return entry
-        }
-        return ["flavour": versioning.flavour, "build": versioning.build, "loomRevision": NSNumber(value: versioning.revision()), "abi": versioning.abi, "changes": changes]
-    }
-
-    func pendingChanges() throws -> [[String: Any]] {
-        let answer = try resolver.edit("pending", id: LoomOverrideHistory.componentsID, signs: resolver.requireSignatures)
-        return (answer["changes"] as? [[String: Any]] ?? []).map { change in
-            change.merging((change["id"] as? String).flatMap(resolver.currentBase).map { ["baseNow": $0] } ?? [:]) { $1 }
-        }
-    }
-
     public static func loadStrings(_ url: URL) -> [String: String] {
         (NSDictionary(contentsOf: url) as? [String: String]) ?? [:]
     }

@@ -204,10 +204,6 @@ public struct LoomScreenResolver {
         return LoomScreenResolver.versioning?.base(id: id)
     }
 
-    public func record(id: String) -> LoomOverrideRecord? {
-        (try? edit("record", id: id, signs: requireSignatures)).flatMap(LoomOverrideRecord.init)
-    }
-
     public static let outdatedPrefix = "outdated: "
 
     public static func isOutdated(_ origin: LoomScreenOrigin) -> Bool {

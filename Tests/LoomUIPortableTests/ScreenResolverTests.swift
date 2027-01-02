@@ -119,16 +119,16 @@ final class ScreenResolverTests: XCTestCase {
         let resolver = resolver()
         try resolver.writeOverride(id: "news", source: changed, request: "bigger", baseSource: base)
         XCTAssertEqual(try origin(resolver), .override(change))
-        let record = try XCTUnwrap(resolver.record(id: "news"))
-        XCTAssertEqual(record.request, "bigger")
-        XCTAssertEqual(record.json["baseSource"] as? String, LoomOverrideRecord.sha256(base))
+        let url = overrides.appendingPathComponent("news.loom.record")
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        XCTAssertEqual(record["request"] as? String, "bigger")
+        XCTAssertEqual(record["baseSource"] as? String, LoomOverrideRecord.sha256(base))
         screen = "2"
         let outdated = try origin(resolver)
         XCTAssertTrue(LoomScreenResolver.isOutdated(outdated))
         XCTAssertNil(resolver.activeOverrideSource(id: "news"))
         screen = "1"
-        let waiting = record.json.merging(["state": "pending"]) { $1 }
-        let url = overrides.appendingPathComponent("news.loom.record"), data = try JSONSerialization.data(withJSONObject: waiting, options: [.sortedKeys])
+        let data = try JSONSerialization.data(withJSONObject: record.merging(["state": "pending"]) { $1 }, options: [.sortedKeys])
         try data.write(to: url)
         let signature = try XCTUnwrap(resolver.signer?.signature(fileName: url.lastPathComponent, data: data))
         try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(url))
@@ -136,6 +136,34 @@ final class ScreenResolverTests: XCTestCase {
         try FileManager.default.removeItem(at: url)
         XCTAssertEqual(try origin(resolver), .rejectedOverride(change, "outdated: the change has no version record, so its base is unknown"))
         XCTAssertFalse(LoomScreenResolver.isOutdated(.rejectedOverride(change, "not signed")))
+    }
+
+    func testChangesFollowAnUpdateWithWhatTheAppSaysAboutEachScreen() throws {
+        var screen = "1"
+        LoomScreenResolver.versioning = LoomOverrideVersioning(flavour: "beta", build: "100", abi: "abi", screen: { _ in screen })
+        LoomScreenResolver.lockedScreen = { $0 == "vault" && screen == "2" }
+        let resolver = resolver(), slot = "state query = \"\"\n"
+        func page(_ first: String, _ last: String) -> String { "VStack {\n    Text(\"\(first)\")\n    Text(\"b\")\n    Text(\"c\")\n    Text(\"\(last)\")\n}" }
+        for id in ["broken", "clash", "gone", "news", "other", "vault"] {
+            try resolver.writeOverride(id: id, source: (id == "broken" ? "" : slot) + page("mine", "d"), request: "bigger", baseSource: slot + page("a", "d"))
+        }
+        XCTAssertEqual(resolver.staleIDs(), [])
+        screen = "2"
+        XCTAssertEqual(resolver.staleIDs(["news", "vault"]), ["news"])
+        func follow() -> (outcomes: [String: String], due: [[String: String]]) {
+            resolver.reconcile(["broken", "clash", "gone", "news", "vault"], baseSource: { id in
+                id == "gone" ? nil : slot + page(id == "clash" ? "theirs" : "a", "new")
+            }, bundledDocument: { _ in try? self.compile(slot + page("a", "new")) })
+        }
+        let clash = "the change conflicts with 1 part of the new screen", broken = "the merged screen fails the checks: missing state: query"
+        let first = follow()
+        XCTAssertEqual(first.outcomes, ["broken": "pending: \(broken)", "clash": "pending: \(clash)", "gone": "pending: \(LoomOverrideReconciler.sourceUnavailable)",
+                                        "news": "reapplied", "vault": "skipped: locked screen"])
+        XCTAssertEqual(first.due, [["id": "broken", "request": "bigger", "reason": broken], ["id": "clash", "request": "bigger", "reason": clash]])
+        XCTAssertEqual(resolver.activeOverrideSource(id: "news"), slot + page("mine", "new"))
+        XCTAssertEqual(resolver.staleIDs(["news", "other"]), ["other"])
+        resolver.markRedoRequested(id: "clash")
+        XCTAssertEqual(follow().due.map { $0["id"] }, ["broken"])
     }
 
     func testLockedAndSensitiveScreensStayServed() throws {

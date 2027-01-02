@@ -170,15 +170,15 @@ final class OverrideAccessTests: XCTestCase {
     func testMergeUsesTheSameRules() throws {
         let dir = tempDir()
         let resolver = resolver(dir)
-        let reconciler = LoomOverrideReconciler(resolver: resolver, baseSource: { [unowned self] in self.bases[$0] }, bundledDocument: { [unowned self] id in
-            try? self.bundled(id)
-        })
+        func outcome() -> String? {
+            resolver.reconcile(baseSource: { [unowned self] in self.bases[$0] }, bundledDocument: { [unowned self] in try? self.bundled($0) }).outcomes["player"]
+        }
         let mine = withSnow(base).replacingOccurrences(of: "Text(\"snow\")", with: "Text(\"snow\").onTap { host.share(\"snow\") }")
         try resolver.writeOverride(id: "player", source: mine, request: "falling snow", baseSource: base)
         bases["player"] = base.replacingOccurrences(of: "Text(\"Artist\")", with: "Text(\"Performer\")")
         build = "101"
         refreshVersioning()
-        XCTAssertEqual(reconciler.reconcile(id: "player"), "reapplied")
+        XCTAssertEqual(outcome(), "reapplied")
         let merged = try XCTUnwrap(resolver.activeOverrideSource(id: "player"))
         XCTAssertTrue(merged.contains("Performer") && merged.contains("host.share"), merged)
 
@@ -187,8 +187,8 @@ final class OverrideAccessTests: XCTestCase {
         bases["player"] = bases["player"]!.replacingOccurrences(of: "Text(\"Performer\")", with: "Text(\"Singer\")")
         build = "102"
         refreshVersioning()
-        let outcome = reconciler.reconcile(id: "player")
-        XCTAssertTrue(outcome.hasPrefix("pending: ") && outcome.contains("host.logout signs in or out"), outcome)
+        let refused = try XCTUnwrap(outcome())
+        XCTAssertTrue(refused.hasPrefix("pending: ") && refused.contains("host.logout signs in or out"), refused)
     }
 
     func host(_ dir: URL, screens: URL) throws -> LoomDirectoryHost {
@@ -227,11 +227,11 @@ final class OverrideAccessTests: XCTestCase {
 
         let second = tools.call("loom_edit_screen", ["id": "player", "edits": [["old": "Text(\"snow\")", "new": "Text(\"more snow\")"]], "request": "more snow"])
         XCTAssertEqual(second["version"] as? Int, 2, "\(second)")
-        let record = try XCTUnwrap(host.resolver.record(id: "player"))
-        XCTAssertEqual(record.request, "falling snow\nmore snow")
-        let diff = try XCTUnwrap(record.json["diff"] as? String)
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: dir.appendingPathComponent("player.loom.record"))) as? [String: Any])
+        XCTAssertEqual(record["request"] as? String, "falling snow\nmore snow")
+        let diff = try XCTUnwrap(record["diff"] as? String)
         XCTAssertTrue(diff.contains("-    Text(\"Track\")") == false && diff.contains("+    Text(\"more snow\")"), diff)
-        XCTAssertEqual(record.json["baseSource"] as? String, LoomOverrideRecord.sha256(base))
+        XCTAssertEqual(record["baseSource"] as? String, LoomOverrideRecord.sha256(base))
     }
 
     func testEditScreenRefusesAmbiguousMissingAndSensitiveEdits() throws {

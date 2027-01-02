@@ -1,18 +1,22 @@
-//! The request that changes a screen: what it writes, what it refuses, and what an interrupted request leaves.
+//! The requests about changed screens: what they write, what they refuse, and what an interrupted request leaves.
 
 use loom_compiler::{
     Record, Value,
     changes::{
+        self, OverrideRecord,
         edit::change,
-        record::base64,
-        signing::{encode, mac},
+        reconcile,
+        record::{base64, object, sha256_text},
+        signing::{Signer, encode, mac},
     },
     json,
 };
 use std::{
+    cell::{Cell, RefCell},
     collections::BTreeMap,
     fs,
     path::PathBuf,
+    rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -77,6 +81,55 @@ impl Folder {
         let finish = [("checked", checked.clone()), ("from", first.get("from").unwrap().clone())];
         self.run(op, &[more, &finish].concat())
     }
+
+    /// The record of a change, when it may be trusted.
+    fn record(&self, id: &str) -> Option<OverrideRecord> {
+        changes::Folder::new(&self.0, Some(Rc::new(Signer::new(|| Some(KEY.to_vec())))), true).record(id)
+    }
+
+    /// A question about all changes; `app` answers as the app does.
+    fn ask(&self, question: &str, app: &dyn Fn(u32, &str) -> Option<Vec<u8>>) -> Record {
+        let config = Value::Record(object(vec![
+            ("operation", text("changes")),
+            ("question", text(question)),
+            ("folder", text(self.0.to_str().unwrap())),
+            ("signed", Value::Bool(true)),
+            ("key", text(&base64(&KEY))),
+            ("now", Value::Double(1_700_000_000.25)),
+        ]));
+        let app = |kind, asked: Vec<u8>| app(kind, str::from_utf8(&asked).unwrap());
+        let answer = reconcile::request(json::encode(&config).unwrap().as_bytes(), &app).unwrap();
+        json::read(&answer, 1 << 10, 5, true).unwrap().as_record().unwrap().clone()
+    }
+
+    /// What became of each change after an update to another base and source.
+    fn follow(&self, base: &Value, source: &str) -> BTreeMap<String, String> {
+        outcomes(&self.ask("follow", &|kind, _| says(kind, base, source)))
+    }
+}
+
+/// The app that has every screen, shows `base`, and finds nothing wrong with a merged text.
+fn says(kind: u32, base: &Value, source: &str) -> Option<Vec<u8>> {
+    match kind {
+        1 => Some(state(false, base)),
+        2 => Some([source.as_bytes(), &[1]].concat()),
+        _ => Some(vec![1]),
+    }
+}
+
+fn state(locked: bool, base: &Value) -> Vec<u8> {
+    let state = object(vec![("locked", Value::Bool(locked)), ("base", base.clone())]);
+    json::encode(&Value::Record(state)).unwrap().into_bytes()
+}
+
+fn outcomes(answer: &Record) -> BTreeMap<String, String> {
+    let outcomes = answer.get("outcomes").and_then(Value::as_record).unwrap();
+    outcomes.iter().map(|(id, outcome)| (id.to_string(), outcome.as_str().unwrap().to_owned())).collect()
+}
+
+/// The outcome of the change of `home`, which is the only one.
+fn home(outcome: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([("home".to_owned(), outcome.to_owned())])
 }
 
 impl Drop for Folder {
@@ -172,25 +225,129 @@ fn an_interrupted_write_leaves_a_folder_that_still_works() {
 }
 
 #[test]
-fn a_change_follows_an_update_in_two_requests() {
+fn a_change_follows_an_update_in_one_request() {
     let folder = Folder::new();
+    let caller = std::thread::current().id();
     folder.write(&BASE.replace("one", "uno"));
-    let new = BASE.replace("five", "cinque");
-    let update = [("base", base("101")), ("base source", text(&new))];
-    let first = folder.run("follow", &update).unwrap();
-    assert_eq!(first.get("candidate"), Some(&text(&new.replace("one", "uno"))));
-    let finish = [("checked", first.get("checked").unwrap().clone()), ("from", first.get("from").unwrap().clone())];
-    let failed = [&update[..], &finish, &[("problem", text("no state"))]].concat();
-    assert_eq!(folder.run("follow", &failed).unwrap().get("outcome"), Some(&text("pending")));
+    let (next, new) = (base("101"), BASE.replace("five", "cinque"));
+    let asked = RefCell::new(vec![]);
+    let update = |problem: &str| {
+        folder.ask("follow", &|kind, about| {
+            assert_eq!(std::thread::current().id(), caller);
+            asked.borrow_mut().push((kind, about.to_owned()));
+            match kind {
+                3 if !problem.is_empty() => Some([problem.as_bytes(), &[0]].concat()),
+                _ => says(kind, &next, &new),
+            }
+        })
+    };
+    let refused = update("no state");
+    assert_eq!(outcomes(&refused), home("pending: the merged screen fails the checks: no state"));
+    let merged = new.replace("one", "uno");
+    let order = [(1, "home"), (2, "home"), (3, &*merged), (1, "home")];
+    assert_eq!(asked.take(), order.map(|(kind, about)| (kind, about.to_owned())));
     for op in ["requested", "failed"] {
         folder.run(op, &[("reason", text("r")), ("base", base("101"))]).unwrap();
     }
-    let kept = folder.run("follow", &update).unwrap();
-    assert_eq!([kept.get("outcome"), kept.get("reason")], [Some(&text("failed")), Some(&text("r"))]);
+    assert_eq!(outcomes(&update("")), home("failed: r"));
     folder.run("waiting", &[("base", base("101"))]).unwrap();
-    let done = [&update[..], &finish].concat();
-    assert_eq!(folder.run("follow", &done).unwrap().get("outcome"), Some(&text("reapplied")));
-    assert_eq!(folder.run("follow", &update).unwrap().get("outcome"), Some(&text("current")));
+    assert_eq!(outcomes(&update("")), home("reapplied"));
+    assert_eq!(folder.read(&[("base", base("101"))]).unwrap(), merged);
+    asked.take();
+    assert_eq!(outcomes(&update("")), home("current"));
+    assert_eq!(asked.take(), [(1, "home".to_owned())], "no source is read for a change that is settled");
+}
+
+/// The record names the source that a text was merged with, so an update that arrives during the check is no base.
+#[test]
+fn nothing_is_written_when_the_screen_moves_on_while_its_change_is_checked() {
+    let (next, later) = (base("101"), base("102"));
+    let (new, newer) = (BASE.replace("five", "cinque"), BASE.replace("five", "fem"));
+    let changed = "skipped: the screen changed while it was being checked; nothing was written, try again";
+    for (meanwhile, outcome) in [
+        ("an update", changed),
+        ("a lock", "skipped: locked screen"),
+        ("silence", changed),
+        ("an edit", changed),
+        ("an edit of the new screen", "current"),
+        ("a failure", "failed: too late"),
+    ] {
+        let folder = Folder::new();
+        folder.write(&BASE.replace("one", "uno"));
+        folder.follow(&next, &BASE.replace("one", "een"));
+        let (left, is_checked) = (RefCell::new(folder.files()), Cell::new(false));
+        let edit = |op: &str, more: &[(&str, Value)]| {
+            folder.run(op, more).unwrap();
+            left.replace(folder.files());
+        };
+        let again = ("source", text(&BASE.replace("one", "again")));
+        let answer = folder.ask("follow", &|kind, _| {
+            if kind == 3 {
+                is_checked.set(true);
+                match meanwhile {
+                    "an edit" => edit("write", &[again.clone()]),
+                    "an edit of the new screen" => edit("write", &[again.clone(), ("base", next.clone())]),
+                    "a failure" => edit("failed", &[("reason", text("too late"))]),
+                    _ => {}
+                }
+            }
+            match (kind, is_checked.get(), meanwhile) {
+                (1, true, "an update") => Some(state(false, &later)),
+                (1, true, "a lock") => Some(state(true, &next)),
+                (1, true, "silence") => None,
+                _ => says(kind, &next, &new),
+            }
+        });
+        assert_eq!(outcomes(&answer), home(outcome), "{meanwhile}");
+        assert_eq!(folder.files(), left.take(), "{meanwhile}");
+        if meanwhile == "an update" {
+            assert_eq!(folder.follow(&later, &newer), home("reapplied"));
+            let record = folder.record("home").unwrap();
+            assert_eq!((record.base.unwrap().build, record.base_source), ("102".to_owned(), sha256_text(&newer)));
+            assert_eq!(folder.read(&[("base", later.clone())]).unwrap(), newer.replace("one", "uno"));
+        }
+    }
+}
+
+#[test]
+fn a_screen_that_the_app_cannot_answer_about_does_not_stop_the_others() {
+    let folder = Folder::new();
+    for id in ["a.other", "b.broken", "c.without", "d.source", "e.conflict", "f.good"] {
+        let request = ("request", text(&format!("wish of {id}")));
+        folder.run("write", &[("id", text(id)), ("source", text(&BASE.replace("one", "uno"))), request]).unwrap();
+    }
+    let next = base("101");
+    let app = |kind: u32, about: &str| match (kind, about) {
+        (1, "a.other") => None,
+        (1, "b.broken") => Some(b"{\"base\":{}}".to_vec()),
+        (2, "c.without") => Some([BASE.as_bytes(), &[0]].concat()),
+        (2, "d.source") => None,
+        (2, "e.conflict") => says(kind, &next, &BASE.replace("one", "een")),
+        _ => says(kind, &next, &BASE.replace("five", "cinque")),
+    };
+    let answer = folder.ask("follow", &app);
+    let conflict = "the change conflicts with 1 part of the new screen";
+    let expected = [
+        ("c.without", "pending: this app has no screen c.without".to_owned()),
+        ("d.source", "pending: the new screen's source is not available yet".to_owned()),
+        ("e.conflict", format!("pending: {conflict}")),
+        ("f.good", "reapplied".to_owned()),
+    ];
+    assert_eq!(outcomes(&answer), expected.map(|(id, outcome)| (id.to_owned(), outcome)).into());
+    let due = |answer: &Record| {
+        let due = answer.get("due").and_then(Value::as_list).unwrap().iter().map(|change| {
+            let field = |name| change.as_record().unwrap().get(name).and_then(Value::as_str).unwrap().to_owned();
+            [field("id"), field("request"), field("reason")]
+        });
+        due.collect::<Vec<_>>()
+    };
+    let without = ["c.without", "wish of c.without", "this app has no screen c.without"].map(str::to_owned);
+    let conflicting = ["e.conflict", "wish of e.conflict", conflict].map(str::to_owned);
+    assert_eq!(due(&answer), [without.clone(), conflicting], "a missing source is waited for");
+    folder.run("requested", &[("id", text("e.conflict"))]).unwrap();
+    assert_eq!(due(&folder.ask("follow", &app)), [without], "nobody is asked twice");
+    let stale = folder.ask("stale", &app);
+    assert_eq!(stale.get("ids"), Some(&Value::list(["c.without", "d.source", "e.conflict"].map(text).into())));
 }
 
 #[test]
@@ -208,7 +365,8 @@ fn the_key_appears_in_no_answer() {
         folder.run("undo", &[("checked", text("0"))]),
         folder.run("nonsense", &[]),
         folder.read(&[]).map(|source| Record::from_pairs([("source".into(), text(&source))])),
-        folder.run("record", &[]),
+        Ok(folder.ask("report", &|kind, _| says(kind, &base("100"), BASE))),
+        Ok(folder.ask("follow", &|kind, _| says(kind, &base("101"), BASE))),
         folder.about("signature", "home.loom", b"Text(1)"),
         folder.about("check", "home.loom", b"Text(2)"),
     ];
@@ -325,7 +483,7 @@ fn a_link_is_no_changed_screen_no_components_and_no_record() {
     }
     assert_eq!(folder.read(&[]).unwrap_err(), REGULAR);
     assert_eq!(folder.read(&components()).unwrap_err(), REGULAR);
-    assert_eq!(folder.run("record", &[]).unwrap(), Record::empty());
+    assert_eq!(folder.record("home"), None);
 }
 
 #[test]
@@ -338,7 +496,7 @@ fn nothing_outside_the_folder_is_read() {
     folder.sign("deep/home.loom", b"Text(1)");
     for id in ["../home", "deep/home", "/home", "..", "", "deep/../../home"] {
         assert!(folder.read(&[("id", text(id)), ("base", Value::Null)]).is_err(), "{id}");
-        assert_eq!(folder.run("record", &[("id", text(id))]).unwrap(), Record::empty(), "{id}");
+        assert_eq!(folder.record(id), None, "{id}");
     }
     assert_eq!(folder.read(&[("id", text("components"))]).unwrap_err(), "bad screen id");
 }
@@ -357,7 +515,7 @@ fn a_change_of_another_screen_or_version_is_not_read() {
     let unknown = "outdated: the change has no version record, so its base is unknown";
     assert_eq!(folder.read(&news).unwrap_err(), unknown);
     folder.sign("news.loom.record", &good["home.loom.record"]);
-    assert_eq!(folder.run("record", &news).unwrap(), Record::empty(), "the record names another screen");
+    assert_eq!(folder.record("news"), None, "the record names another screen");
     assert_eq!(folder.read(&news).unwrap_err(), unknown);
 
     folder.sign("home.loom", b"Text(2)");
@@ -365,17 +523,12 @@ fn a_change_of_another_screen_or_version_is_not_read() {
     assert_eq!(folder.read(&[]).unwrap_err(), copy);
     folder.restore(&good);
     folder.put("home.loom.record.sig", b"");
-    assert_eq!(folder.run("record", &[]).unwrap(), Record::empty());
+    assert_eq!(folder.record("home"), None);
     assert_eq!(folder.read(&[]).unwrap_err(), unknown);
     folder.restore(&good);
-    let record = folder.run("record", &[]).unwrap();
-    assert_eq!(json::printed(record.get("record").unwrap()).as_bytes(), &good["home.loom.record"][..]);
-    let update = [("base", base("101")), ("base source", text(&BASE.replace("five", "cinque")))];
-    folder.write(&BASE.replace("one", "uno"));
-    let first = folder.run("follow", &update).unwrap();
-    let checked = [("checked", first.get("checked").unwrap().clone()), ("from", first.get("from").unwrap().clone())];
-    folder.run("follow", &[&update[..], &checked, &[("problem", text("no state"))]].concat()).unwrap();
-    let waiting = folder.read(&update).unwrap_err();
+    assert_eq!(folder.record("home").unwrap().encoded().unwrap(), good["home.loom.record"]);
+    folder.follow(&base("101"), &BASE.replace("one", "een"));
+    let waiting = folder.read(&[("base", base("101"))]).unwrap_err();
     assert!(waiting.starts_with("outdated: the change is waiting to be redone ("), "{waiting}");
 }
 
@@ -493,12 +646,13 @@ fn a_change_that_followed_an_update_keeps_its_version_and_still_moves() {
     let one = BASE.replace("one", "1");
     folder.write(&one);
     folder.write(&one.replace("two", "2"));
-    let update = [("base", base("101")), ("base source", text(&format!("{BASE}Text(\"six\")\n")))];
+    let new = format!("{BASE}Text(\"six\")\n");
+    let update = [("base", base("101")), ("base source", text(&new))];
     let shows = |words: [&str; 3]| {
         let source = folder.read(&update).unwrap();
         assert!(words.iter().all(|word| source.contains(&format!("Text(\"{word}\")"))), "{source}");
     };
-    assert_eq!(folder.step("follow", &update).unwrap().get("outcome"), Some(&text("reapplied")));
+    assert_eq!(folder.follow(&base("101"), &new), home("reapplied"));
     shows(["1", "2", "six"]);
     assert_eq!(current(&folder), Value::Int(2));
     assert_eq!(version(&folder.step("undo", &update).unwrap()), 1);
@@ -515,76 +669,111 @@ fn a_change_of_thousands_of_lines_follows_an_update() {
     let customized = |text: &str| text.replace("// original", "// customized");
     folder.run("write", &[("source", text(&customized(&old))), ("base source", text(&old))]).unwrap();
     let new = old.replace("one", "uno");
-    let update = [("base", base("101")), ("base source", text(&new))];
-    assert_eq!(folder.step("follow", &update).unwrap().get("outcome"), Some(&text("reapplied")));
-    assert_eq!(folder.read(&update).unwrap(), customized(&new));
+    assert_eq!(folder.follow(&base("101"), &new), home("reapplied"));
+    assert_eq!(folder.read(&[("base", base("101"))]).unwrap(), customized(&new));
 }
 
 #[test]
 fn a_waiting_change_is_answered_with_its_request_its_reason_and_its_base() {
     let folder = Folder::new();
     folder.run("write", &[("source", text(&BASE.replace("one", "1"))), ("request", text("wider"))]).unwrap();
-    let clash = [("base", base("101")), ("base source", text(&BASE.replace("one", "uno")))];
-    assert_eq!(folder.run("follow", &clash).unwrap().get("outcome"), Some(&text("pending")));
+    let conflict = "the change conflicts with 1 part of the new screen";
+    assert_eq!(folder.follow(&base("101"), &BASE.replace("one", "uno")), home(&format!("pending: {conflict}")));
     folder.run("requested", &[]).unwrap();
-    let answer = folder.run("record", &[]).unwrap();
-    let part = |name: &str| answer.get(name).and_then(Value::as_record).unwrap();
-    for name in ["record", "report"] {
-        assert_eq!(part(name).get("id"), Some(&text("home")));
-        assert_eq!(part(name).get("state"), Some(&text("pending")));
-        assert_eq!(part(name).get("request"), Some(&text("wider")));
-        assert_eq!(part(name).get("reason"), Some(&text("the change conflicts with 1 part of the new screen")));
-        let base = part(name).get("base").and_then(Value::as_record).unwrap();
+    let record = folder.record("home").unwrap();
+    for part in [record.json(), record.report()] {
+        assert_eq!(part.get("id"), Some(&text("home")));
+        assert_eq!(part.get("state"), Some(&text("pending")));
+        assert_eq!(part.get("request"), Some(&text("wider")));
+        assert_eq!(part.get("reason"), Some(&text(conflict)));
+        let base = part.get("base").and_then(Value::as_record).unwrap();
         assert_eq!((base.get("build"), base.get("revision")), (Some(&text("100")), Some(&Value::Int(3))));
     }
-    assert_eq!(part("record").get("attempts"), Some(&Value::Int(1)));
-    assert_eq!(part("record").get("redoRequested"), Some(&Value::Double(1_700_000_000.25)));
-    assert_eq!(part("report").get("redoAttempts"), Some(&Value::Int(1)));
-    assert_eq!(part("report").get("changed"), Some(&text("2023-11-14T22:13:20Z")));
+    assert_eq!(record.json().get("attempts"), Some(&Value::Int(1)));
+    assert_eq!(record.json().get("redoRequested"), Some(&Value::Double(1_700_000_000.25)));
+    assert_eq!(record.report().get("redoAttempts"), Some(&Value::Int(1)));
+    assert_eq!(record.report().get("changed"), Some(&text("2023-11-14T22:13:20Z")));
 }
 
 #[test]
 fn a_change_that_is_not_shown_is_reported_with_its_difference_or_its_whole_text() {
     let folder = Folder::new();
-    let changed = BASE.replace("one", "1");
-    let pending = |more: &[(&str, Value)]| {
-        let answer = folder.run("pending", &[&components()[..], more].concat()).unwrap();
+    let (next, changed) = (base("101"), BASE.replace("one", "1"));
+    let pending = || {
+        let answer = folder.ask("pending", &|kind, _| says(kind, &next, BASE));
         answer.get("changes").and_then(Value::as_list).unwrap().to_vec()
     };
     let part = |changes: &[Value], name: &str| changes[0].as_record().unwrap().get(name).cloned();
     folder.write(&changed);
-    assert!(pending(&[]).is_empty(), "the change is shown");
-    let clash = [("base", base("101")), ("base source", text(&BASE.replace("one", "uno")))];
-    folder.run("follow", &clash).unwrap();
-    let waiting = pending(&[]);
+    assert!(pending().is_empty(), "the change is shown");
+    folder.follow(&next, &BASE.replace("one", "uno"));
+    let waiting = pending();
     assert_eq!(waiting.len(), 1);
-    let report = folder.run("record", &[]).unwrap().get("report").unwrap().clone();
-    for (name, value) in report.as_record().unwrap().iter() {
+    for (name, value) in folder.record("home").unwrap().report().iter() {
         assert_eq!(part(&waiting, name).as_ref(), Some(value), "{name}");
     }
+    let now = part(&waiting, "baseNow").unwrap();
+    assert_eq!(now.as_record().unwrap().get("build"), Some(&text("101")));
     let Some(Value::String(diff)) = part(&waiting, "diff") else { panic!("{waiting:?}") };
     assert!(diff.contains("+Text(\"1\")") && diff.contains("-Text(\"one\")"), "{diff}");
     assert_eq!(part(&waiting, "previousSource"), None);
     folder.run("failed", &[("reason", text("no title"))]).unwrap();
-    assert_eq!(part(&pending(&[]), "reason"), Some(text("no title")));
+    assert_eq!(part(&pending(), "reason"), Some(text("no title")));
     folder.sign("home.loom.record", b"{}");
-    assert!(pending(&[]).is_empty(), "there is no record");
+    assert!(pending().is_empty(), "there is no record");
 
     let unknown = [("source", text(&changed)), ("base source", Value::Null)];
     folder.run("write", &unknown).unwrap();
-    folder.run("follow", &[("base", base("101")), ("base source", Value::Null)]).unwrap();
-    assert_eq!(part(&pending(&[]), "previousSource"), Some(text(&changed)));
+    folder.follow(&next, BASE);
+    assert_eq!(part(&pending(), "previousSource"), Some(text(&changed)));
     fs::remove_file(folder.0.join("home.loom.sig")).unwrap();
-    assert_eq!(part(&pending(&[]), "previousSource"), Some(text(&changed)), "the text is read, not used");
+    assert_eq!(part(&pending(), "previousSource"), Some(text(&changed)), "the text is read, not used");
     folder.sign("home.loom", format!("\u{feff}{changed}").as_bytes());
-    assert_eq!(part(&pending(&[]), "previousSource"), Some(text(&changed)), "without its mark");
+    assert_eq!(part(&pending(), "previousSource"), Some(text(&changed)), "without its mark");
     #[cfg(unix)]
     {
         let elsewhere = Folder::new();
         fs::rename(folder.0.join("home.loom"), elsewhere.0.join("home.loom")).unwrap();
         std::os::unix::fs::symlink(elsewhere.0.join("home.loom"), folder.0.join("home.loom")).unwrap();
-        assert_eq!(part(&pending(&[]), "previousSource"), None, "a link leaves the folder");
+        assert!(pending().is_empty(), "a link leaves the folder");
     }
+}
+
+#[test]
+fn the_report_names_the_version_of_the_app_and_every_change() {
+    let folder = Folder::new();
+    let untracked = folder.ask("report", &|_, _| Some(state(false, &Value::Null)));
+    assert_eq!(untracked, object(vec![("tracked", Value::Bool(false))]));
+    folder.sign("a.loom", b"Text(1)");
+    folder.write("Text(1)");
+    let report = |locked: bool, build: &str| {
+        folder.ask("report", &|_, id| {
+            Some(state(locked && !id.is_empty(), &base(if id == "home" { build } else { "100" })))
+        })
+    };
+    let shown = report(false, "100");
+    let header = ["flavour", "build", "loomRevision", "abi"].map(|name| shown.get(name).unwrap().clone());
+    assert_eq!(header, [text("app"), text("100"), Value::Int(3), text("a")]);
+    let changes = |report: &Record| {
+        let changes = report.get("changes").and_then(Value::as_list).unwrap();
+        changes.iter().map(|change| change.as_record().unwrap().clone()).collect::<Vec<_>>()
+    };
+    let [unknown, home] = changes(&shown).try_into().unwrap();
+    for (name, value) in [("id", "a"), ("state", "pending"), ("base", "unknown")] {
+        assert_eq!(unknown.get(name), Some(&text(value)));
+    }
+    assert_eq!(unknown.get("reason"), Some(&text("made before versions were recorded")));
+    for (name, value) in folder.record("home").unwrap().report().iter() {
+        assert_eq!(home.get(name), Some(value), "{name}");
+    }
+    let is_shown =
+        |report: Record| changes(&report).iter().map(|change| change.get("shown").unwrap().clone()).collect();
+    assert_eq!(Value::list(is_shown(shown)), Value::list([false, true].map(Value::Bool).into()));
+    for hidden in [report(true, "100"), report(false, "101")] {
+        assert_eq!(Value::list(is_shown(hidden)), Value::list([false, false].map(Value::Bool).into()));
+    }
+    let now = changes(&report(false, "101"))[1].get("baseNow").cloned().unwrap();
+    assert_eq!(now.as_record().unwrap().get("build"), Some(&text("101")));
 }
 
 #[test]
@@ -616,26 +805,41 @@ fn components_are_answered_with_their_names_and_the_constants_they_replace() {
 }
 
 #[test]
-fn the_changed_screens_are_listed_with_what_has_to_follow_the_app() {
+fn the_changed_screens_that_have_to_follow_the_app_are_listed() {
     let folder = Folder::new();
-    let listed = |op: &str| folder.run(op, &components()).unwrap().get(op).unwrap().clone();
-    let stale = |more: &[(&str, Value)]| folder.run("stale", more).unwrap().get("stale") == Some(&Value::Bool(true));
-    assert_eq!((listed("ids"), listed("records")), (Value::list(vec![]), Value::list(vec![])));
-    assert!(!stale(&[]), "there is no change");
+    let stale = |locked: bool, base: &Value| {
+        let answer = folder.ask("stale", &|kind, _| (kind == 1).then(|| state(locked, base)));
+        answer.get("ids").and_then(Value::as_list).unwrap().to_vec()
+    };
+    let (now, next) = (base("100"), base("101"));
+    assert!(stale(false, &next).is_empty(), "there is no change");
     folder.write("Text(1)");
     folder.sign("components.loom", b"let pad = 1");
     folder.sign("home.default.loom", b"Text(1)");
+    assert!(stale(false, &now).is_empty());
+    assert!(stale(false, &Value::Null).is_empty(), "versions are not tracked");
+    assert_eq!(stale(false, &next), [text("home")]);
+    assert!(stale(true, &next).is_empty());
     folder.sign("a.loom", b"Text(1)");
-    assert_eq!(listed("ids"), Value::list(vec![text("a"), text("home")]));
-    let record = folder.run("record", &[]).unwrap();
-    assert_eq!(listed("records"), Value::list(vec![Value::Record(record)]), "only one of them has a record");
-    assert!(!stale(&[]));
-    assert!(!stale(&[("base", Value::Null)]), "versions are not tracked");
-    assert!(stale(&[("base", base("101"))]));
-    assert!(!stale(&[("base", base("101")), ("locked", Value::Bool(true))]));
-    assert!(stale(&[("id", text("a"))]), "its base is unknown");
+    assert_eq!(stale(false, &now), [text("a")], "its base is unknown");
     folder.sign("home.loom", b"Text(2)");
-    assert!(stale(&[]), "the record is of another text");
+    assert_eq!(stale(false, &now), ["a", "home"].map(text), "the record is of another text");
+}
+
+/// The app follows an update on a queue, whose threads have small stacks.
+#[test]
+fn a_record_of_many_levels_is_read_for_a_caller_with_a_small_stack() {
+    let folder = Folder::new();
+    folder.write("Text(1)");
+    folder.sign("home.loom.record", format!("{}{}", "[".repeat(511), "]".repeat(511)).as_bytes());
+    let count = || {
+        let answer = folder.ask("stale", &|kind, _| says(kind, &base("100"), BASE));
+        answer.get("ids").and_then(Value::as_list).unwrap().len()
+    };
+    let count = std::thread::scope(|scope| {
+        std::thread::Builder::new().stack_size(256 << 10).spawn_scoped(scope, count).unwrap().join().unwrap()
+    });
+    assert_eq!(count, 1);
 }
 
 /// The hash of each screen and the files that the app follows.
@@ -692,10 +896,11 @@ fn every_changed_screen_is_listed_and_the_first_sixty_four_follow_an_update() {
     for name in ["components.loom", "row.default.loom", "row.200.loomb", "row.200.loom.sig", "bad id.loom"] {
         fs::write(folder.0.join(name), "Text(1)").unwrap();
     }
-    let listed = |op: &str| folder.run(op, &components()).unwrap().get("ids").unwrap().clone();
+    let listed = |answer: Record| answer.get("ids").unwrap().clone();
     let expected: Vec<Value> = names.iter().map(|name| text(name)).collect();
-    assert_eq!(listed("ids"), Value::list(expected[..64].to_vec()));
-    assert_eq!(listed("changed"), Value::list(expected));
+    let following = folder.ask("stale", &|_, _| Some(state(false, &base("100"))));
+    assert_eq!(listed(following), Value::list(expected[..64].to_vec()));
+    assert_eq!(listed(folder.run("changed", &components()).unwrap()), Value::list(expected));
 }
 
 fn compared(before: &str, after: &str, limit: Value) -> Result<Record, String> {

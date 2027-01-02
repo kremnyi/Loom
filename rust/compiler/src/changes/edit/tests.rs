@@ -4,9 +4,11 @@ use super::change;
 use crate::{
     Record, Value,
     changes::{
+        reconcile,
         record::{base64, object},
         storage::{Folder, HistoryStore, faults},
     },
+    json,
 };
 use std::{
     collections::BTreeMap,
@@ -89,6 +91,24 @@ impl Screen {
     fn shown(&self, build: &str) -> String {
         self.store(build).folder.active_override_source("home").unwrap_or_else(|| BASE.into())
     }
+
+    /// What became of the change after the update to build 101, whose source is `new`.
+    fn follow(&self, new: &str) -> String {
+        let fields = self.fields("", "101", &[("question", text("follow")), ("locked", Value::Bool(false))]);
+        let part = |names: &[&str]| {
+            let part = names.iter().map(|name| (*name, fields.get(name).unwrap().clone())).collect();
+            json::encode(&Value::Record(object(part))).unwrap().into_bytes()
+        };
+        let answer =
+            reconcile::answered(&part(&["question", "folder", "signed", "key", "now"]), &|kind, _| match kind {
+                1 => Some(part(&["locked", "base"])),
+                2 => Some([new.as_bytes(), &[1]].concat()),
+                _ => Some(vec![1]),
+            });
+        let answer = json::read(&answer.unwrap(), 16, 3, true).unwrap();
+        let outcomes = answer.as_record().and_then(|answer| answer.get("outcomes")).and_then(Value::as_record);
+        outcomes.and_then(|outcomes| outcomes.get("home")).and_then(Value::as_str).unwrap().to_owned()
+    }
 }
 
 impl Drop for Screen {
@@ -121,7 +141,7 @@ fn interrupted(screen: &Screen, request: &Record, build: &str, order: &[[&str; 2
     screen.restore(&new);
 }
 
-/// A step or an update: the first request gives the hashes, the one that finishes is interrupted.
+/// A step: the first request gives the hashes, the one that finishes is interrupted.
 fn finishing(screen: &Screen, op: &str, build: &str, more: &[(&str, Value)]) -> Record {
     let first = change(&screen.fields(op, build, more)).unwrap();
     let mut more = more.to_vec();
@@ -162,26 +182,22 @@ fn an_interrupted_update_of_the_app() {
     let screen = Screen::new();
     screen.write(&of("uno"));
     let new = BASE.replace("five", "cinque");
-    let more = [("base source", text(&new))];
-    let request = finishing(&screen, "follow", "101", &more);
     let (old, merged) = (screen.files(), new.replace("one", "uno"));
-    let done = faults::after(usize::MAX, || drop(change(&request).unwrap()));
+    let done = faults::after(usize::MAX, || drop(screen.follow(&new)));
     assert_eq!(done, [FILE, RECORD].concat(), "the order of the files");
     for files in 0..done.len() {
         screen.restore(&old);
-        faults::after(files, || drop(change(&request)));
+        faults::after(files, || drop(screen.follow(&new)));
         // Until both are written the app shows its own screen; the change is never shown half carried.
         assert_eq!(screen.store("101").folder.active_override_source("home"), None, "{files}");
-        let again = finishing(&screen, "follow", "101", &more);
-        let outcome = change(&again).unwrap();
         let expected = match files {
             0 => "reapplied",
             // A text without its signature is refused and left alone, as when the app wrote it.
-            1 => "skipped",
+            1 => "skipped: the change is not signed",
             // The merged text is there without its record: it waits to be redone, and is not lost.
-            _ => "pending",
+            _ => "pending: the change's base is unknown, so it can't be merged",
         };
-        assert_eq!(outcome.get("outcome"), Some(&text(expected)), "{files}: {outcome:?}");
+        assert_eq!(screen.follow(&new), expected, "{files}");
         if files == 0 {
             assert_eq!(screen.shown("101"), merged);
         }

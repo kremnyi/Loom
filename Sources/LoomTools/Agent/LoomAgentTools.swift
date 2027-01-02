@@ -52,15 +52,15 @@ public final class LoomAgentTools {
             guard let edits = args["edits"] as? [[String: String]], edits.allSatisfy({ $0["op"] != nil }) else { throw LoomToolError("Expected structural operations") }
             return try dispatch("loom_edit_screen", args)
         case "loom_version":
-            return host.versionReport() ?? ["tracked": false]
+            return try host.resolver.changes("report")
         case "loom_pending_changes":
             if let id = args["failed"] as? String, !id.isEmpty {
-                try host.reconciler.markFailed(id: id, reason: (args["reason"] as? String) ?? "")
+                _ = try host.resolver.edit("failed", id: id, ["reason": args["reason"] as? String ?? ""])
             }
             if let id = args["retry"] as? String, !id.isEmpty {
-                try host.reconciler.retry(id: id)
+                _ = try host.resolver.edit("waiting", id: id)
             }
-            return ["changes": try host.pendingChanges()]
+            return try host.resolver.changes("pending")
         default:
             return try change(name, args)
         }

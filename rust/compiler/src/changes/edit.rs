@@ -7,30 +7,24 @@ use super::{
     drafts::{self, Draft, Edit as DraftEdit},
     history::{self, COMPONENTS_ID, History, Move},
     merge, module_catalog,
-    policy::Outcome,
-    record::{Date, OverrideRecord, State, Versioning, number_date, number_int, object, sha256_text},
+    record::{Date, State, Versioning, number_date, number_int, object, sha256_text},
     signing::{OverrideError, Signature, Signer},
     storage::{Folder, HistoryStore},
-    waiting::Step,
 };
 use crate::{Record, Value};
 use loom_wire_bytes::decode_base64;
 use std::{path::PathBuf, rc::Rc};
 
-const CHANGED: &str = "the screen changed while it was being checked; nothing was written, try again";
+pub(super) const CHANGED: &str = "the screen changed while it was being checked; nothing was written, try again";
 
 type Reply = Result<Record, OverrideError>;
 
-struct Edit<'a> {
-    fields: &'a Record,
+pub(super) struct Edit<'a> {
+    pub fields: &'a Record,
 }
 
 fn invalid() -> OverrideError {
     OverrideError::new("invalid change of a screen")
-}
-
-fn recorded(record: &OverrideRecord) -> Record {
-    object(vec![("record", Value::Record(record.json())), ("report", record.report())])
 }
 
 impl<'a> Edit<'a> {
@@ -60,7 +54,7 @@ impl<'a> Edit<'a> {
         }
     }
 
-    fn folder(&self) -> Folder {
+    pub fn folder(&self) -> Folder {
         let key = self.text("key").and_then(|key| decode_base64(key.as_bytes()));
         let versioning = self.fields.get("base").and_then(Value::as_record).map(|base| {
             let text = |name: &str| base.get(name).and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -187,39 +181,6 @@ impl<'a> Edit<'a> {
         Ok(self.changed(&store, id, &before, None))
     }
 
-    /// Follows the app after an update. A merged text is handed back; the request that finishes carries what the
-    /// check found.
-    fn follow(&self) -> Reply {
-        let id = self.id()?;
-        let folder = self.folder();
-        let base = self.text("base source");
-        let outcome = |outcome: Outcome| {
-            let (name, reason) = match outcome {
-                Outcome::Current => ("current", None),
-                Outcome::Reapplied => ("reapplied", None),
-                Outcome::Pending(reason) => ("pending", Some(reason)),
-                Outcome::Failed(reason) => ("failed", Some(reason)),
-                Outcome::Skipped(reason) => ("skipped", Some(reason)),
-            };
-            let reason = reason.map_or(Value::Null, |reason| Value::string(&reason));
-            object(vec![("outcome", Value::string(name)), ("reason", reason)])
-        };
-        let candidate = match folder.follow(id, base, self.flag("exists")) {
-            Step::Done(done) => return Ok(outcome(done)),
-            Step::Check(candidate) => candidate,
-        };
-        let shown = folder.previous_source(id).unwrap_or_default();
-        if self.text("checked").is_none() {
-            return Ok(object(vec![
-                ("candidate", Value::string(&candidate)),
-                ("checked", Value::string(&sha256_text(&candidate))),
-                ("from", Value::string(&sha256_text(&shown))),
-            ]));
-        }
-        self.expect(&candidate, &shown)?;
-        Ok(outcome(folder.settle(id, &candidate, base.unwrap_or_default(), self.text("problem"))))
-    }
-
     /// The signature of a file over these very bytes, which the caller has read and goes on to use.
     fn signature(&self) -> Reply {
         let path = PathBuf::from(self.need("path")?);
@@ -244,31 +205,12 @@ impl<'a> Edit<'a> {
         decode_base64(self.need("data")?.as_bytes()).ok_or_else(invalid)
     }
 
-    /// The record of a screen as its file holds it, when it may be trusted.
-    fn record(&self) -> Reply {
-        Ok(self.folder().record(self.id()?).as_ref().map_or_else(Record::empty, recorded))
-    }
-
-    fn records(&self) -> Reply {
-        let records = self.folder().records().iter().map(|record| Value::Record(recorded(record))).collect();
-        Ok(object(vec![("records", Value::list(records))]))
-    }
-
-    fn ids(ids: &[String]) -> Reply {
-        let ids = ids.iter().map(|id| Value::string(id)).collect();
-        Ok(object(vec![("ids", Value::list(ids))]))
-    }
-
     /// What the folder holds now: two answers differ for a screen when any of its files does.
     fn scan(&self) -> Reply {
         let (files, stamps) = self.folder().stamps();
         let screens = Record::from_pairs(stamps.iter().map(|(id, stamp)| (id.as_str().into(), Value::string(stamp))));
         let files = files.iter().map(|name| Value::string(name)).collect();
         Ok(object(vec![("files", Value::list(files)), ("screens", Value::Record(screens))]))
-    }
-
-    fn stale(&self) -> Reply {
-        Ok(object(vec![("stale", Value::Bool(self.folder().needs_work(self.id()?)))]))
     }
 
     fn history(&self) -> Reply {
@@ -338,11 +280,10 @@ impl<'a> Edit<'a> {
                 let source = self.folder().accepted_source(self.id()?)?;
                 Ok(object(vec![("source", Value::string(&source))]))
             }
-            "record" => self.record(),
-            "records" => self.records(),
-            "ids" => Self::ids(&self.folder().override_ids()),
-            "changed" => Self::ids(&self.folder().changed_ids()),
-            "pending" => Ok(object(vec![("changes", Value::list(self.folder().waiting()))])),
+            "changed" => {
+                let ids = self.folder().changed_ids().iter().map(|id| Value::string(id)).collect();
+                Ok(object(vec![("ids", Value::list(ids))]))
+            }
             "overridden" => {
                 let prelude = self.text("prelude").unwrap_or_default();
                 Ok(object(vec![("constants", components::overridden(prelude, self.need("source")?))]))
@@ -358,7 +299,6 @@ impl<'a> Edit<'a> {
                 Ok(object(vec![("sensitive", Value::Bool(is_sensitive))]))
             }
             "scan" => self.scan(),
-            "stale" => self.stale(),
             "history" => self.history(),
             "diff" => {
                 let diff = self.difference(self.need("before")?, self.need("after")?, self.need("name")?);
@@ -371,7 +311,6 @@ impl<'a> Edit<'a> {
             "undo" => self.step(Move::Undo(count)),
             "redo" => self.step(Move::Redo(count)),
             "goto" => self.step(Move::Goto(count)),
-            "follow" => self.follow(),
             "requested" => mark(|_, folder, id| {
                 folder.mark_redo_requested(id);
                 Ok(())

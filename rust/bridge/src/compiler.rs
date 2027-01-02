@@ -8,7 +8,7 @@ pub(crate) mod editor;
 mod skin_icons;
 
 use crate::{LoomBridgeAnswer, bytes};
-use loom_compiler::{Record, Value, json, service};
+use loom_compiler::{Record, Value, changes::reconcile, json, service};
 use loom_runtime::session::{Input, packet};
 
 type Ask<'a> = &'a dyn Fn(u32, Vec<u8>) -> Option<Vec<u8>>;
@@ -73,6 +73,7 @@ pub(crate) fn request(input: &[u8], ask: Ask<'_>) -> LoomBridgeAnswer {
             Some("catalog") => return catalog::request(config, ask),
             Some("changedModules") => return bytes(|| catalog::changed(config, ask)),
             Some("import") => return bytes(|| catalog::import(config, ask)),
+            Some("changes") => return bytes(|| reconcile::request(input, ask)),
             Some("completionIndex") => return editor::index(ask),
             Some("editorColors") => {
                 return crate::code_editor::chrome(config.get("dark") == Some(&Value::Bool(true)));
@@ -328,6 +329,19 @@ mod tests {
         assert_eq!(result(answer(list)), br#"["alpha", 2]"#);
         assert_ne!(answer(b"broken").state, crate::DONE);
         assert_eq!(request(text, &|_, _| None), crate::REFUSED_ANSWER);
+    }
+
+    #[test]
+    fn the_changed_screens_of_a_folder_are_asked_about_by_name() {
+        let ask = |question: &str| {
+            let input = format!(r#"{{"operation":"changes","question":"{question}","folder":"/nowhere","now":1}}"#);
+            request(input.as_bytes(), &|kind, _| (kind == 1).then(|| br#"{"locked":false}"#.to_vec()))
+        };
+        assert_eq!(result(ask("stale")), br#"{"ids":[]}"#);
+        assert_eq!(result(ask("follow")), br#"{"due":[],"outcomes":{}}"#);
+        assert_eq!(result(ask("pending")), br#"{"changes":[]}"#);
+        assert_eq!(result(ask("report")), br#"{"tracked":false}"#);
+        assert_ne!(ask("other").state, crate::DONE);
     }
 
     #[test]

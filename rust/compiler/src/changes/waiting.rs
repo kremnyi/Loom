@@ -9,7 +9,7 @@ use super::{
     signing::OverrideError,
     storage::Folder,
 };
-use crate::Value;
+use crate::{Record, Value};
 use loom_strings::characters;
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
@@ -155,16 +155,14 @@ impl Folder {
 
     /// The changes that are not shown, each with what a new attempt starts from: the difference to the old screen, or
     /// the whole text when there is none.
-    pub fn waiting(&self) -> Vec<Value> {
+    pub fn waiting(&self) -> Vec<Record> {
         let text = |text: &str| Value::string(&characters(text).take(MAX_REPORTED_TEXT).collect::<String>());
         let report = |record: OverrideRecord| {
             let mut report = record.report();
-            if let Value::Record(report) = &mut report {
-                if !record.diff.is_empty() {
-                    report.set("diff", text(&record.diff));
-                } else if let Some(previous) = self.previous_source(&record.id) {
-                    report.set("previousSource", text(previous.strip_prefix('\u{feff}').unwrap_or(&previous)));
-                }
+            if !record.diff.is_empty() {
+                report.set("diff", text(&record.diff));
+            } else if let Some(previous) = self.previous_source(&record.id) {
+                report.set("previousSource", text(previous.strip_prefix('\u{feff}').unwrap_or(&previous)));
             }
             report
         };

@@ -22,33 +22,10 @@ public struct LoomOverrideVersioning {
 }
 
 public struct LoomOverrideRecord {
-    public enum State: String {
-        case current
-        case reapplied
-        case pending
-        case failed
-
-        public var isActive: Bool { self == .current || self == .reapplied }
-    }
-
-    public let json: [String: Any]
-    public let report: [String: Any]
-    public let state: State
-
-    init?(_ answer: [String: Any]) {
-        guard let json = answer["record"] as? [String: Any], let report = answer["report"] as? [String: Any],
-              let state = (json["state"] as? String).flatMap(State.init) else { return nil }
-        self.json = json
-        self.report = report
-        self.state = state
-    }
-
-    public var id: String { text("id") }
-    public var request: String { text("request") }
-    public var reason: String { text("reason") }
-    public var redoRequested: Date? { (json["redoRequested"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } }
-
-    private func text(_ field: String) -> String { json[field] as? String ?? "" }
+    public let id: String
+    public let request: String
+    public let reason: String
+    public var redoRequested: Date? { nil }
 
     public static func sha256(_ data: Data) -> String {
         LoomSHA256.digest(Array(data)).map { String(format: "%02x", $0) }.joined()
