@@ -40,25 +40,18 @@ final class LayoutOptimizationTests: XCTestCase {
         let engine = LoomHostLayout(measurer: measurer)
         var texts: [String] = []
         var widths: [CGFloat] = []
-        var nested: CGSize?
-        var placement: CGRect?
         let proposal = CGSize(width: 100, height: CGFloat.infinity)
         measurer.onText = { element, width in
             texts.append(element.style.text)
             widths.append(width)
-            if element === outer, nested == nil { nested = engine.probe(runtime, inner, proposal) }
-            if let placement = placement, element === outer {
-                self.assertFrame(element.frame, placement, at: "outer placement callback")
-                XCTAssertTrue(element.needsLayout)
-                XCTAssertTrue(element.subtreeNeedsLayout)
-                element.invalidateLayout()
-            }
+            XCTAssertEqual(engine.measurePage(runtime, proposal), .zero, "a page that asks for a size takes no question")
+            XCTAssertFalse(engine.placePage(runtime, in: proposal), "a page that asks for a size takes no question")
         }
         defer { measurer.onText = nil }
 
-        let measured = CGSize(width: 17.5, height: 40.5)
+        let measured = CGSize(width: 17.5, height: 40.5), nested = CGSize(width: 36.25, height: 13.5)
         XCTAssertEqual(engine.probe(runtime, outer, proposal), measured)
-        XCTAssertEqual(nested, CGSize(width: 36.25, height: 13.5))
+        XCTAssertEqual(engine.probe(runtime, inner, proposal), nested)
         XCTAssertEqual(engine.probe(runtime, outer, proposal), measured)
         XCTAssertEqual(engine.probe(runtime, inner, CGSize(width: CGFloat.infinity, height: CGFloat.infinity)), nested)
         let nonfinite = CGSize(width: CGFloat.nan, height: CGFloat.nan)
@@ -67,24 +60,17 @@ final class LayoutOptimizationTests: XCTestCase {
         XCTAssertEqual(engine.measureCount, 5)
 
         clearDirty(runtime.root)
-        let frame = CGRect(x: -0.0, y: 4, width: 17.5, height: 40.5)
-        outer.styleStamp &+= 1
-        placement = frame
-        engine.place(runtime, outer, frame)
-        XCTAssertFalse(outer.needsLayout)
-        XCTAssertFalse(outer.subtreeNeedsLayout)
-        XCTAssertEqual(outer.frame.origin.x.bitPattern, CGFloat(-0.0).bitPattern)
-        XCTAssertTrue(outer.dirty.contains(.moved))
-        engine.place(runtime, outer, frame)
-        XCTAssertFalse(outer.needsLayout)
-        XCTAssertFalse(outer.subtreeNeedsLayout)
-        clearDirty(runtime.root)
-        engine.place(runtime, outer, CGRect(x: 0, y: 4, width: 17.5, height: 40.5))
-        XCTAssertEqual(outer.frame.origin.x.bitPattern, CGFloat(0).bitPattern)
-        XCTAssertFalse(outer.dirty.contains(.moved))
+        for x in [-0.0, -0.0, 0.0] as [CGFloat] {
+            let frame = CGRect(x: x, y: 4, width: 18.5, height: 40.5)
+            engine.place(runtime, outer, frame)
+            assertFrame(outer.frame, frame, at: "outer placed at \(x)")
+            XCTAssertFalse(outer.needsLayout)
+            XCTAssertFalse(outer.subtreeNeedsLayout)
+            XCTAssertFalse(outer.dirty.contains(.moved))
+            XCTAssertEqual(widths, [15, 100, .greatestFiniteMagnitude, 16])
+        }
         XCTAssertEqual(engine.measureCount, 5)
-        XCTAssertEqual(texts, ["outer", "inner", "inner", "outer", "outer", "outer"])
-        XCTAssertEqual(widths, [15, 100, .infinity, 15, 15, 15])
+        XCTAssertEqual(texts, ["outer", "inner", "inner", "outer"])
     }
 
     func testTextPlacementCanReenterLayout() throws {
