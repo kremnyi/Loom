@@ -9,7 +9,7 @@ use loom_runtime::display::{Grid, HostWallpaper, Step as Drawn};
 use loom_runtime::layout::box_model::Size;
 use loom_runtime::layout::engine::TextAnswer;
 use loom_runtime::layout::page::{TextHost, TextItem};
-use loom_runtime::model::{SlotId, Trust};
+use loom_runtime::model::{Frame, SlotId, Trust};
 use loom_runtime::page::{HostPlacement, LoopPause, Page, Scroll, Surface};
 use loom_runtime::session::{Event, Input};
 
@@ -225,6 +225,25 @@ impl Chat {
             .collect()
     }
 
+    fn thumb(&self) -> (String, Frame) {
+        let shown = self.page.snapshot().unwrap();
+        let commands = &shown.display.drawing().unwrap().commands;
+        let mut thumbs = commands.iter().filter_map(|command| match command.step {
+            Drawn::Fill { shell, .. } if shell.frame.x + shell.frame.width == self.size.width - 2.0 => Some((format!("{:?}", command.step), shell.frame)),
+            _ => None,
+        });
+        let thumb = thumbs.next().unwrap();
+        assert!(thumbs.next().is_none());
+        thumb
+    }
+
+    fn picture_beside_the_thumb(&self) -> Vec<String> {
+        let (thumb, _) = self.thumb();
+        let mut picture = self.picture();
+        picture.retain(|line| *line != thumb);
+        picture
+    }
+
     fn place_of_rows(&self) -> (f64, f64, Option<u32>) {
         let shown = self.page.snapshot().unwrap();
         let scroll = shown.layout.element(self.list() as usize).unwrap();
@@ -279,22 +298,34 @@ fn the_scroll_bar_of_a_chat_opened_in_two_frames_stays_as_it_was() {
     use Step::{Open, Replace, Rest, Scroll, Wait};
     let (up, back) = (Scroll(-160.0), Scroll(400.0));
     let films: &[(&str, &[Step], bool)] = &[
-        ("rest, open", &[Rest, Open], false),
-        ("rest, open, wait", &[Rest, Open, Wait], true),
+        ("rest, open", &[Rest, Open], true),
+        ("rest, open, wait", &[Rest, Open, Wait], false),
         ("scroll, back, replace", &[Open, Wait, up, back, Replace], true),
-        ("scroll, back, replace, wait", &[Open, Wait, up, back, Replace, Wait], true),
+        ("scroll, back, replace, wait", &[Open, Wait, up, back, Replace, Wait], false),
         ("rest, open, wait, replace", &[Rest, Open, Wait, Wait, Replace], true),
     ];
-    for (name, steps, shows) in films {
+    for (name, steps, awaits) in films {
         let (now, later) = (Chat::play(false, steps), Chat::play(true, steps));
+        assert_eq!(later.awaits(), *awaits, "{name}");
+        assert_eq!(later.indicator(), now.indicator(), "{name}");
+        assert!(later.indicator() > 0.0, "{name}");
+        if *awaits {
+            assert_eq!(later.picture_beside_the_thumb(), now.picture_beside_the_thumb(), "{name}");
+            let ((offset, content, count), (whole_offset, whole_content, whole_count)) = (later.place_of_rows(), now.place_of_rows());
+            assert_eq!((content - offset, count), (whole_content - whole_offset, whole_count), "{name}");
+            let ((_, thumb), (_, whole)) = (later.thumb(), now.thumb());
+            let view = content - offset;
+            let top = later.size.height - view;
+            assert_eq!((thumb.x, thumb.width), (whole.x, whole.width), "{name}");
+            assert!((thumb.height - view * view / content).abs() < 1e-9, "{name}: {thumb:?} {content}");
+            assert!((thumb.y - (top + offset * view / content)).abs() < 1e-9, "{name}: {thumb:?} {offset} {content}");
+        }
+        let next = [*steps, &[Wait]].concat();
+        let (now, later) = (Chat::play(false, &next), Chat::play(true, &next));
+        assert!(!later.awaits(), "{name}");
         assert_eq!(later.picture(), now.picture(), "{name}");
         assert_eq!(later.indicator(), now.indicator(), "{name}");
-        if *shows {
-            assert!(later.indicator() > 0.0, "{name}");
-            assert_eq!(later.place_of_rows(), now.place_of_rows(), "{name}");
-        } else {
-            assert!(later.awaits(), "{name}");
-        }
+        assert_eq!(later.place_of_rows(), now.place_of_rows(), "{name}");
     }
     assert!(Chat::play(true, &[Open, Wait, Replace]).awaits());
 }
