@@ -64,6 +64,152 @@ impl PlacedLayer {
     }
 }
 
+fn row_span(
+    xs: Range<usize>,
+    center_x: f32,
+    size: [f32; 2],
+    scale_x: f32,
+    c: f32,
+    s: f32,
+    dy_s: f32,
+    dy_c: f32,
+) -> Range<usize> {
+    let mut lo = xs.start as f64;
+    let mut hi = xs.end as f64;
+    let cx = f64::from(center_x);
+    let sx = f64::from(scale_x);
+    let mut clip = |term: f64, k: f64, span: f64| {
+        if k == 0.0 {
+            return true;
+        }
+        let half = 0.5 * span.abs();
+        let a = (-half - term) / k;
+        let b = (half - term) / k;
+        let (d0, d1) = if a <= b { (a, b) } else { (b, a) };
+        let x0 = (d0 + cx) * sx - 0.5;
+        let x1 = (d1 + cx) * sx - 0.5;
+        let max_d = d0.abs().max(d1.abs());
+        let ak = k.abs();
+        let eps = 1e-5 * (half + term.abs() + (max_d + cx.abs()) * ak) / ak * sx + 2.0;
+        if !x0.is_finite() || !x1.is_finite() || !eps.is_finite() {
+            return true;
+        }
+        lo = lo.max(x0 - eps);
+        hi = hi.min(x1 + eps);
+        lo <= hi
+    };
+    if !clip(f64::from(dy_s), f64::from(c), f64::from(size[0]))
+        || !clip(f64::from(dy_c), -f64::from(s), f64::from(size[1]))
+    {
+        return xs.start..xs.start;
+    }
+    let start = if lo <= xs.start as f64 {
+        xs.start
+    } else if lo >= xs.end as f64 {
+        xs.end
+    } else {
+        lo.floor() as usize
+    };
+    let end = if hi < xs.start as f64 {
+        xs.start
+    } else if hi >= xs.end as f64 {
+        xs.end
+    } else {
+        (hi.ceil() as usize).saturating_add(1).min(xs.end)
+    };
+    start..end.max(start)
+}
+
+#[inline]
+fn blend_textured(dst: &mut Pixel, texel: Pixel, tint: Pixel, tinted: bool, opacity: f32) {
+    let base = if tinted { tint.map(|ch| ch * texel[3]) } else { texel };
+    let source = base.map(|ch| ch * opacity);
+    if !source.iter().all(|ch| ch.is_finite()) {
+        return;
+    }
+    let s0 = source[0].clamp(0., 1.);
+    let s1 = source[1].clamp(0., 1.);
+    let s2 = source[2].clamp(0., 1.);
+    let s3 = source[3].clamp(0., 1.);
+    let inv_a = 1. - s3;
+    *dst = [
+        (s0 + dst[0] * inv_a).clamp(0., 1.),
+        (s1 + dst[1] * inv_a).clamp(0., 1.),
+        (s2 + dst[2] * inv_a).clamp(0., 1.),
+        (s3 + dst[3] * inv_a).clamp(0., 1.),
+    ];
+}
+
+#[inline]
+fn clamp_source(mut source: Pixel, records: bool) -> Option<Pixel> {
+    if !source.iter().all(|x| x.is_finite()) {
+        return None;
+    }
+    let limit = if records { 1. } else { 65504. };
+    source[0] = if source[0] <= 0. { 0. } else { source[0].min(limit) };
+    source[1] = if source[1] <= 0. { 0. } else { source[1].min(limit) };
+    source[2] = if source[2] <= 0. { 0. } else { source[2].min(limit) };
+    source[3] = if source[3] <= 0. { 0. } else { source[3].min(1.) };
+    Some(source)
+}
+
+#[inline]
+fn blend_pixel(dst: &mut Pixel, source: Pixel, records: bool) {
+    let inv_a = 1. - source[3];
+    if records {
+        *dst = [
+            (source[0] + dst[0] * inv_a).clamp(0., 1.),
+            (source[1] + dst[1] * inv_a).clamp(0., 1.),
+            (source[2] + dst[2] * inv_a).clamp(0., 1.),
+            (source[3] + dst[3] * inv_a).clamp(0., 1.),
+        ];
+    } else {
+        *dst = [
+            source[0] + dst[0] * inv_a,
+            source[1] + dst[1] * inv_a,
+            source[2] + dst[2] * inv_a,
+            source[3] + dst[3] * inv_a,
+        ];
+    }
+}
+
+fn blend_chunk_layer<const N: usize, const RECORDS: bool>(
+    layer: &mut PlacedLayer,
+    x: usize,
+    y: usize,
+    y_tile: usize,
+    ly: usize,
+    cols: usize,
+    mut mask: u32,
+    made: [Lanes<N>; 4],
+) {
+    let px_lo = x + mask.trailing_zeros() as usize;
+    let px_hi = x + (31 - mask.leading_zeros() as usize);
+    let tx_lo = px_lo / TILE;
+    if tx_lo == px_hi / TILE && !layer.tiles.is_empty() {
+        let key = y_tile * cols + tx_lo;
+        if let Some(tile) = layer.tiles[key].as_deref_mut() {
+            let left = tx_lo * TILE;
+            let tw = TILE.min(layer.width - left);
+            let row = &mut tile[ly * tw..ly * tw + tw];
+            while mask != 0 {
+                let i = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let Some(src) = clamp_source(made.map(|ch| ch[i]), RECORDS) else { continue };
+                blend_pixel(&mut row[x + i - left], src, RECORDS);
+            }
+            return;
+        }
+    }
+    while mask != 0 {
+        let i = mask.trailing_zeros() as usize;
+        mask &= mask - 1;
+        let Some(src) = clamp_source(made.map(|ch| ch[i]), RECORDS) else { continue };
+        let Some(dst) = layer.pixel(x + i, y, src) else { continue };
+        blend_pixel(dst, src, RECORDS);
+    }
+}
+
 pub enum Target<'a> {
     Layer(&'a mut PlacedLayer),
     Dense(&'a mut [Pixel]),
@@ -148,28 +294,71 @@ impl Quad {
         }
         let height = color.len() / width;
         let tint = [ink[0] * ink[3], ink[1] * ink[3], ink[2] * ink[3], ink[3]];
+        let tinted = tint[3] > 0.;
         let density = [width as f32 / size[0], height as f32 / size[1]];
+        let mut x_u: Vec<(usize, f32)> = Vec::new();
+        let mut x_rot: Vec<(f32, f32)> = Vec::new();
         for quad in quads {
             let Some([xs, ys]) = quad.bounds(width, height, density) else { continue };
             let (c, s) = (quad.angle.cos(), angle_sine(quad.angle));
+            let [left, top, w, h] = quad.cell_rect;
+            if s == 0. {
+                x_u.clear();
+                for x in xs {
+                    let px = (x as f32 + 0.5) / density[0];
+                    let dx = px - quad.center[0];
+                    let u = (dx * c) / quad.size[0] + 0.5;
+                    if (0.0..1.0).contains(&u) {
+                        x_u.push((x, left + u * w));
+                    }
+                }
+                if x_u.is_empty() {
+                    continue;
+                }
+                for y in ys {
+                    let py = (y as f32 + 0.5) / density[1];
+                    let dy = py - quad.center[1];
+                    let v = (dy * c) / quad.size[1] + 0.5;
+                    if !(0.0..1.0).contains(&v) {
+                        continue;
+                    }
+                    let tv = top + v * h;
+                    let row = &mut color[y * width..y * width + width];
+                    for &(x, tu) in &x_u {
+                        let texel = sample([tu, tv]);
+                        blend_textured(&mut row[x], texel, tint, tinted, quad.opacity);
+                    }
+                }
+                continue;
+            }
+            x_rot.clear();
+            x_rot.extend(xs.clone().map(|x| {
+                let px = (x as f32 + 0.5) / density[0];
+                let dx = px - quad.center[0];
+                (dx * c, dx * s)
+            }));
             for y in ys {
                 let py = (y as f32 + 0.5) / density[1];
                 let dy = py - quad.center[1];
-                for x in xs.clone() {
-                    let px = (x as f32 + 0.5) / density[0];
-                    let dx = px - quad.center[0];
-                    let u = (dx * c + dy * s) / quad.size[0] + 0.5;
-                    let v = (dy * c - dx * s) / quad.size[1] + 0.5;
-                    if (0.0..1.0).contains(&u) && (0.0..1.0).contains(&v) {
-                        let [left, top, w, h] = quad.cell_rect;
-                        let texel = sample([left + u * w, top + v * h]);
-                        let base = if tint[3] > 0. { tint.map(|ch| ch * texel[3]) } else { texel };
-                        let source = base.map(|ch| ch * quad.opacity);
-                        if !source.iter().all(|ch| ch.is_finite()) { continue }
-                        let source = source.map(|ch| ch.clamp(0., 1.));
-                        let dst = &mut color[y * width + x];
-                        *dst = std::array::from_fn(|i| (source[i] + dst[i] * (1. - source[3])).clamp(0., 1.));
+                let dy_s = dy * s;
+                let dy_c = dy * c;
+                let span = row_span(xs.clone(), quad.center[0], quad.size, density[0], c, s, dy_s, dy_c);
+                if span.is_empty() {
+                    continue;
+                }
+                let row = &mut color[y * width..y * width + width];
+                for x in span {
+                    let (dx_c, dx_s) = x_rot[x - xs.start];
+                    let u = (dx_c + dy_s) / quad.size[0] + 0.5;
+                    if !(0.0..1.0).contains(&u) {
+                        continue;
                     }
+                    let v = (dy_c - dx_s) / quad.size[1] + 0.5;
+                    if !(0.0..1.0).contains(&v) {
+                        continue;
+                    }
+                    let texel = sample([left + u * w, top + v * h]);
+                    blend_textured(&mut row[x], texel, tint, tinted, quad.opacity);
                 }
             }
         }
@@ -384,16 +573,35 @@ impl Placement<'_> {
         fragment: &mut Machine<N>,
         quads: impl Iterator<Item = Quad>,
         records: bool,
+        target: Target<'_>,
+        sampler: &mut Sampler<'_>,
+    ) {
+        if records {
+            self.paint_mode::<N, true>(fragment, quads, target, sampler);
+        } else {
+            self.paint_mode::<N, false>(fragment, quads, target, sampler);
+        }
+    }
+
+    fn paint_mode<const N: usize, const RECORDS: bool>(
+        &self,
+        fragment: &mut Machine<N>,
+        quads: impl Iterator<Item = Quad>,
         mut target: Target<'_>,
         sampler: &mut Sampler<'_>,
     ) {
         let (w, h) = (self.width, self.height);
         let scale = [w as f32 / self.size[0], h as f32 / self.size[1]];
+        let cols = w.div_ceil(TILE);
+        let mut px_buf: Vec<f32> = Vec::new();
+        let mut dx_c_buf: Vec<f32> = Vec::new();
+        let mut dx_s_buf: Vec<f32> = Vec::new();
+        let mut aa_chunks: Vec<(usize, u32, Lanes<N>, Lanes<N>, Lanes<N>)> = Vec::new();
         for q in quads {
             fragment.set_quad(&q);
             let Some([mut xs, mut ys]) = q.bounds(w, h, scale) else { continue };
             let mut center = q.center;
-            if records && (0..2).all(|i| {
+            if RECORDS && (0..2).all(|i| {
                 scale[i] < 1. && q.size[i].abs() >= 1. && q.size[i].abs() * scale[i] < 1.
                     && (0.0..self.size[i]).contains(&center[i])
             }) {
@@ -404,14 +612,101 @@ impl Placement<'_> {
                 }
             }
             let (c, s) = (q.angle.cos(), angle_sine(q.angle));
+            let [rect_x, rect_y, rect_w, rect_h] = q.cell_rect;
+            if s == 0. {
+                aa_chunks.clear();
+                for x in xs.clone().step_by(N) {
+                    let px: Lanes<N> = std::array::from_fn(|i| ((x + i) as f32 + 0.5) / scale[0]);
+                    let u: Lanes<N> = px.map(|p| ((p - center[0]) * c) / q.size[0] + 0.5);
+                    let mut mask = 0u32;
+                    for i in 0..N {
+                        if x + i < xs.end && (0.0..1.0).contains(&u[i]) {
+                            mask |= 1 << i
+                        }
+                    }
+                    if mask == 0 {
+                        continue;
+                    }
+                    let cell_u = if RECORDS { u.map(|p| rect_x + p * rect_w) } else { u };
+                    aa_chunks.push((x, mask, px, u, cell_u));
+                }
+                if aa_chunks.is_empty() {
+                    continue;
+                }
+                for y in ys {
+                    let py = (y as f32 + 0.5) / scale[1];
+                    let dy = py - center[1];
+                    let v = (dy * c) / q.size[1] + 0.5;
+                    if !(0.0..1.0).contains(&v) {
+                        continue;
+                    }
+                    let py_lanes = [py; N];
+                    let v_lanes = [v; N];
+                    let cell_v = if RECORDS { [rect_y + v * rect_h; N] } else { v_lanes };
+                    let y_tile = y / TILE;
+                    let ly = y % TILE;
+                    for &(x, mask, px, u, cell_u) in &aa_chunks {
+                        fragment.set_lanes(Input::Position, &[px, py_lanes]);
+                        fragment.set_lanes(Input::InstanceUv, &[u, v_lanes]);
+                        fragment.set_lanes(Input::InstanceCellUv, &[cell_u, cell_v]);
+                        let made = fragment.run_with(mask, sampler);
+                        match &mut target {
+                            Target::Dense(data) => {
+                                let row = &mut data[y * w..y * w + w];
+                                let mut m = mask;
+                                while m != 0 {
+                                    let i = m.trailing_zeros() as usize;
+                                    m &= m - 1;
+                                    let Some(source) = clamp_source(made.map(|ch| ch[i]), RECORDS) else { continue };
+                                    blend_pixel(&mut row[x + i], source, RECORDS);
+                                }
+                            }
+                            Target::Layer(layer) => {
+                                blend_chunk_layer::<N, RECORDS>(layer, x, y, y_tile, ly, cols, mask, made);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            let x_len = xs.len();
+            let padded = x_len.next_multiple_of(N);
+            px_buf.clear();
+            dx_c_buf.clear();
+            dx_s_buf.clear();
+            px_buf.reserve(padded);
+            dx_c_buf.reserve(padded);
+            dx_s_buf.reserve(padded);
+            for x in xs.clone() {
+                let px = (x as f32 + 0.5) / scale[0];
+                let dx = px - center[0];
+                px_buf.push(px);
+                dx_c_buf.push(dx * c);
+                dx_s_buf.push(dx * s);
+            }
+            px_buf.resize(padded, 0.);
+            dx_c_buf.resize(padded, 0.);
+            dx_s_buf.resize(padded, 0.);
             for y in ys {
                 let py = (y as f32 + 0.5) / scale[1];
                 let dy = py - center[1];
-                for x in xs.clone().step_by(N) {
-                    let px: Lanes<N> = std::array::from_fn(|i| ((x + i) as f32 + 0.5) / scale[0]);
-                    let dx = px.map(|p| p - center[0]);
-                    let u = dx.map(|d| (d * c + dy * s) / q.size[0] + 0.5);
-                    let v = dx.map(|d| (dy * c - d * s) / q.size[1] + 0.5);
+                let dy_s = dy * s;
+                let dy_c = dy * c;
+                let span = row_span(xs.clone(), center[0], q.size, scale[0], c, s, dy_s, dy_c);
+                if span.is_empty() {
+                    continue;
+                }
+                let first_chunk = (span.start - xs.start) / N;
+                let last_chunk = (span.end - 1 - xs.start) / N;
+                let y_tile = y / TILE;
+                let ly = y % TILE;
+                let py_lanes = [py; N];
+                for chunk in first_chunk..=last_chunk {
+                    let off = chunk * N;
+                    let x = xs.start + off;
+                    let px: Lanes<N> = std::array::from_fn(|i| px_buf[off + i]);
+                    let u: Lanes<N> = std::array::from_fn(|i| (dx_c_buf[off + i] + dy_s) / q.size[0] + 0.5);
+                    let v: Lanes<N> = std::array::from_fn(|i| (dy_c - dx_s_buf[off + i]) / q.size[1] + 0.5);
                     let mut mask = 0u32;
                     for i in 0..N {
                         if x + i < xs.end && (0.0..1.0).contains(&u[i]) && (0.0..1.0).contains(&v[i]) {
@@ -421,37 +716,31 @@ impl Placement<'_> {
                     if mask == 0 {
                         continue;
                     }
-                    fragment.set_lanes(Input::Position, &[px, [py; N]]);
+                    fragment.set_lanes(Input::Position, &[px, py_lanes]);
                     fragment.set_lanes(Input::InstanceUv, &[u, v]);
-                    if records {
-                        let [x, y, width, height] = q.cell_rect;
-                        fragment
-                            .set_lanes(Input::InstanceCellUv, &[u.map(|p| x + p * width), v.map(|p| y + p * height)]);
+                    if RECORDS {
+                        fragment.set_lanes(
+                            Input::InstanceCellUv,
+                            &[u.map(|p| rect_x + p * rect_w), v.map(|p| rect_y + p * rect_h)],
+                        );
                     } else {
                         fragment.set_lanes(Input::InstanceCellUv, &[u, v]);
                     }
                     let made = fragment.run_with(mask, sampler);
-                    while mask != 0 {
-                        let i = mask.trailing_zeros() as usize;
-                        mask &= mask - 1;
-                        let mut source = made.map(|c| c[i]);
-                        if !source.iter().all(|x| x.is_finite()) {
-                            continue;
-                        }
-                        for (k, x) in source.iter_mut().enumerate() {
-                            *x = if *x <= 0. { 0. } else { x.min(if records || k == 3 { 1. } else { 65504. }) }
-                        }
-                        let dst = match &mut target {
-                            Target::Dense(data) => &mut data[y * w + x + i],
-                            Target::Layer(layer) => {
-                                let Some(pixel) = layer.pixel(x + i, y, source) else { continue };
-                                pixel
+                    match &mut target {
+                        Target::Dense(data) => {
+                            let row = &mut data[y * w..y * w + w];
+                            let mut m = mask;
+                            while m != 0 {
+                                let i = m.trailing_zeros() as usize;
+                                m &= m - 1;
+                                let Some(source) = clamp_source(made.map(|ch| ch[i]), RECORDS) else { continue };
+                                blend_pixel(&mut row[x + i], source, RECORDS);
                             }
-                        };
-                        *dst = std::array::from_fn(|k| {
-                            let value = source[k] + dst[k] * (1. - source[3]);
-                            if records { value.clamp(0., 1.) } else { value }
-                        });
+                        }
+                        Target::Layer(layer) => {
+                            blend_chunk_layer::<N, RECORDS>(layer, x, y, y_tile, ly, cols, mask, made);
+                        }
                     }
                 }
             }
