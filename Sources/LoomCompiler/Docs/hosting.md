@@ -20,7 +20,7 @@ give its control `hitPolicy = .none` to keep clicks for the tile.
 - **Text fields.** A sheet that holds its own fields does not need the modifier; a dialog that must cover a sheet's fields does.
 - **Clicks.** Clicks over the subtree's painted parts (anything with a background, border, shadow, effect or `onTap`, and every leaf view) go to the screen; clicks elsewhere, its transparent stacks and spacers included, reach the native views below.
 - **In scrolls.** Inside a `ScrollView` or `List` the modifier is ignored: scrolled content keeps drawing under natives, so put the panel outside the scroll: `ZStack(alignment: .bottom) { ScrollView { … }; SelectPanel().aboveNatives() }`.
-  A host whose page scrolls natively (a view with `nativeScrolling` and responsive scrolling, or `mediaFollowsScroll`) can opt in with `LoomView.aboveNativesInScrolls = true`: then an `aboveNatives()` subtree inside one vertical `ScrollView` (not a `List`, a horizontal scroll or a scroll inside another scroll,
+  A host can opt in with `LoomView.aboveNativesInScrolls = true` while its hosted views follow the scroll (`LoomView.hostedViewsFollowScroll`, on by default): then an `aboveNatives()` subtree inside one vertical `ScrollView` (not a `List`, a horizontal scroll or a scroll inside another scroll,
   which still ignore it) draws in a raised view inside that scroll's native container, above the scroll's hosted views, and scrolls with the rows: `ScrollView { ZStack(alignment: .topLeading) { Media("avatar").frame(width: 100, height: 100); EditButton().aboveNatives() } … }` keeps Loom buttons and pills over a hosted view. Clicks follow the same painted rule;
   the nearest `clip()` inside the scroll clips it, and the scroll's viewport clips it like the rows.
 - **Document order over media.** Enable both `LoomView.liftsContentOverMedia` and `LoomView.mediaFollowsScroll` to lift overlapping content in a vertical `ScrollView` without a modifier.
@@ -59,7 +59,7 @@ A container whose pointer ordering must honour its children's z-index can use `m
 
 ### Native paragraph clicks
 
-With `LoomView.nativeParagraphAttributedText` a click on a link opens it, a click on a spoiler reveals it, and a click on the text itself never takes focus.
+With `LoomView.nativeParagraphText` set to the paragraph's `LoomCoreTextBackend.Label`, a click on a link opens it, a click on a spoiler reveals it, and a click outside a selectable text leaves the view without the keyboard focus.
 A plain click on such a text (no link, no spoiler, no selection) reaches the nearest tappable view under it, so `ZStack { Text(spans: section) }.onTap { … }` unfolds a caption section while its links keep opening; a click with no tappable view under it does nothing.
 
 ### Text menu
