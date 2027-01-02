@@ -70,3 +70,14 @@ fn unicode_17_emoji_presentation_scalars_are_wide() {
         assert_eq!(code.x_of(3, 0), 30.0, "U+{:04X}", u32::from(emoji));
     }
 }
+
+#[test]
+fn an_emoji_drawn_in_its_emoji_form_takes_two_columns() {
+    for emoji in ["\u{26a0}\u{fe0f}", "\u{2764}\u{fe0f}", "\u{1f590}\u{1f3fb}", "1\u{fe0f}\u{20e3}"] {
+        let text = format!("{emoji}a");
+        let end = emoji.encode_utf16().count();
+        let code = layout(&text, 100.0);
+        assert_eq!((code.x_of(end, 0), code.x_of(end + 1, 0)), (20.0, 30.0), "{emoji:?}");
+    }
+    assert_eq!(layout("\u{26a0}a", 100.0).x_of(1, 0), 10.0);
+}

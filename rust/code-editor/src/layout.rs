@@ -2,7 +2,7 @@ use crate::buffer::{CodeBuffer, CodeChange};
 use crate::geometry::{Point, Rect};
 use crate::range::NsRange;
 use crate::text::{composed, string};
-use loom_strings::is_wide;
+use loom_strings::{is_emoji, is_wide};
 use std::ops::Range;
 
 /// The text of a layout in UTF-16 units, kept up to date with the changes of the buffer.
@@ -245,11 +245,11 @@ impl CodeLayout {
         if unit == 9 {
             return Self::TAB_WIDTH - column % Self::TAB_WIDTH;
         }
-        if unit < 0x1100 {
+        if unit < 0x1100 && self.text.units.get(offset + 1) != Some(&0xfe0f) {
             return 1;
         }
-        let part = &self.text.units[offset..self.text.next(offset)];
-        if string(part).chars().next().is_some_and(is_wide) { 2 } else { 1 }
+        let part = string(&self.text.units[offset..self.text.next(offset)]);
+        if part.chars().next().is_some_and(is_wide) || is_emoji(&part) { 2 } else { 1 }
     }
 
     fn end_of(&self, start: usize, limit: usize) -> usize {
