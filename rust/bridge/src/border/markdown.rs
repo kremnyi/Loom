@@ -380,6 +380,25 @@ fn rich_markdown_code_span_closes_after_a_trailing_backslash() {
 }
 
 #[test]
+fn every_character_that_searches_like_a_marker_is_found() {
+    let found = |text: &str| loom_markdown_rich(2, text.as_ptr(), text.len()).reason == 1;
+    for letter in (0x20..=0x2ffff).filter_map(char::from_u32) {
+        let text = letter.to_string();
+        let searched = ["*", "[", "`", "~", "|", "\\"]
+            .iter()
+            .any(|marker| loom_strings::equal(&text, marker));
+        assert_eq!(found(&text), searched, "{letter:?}");
+    }
+    for marker in ["*", "[", "`", "~~", "||", "\\", "\u{1fef}"] {
+        for (before, after) in [("", ""), ("привет ", "👩‍👩‍👧‍👧"), ("e\u{301}\r\n", "\u{301}")] {
+            let text = format!("{before}{marker}{after}");
+            assert!(found(&text), "{text:?}");
+            assert!(!found(&format!("{before}{after}")), "{text:?}");
+        }
+    }
+}
+
+#[test]
 fn bold_ranges_count_utf16_and_merge_adjacent_runs() {
     let (string, bold, links) = plain("📌 **Cafe\u{301}****🇫🇷** then **完了**.");
     assert_eq!(string.as_bytes(), "📌 Cafe\u{301}🇫🇷 then 完了.".as_bytes());

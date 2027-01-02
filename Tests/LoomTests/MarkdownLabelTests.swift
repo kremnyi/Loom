@@ -10,7 +10,7 @@ final class MarkdownLabelTests: XCTestCase {
                                   .record(["text": "B", "link": .string(second)]),
                                   .record(["text": "!", "link": .string(second)])])
         let marked = LoomSpans.parse(.list([.string(source)]), markdown: LoomMarkdown.linksOnly, boldInk: nil)
-        for links in [LoomMarkdown.parse(source).links, LoomRichMarkdown.parse(source).links, LoomSpans.parse(spans).links, marked.links] {
+        for links in [LoomMarkdown.parse(source).links, LoomRichMarkdown.parse(source).links, LoomSpans.parse(spans).links, marked.links, LoomSpans.parse(.spans(LoomParsedSpans(plain: source)), markdown: LoomMarkdown.linksOnly, boldInk: nil).links] {
             XCTAssertEqual(links.map(\.range), [NSRange(location: 0, length: 2), NSRange(location: 2, length: 2)])
             XCTAssertEqual(links.map { Array($0.target.utf8) }, [Array(first.utf8), Array(second.utf8)])
         }
