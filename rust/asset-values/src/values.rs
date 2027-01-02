@@ -1,4 +1,4 @@
-use crate::record::{distinct, rises, sorted};
+use crate::record::{Member, distinct, rises, sorted_into};
 use crate::writer::{HEADER_BYTES, MAGIC, Writer};
 use crate::{Limits, tag};
 
@@ -120,12 +120,16 @@ impl<'a> Values<'a> {
         |place| self.key(&edges[place as usize])
     }
 
-    #[inline]
+    #[inline(always)]
     fn text(&self, start: u32, size: u32) -> &'a str {
         let start = start as usize;
+        let size = size as usize;
+        if self.unescaped.is_empty() {
+            return &self.pool[start..start + size];
+        }
         let text =
             start.checked_sub(self.pool.len()).map_or_else(|| &self.pool[start..], |rest| &self.unescaped[rest..]);
-        &text[..size as usize]
+        &text[..size]
     }
 
     fn key(&self, edge: &Edge) -> &'a str {
@@ -161,7 +165,8 @@ impl<'a> Values<'a> {
 
     pub(crate) fn sorted(self, last_wins: bool) -> (Vec<u8>, bool) {
         let writer = Writer::new(self.nodes.len(), self.pool.len());
-        let mut sorter = Sorter { values: self, last_wins, has_repeated_keys: false, writer };
+        let is_plain = self.pool.is_ascii() && self.unescaped.is_ascii();
+        let mut sorter = Sorter { values: self, last_wins, is_plain, has_repeated_keys: false, writer, members: Vec::new() };
         sorter.copy(self.nodes.len() - 1);
         (sorter.writer.finish(), sorter.has_repeated_keys)
     }
@@ -183,8 +188,10 @@ impl<'a> Iterator for Items<'a> {
 struct Sorter<'a> {
     values: Values<'a>,
     last_wins: bool,
+    is_plain: bool,
     has_repeated_keys: bool,
     writer: Writer,
+    members: Vec<Member>,
 }
 
 impl Sorter<'_> {
@@ -204,16 +211,41 @@ impl Sorter<'_> {
                 let place = self.writer.open();
                 let values = self.values;
                 let edges = values.children(first, size);
-                if values.are_sorted(edges) {
+                let are_sorted = if self.is_plain {
+                    edges.is_sorted_by(|a, b| values.key(a) < values.key(b))
+                } else {
+                    values.are_sorted(edges)
+                };
+                if are_sorted {
                     edges.iter().for_each(|edge| self.copy_member(edge, edge));
                 } else {
-                    let members = sorted(edges.len(), values.keys(edges), self.last_wins);
-                    self.has_repeated_keys |= members.len() < edges.len();
-                    for member in members {
+                    let start = sorted_into(
+                        edges.len(),
+                        values.keys(edges),
+                        self.is_plain,
+                        self.last_wins,
+                        &mut self.members,
+                    );
+                    let end = self.members.len();
+                    self.has_repeated_keys |= end - start < edges.len();
+                    for idx in start..end {
+                        let member = self.members[idx];
                         self.copy_member(&edges[member.key as usize], &edges[member.child as usize]);
                     }
+                    self.members.truncate(start);
                 }
-                self.writer.close_record(place, |start, size| values.text(start, size).as_bytes());
+                let pool = values.pool.as_bytes();
+                let unescaped = values.unescaped.as_bytes();
+                let end = pool.len();
+                self.writer.close_record(place, |start, size| {
+                    let (start, size) = (start as usize, size as usize);
+                    if unescaped.is_empty() {
+                        &pool[start..start + size]
+                    } else {
+                        let source = start.checked_sub(end).map_or_else(|| &pool[start..], |rest| &unescaped[rest..]);
+                        &source[..size]
+                    }
+                });
             }
             _ => self.writer.node(tag, 0, 0, bits(low, high)),
         }
