@@ -36,7 +36,6 @@ final class DocumentModalViewPortableTests: XCTestCase {
         XCTAssertTrue(view.nativesFollowPaintOrder && box.followsElementFrame)
         XCTAssertEqual(view.backgroundToken, "clear")
         XCTAssertFalse(view.acceptsFocus)
-        XCTAssertNotNil(view.usesWindowPointerForPressTarget)
         let container = try XCTUnwrap(view.element(id: "modal.container"))
         XCTAssertTrue(box.superview === view)
         XCTAssertEqual(box.frame, CGRect(x: 0, y: 0, width: 200, height: 120))

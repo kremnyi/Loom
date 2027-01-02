@@ -8058,34 +8058,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(["taps", "plainTaps", "holds", "plainHolds"].map(view.runtime.value(of:)), [1, 2, 1, 2].map { .int($0) })
     }
 
-    func testAReleaseOverTheControlInFrontIsNoTapOfTheRowWhenTheHostAsks() throws {
-        let source = """
-        state rows = 0
-        state buttons = 0
-        VStack {
-            ZStack(alignment: .trailing) {
-                Rect().fill(.accent).frame(width: 30, height: 40).onTap { buttons = buttons + 1 }.id("button")
-            }.frame(width: 120, height: 40).onTap { rows = rows + 1 }.id("row")
-        }
-        """
-        let view = try shownView(source)
-        let row = try XCTUnwrap(view.element(id: "row")), corner = view.rect(of: row).origin, painter = try XCTUnwrap(view.surface as? Screen).painter
-        func taps(from start: CGFloat, to end: CGFloat) -> [Value?] {
-            press(1, CGPoint(x: corner.x + start, y: corner.y + 20))
-            press(0, CGPoint(x: corner.x + end, y: corner.y + 20))
-            let left = painter.leftPress === row
-            press(2, CGPoint(x: corner.x + end, y: corner.y + 20))
-            draw()
-            return [view.runtime.value(of: "rows"), view.runtime.value(of: "buttons"), .bool(left)]
-        }
-        XCTAssertEqual(taps(from: 89, to: 91), [.int(1), .int(0), .bool(false)])
-        view.requiresTopmostPressTarget = { $0 === row }
-        XCTAssertEqual(taps(from: 89, to: 91), [.int(1), .int(0), .bool(true)])
-        XCTAssertEqual(taps(from: 88, to: 89), [.int(2), .int(0), .bool(false)])
-        XCTAssertEqual(taps(from: 91, to: 89), [.int(2), .int(0), .bool(false)])
-        XCTAssertEqual(taps(from: 91, to: 92), [.int(2), .int(1), .bool(false)])
-    }
-
     func testAClosedPulsingViewAsksForNoFrames() throws {
         let view = try shownView("Rect().fill(.accent).frame(width: 40, height: 40).opacity(0).id(\"row\")", CGRect(x: 0, y: 0, width: 40, height: 40))
         let screen = try XCTUnwrap(view.surface as? Screen)

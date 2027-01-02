@@ -487,8 +487,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var onHostPointerMove: ((CGPoint?) -> Void)? { didSet { LoomPointerTracking.follow(self) } }
     var isPointerInside = false
     public var preservesPointerFocus: ((CGPoint) -> Bool)?
-    public var requiresTopmostPressTarget: ((Element) -> Bool)?
-    public var usesWindowPointerForPressTarget: ((Element) -> Bool)?
     public var nativesFollowPaintOrder = false
     public var structuralAnimation = 0.0 { didSet { if structuralAnimation != oldValue { surface.session.structuralAnimation = structuralAnimation } } }
     public var mediaMeasure: LoomNativeControlMeasure? {

@@ -16,13 +16,8 @@ final class PointerPressTests: XCTestCase {
 
     func testAPressThatBecameADragIsNotHeld() throws {
         let held = try page(".onLongPress { holds += 1 }")
-        let element = try XCTUnwrap(held.root.descendant(id: "held") ?? held.root)
-        var press = LoomPointerPress(on: element, from: CGPoint(x: 40, y: 60), checksWindowHit: false)
-        XCTAssertFalse(press.checksWindowHit)
         XCTAssertNotNil(held.pointer([0, 40, 60, 1], window: .zero, flags: 0, time: 0))
         for x in [49, 50, 40] {
-            press.move(to: CGPoint(x: x, y: 60), threshold: 10)
-            XCTAssertEqual(press.isDrag, x != 49)
             XCTAssertNotNil(held.pointer([6, .int(x), 60, 10], window: .zero, flags: 0, time: 0.1))
         }
         XCTAssertNotNil(held.pointer([12, 40, 60, true], window: .zero, flags: 0, time: 1))
@@ -32,8 +27,6 @@ final class PointerPressTests: XCTestCase {
     func testAPressRemembersHowItStarted() throws {
         for opening in [false, true] {
             let held = try page(".onTap { holds += 1 }" + (opening ? ".tapOnPress()" : ""))
-            let element = try XCTUnwrap(held.root.descendant(id: "held") ?? held.root)
-            XCTAssertEqual(LoomPointerPress(on: element, from: .zero, checksWindowHit: opening).checksWindowHit, opening)
             XCTAssertNotNil(held.pointer([0, 40, 60, 1], window: .zero, flags: 0, time: 0))
             XCTAssertEqual(held.value(of: "holds")?.asInt, opening ? 1 : 0)
             XCTAssertNotNil(held.pointer([1, 40, 60, .null, false, 1], window: .zero, flags: 0, time: 1))

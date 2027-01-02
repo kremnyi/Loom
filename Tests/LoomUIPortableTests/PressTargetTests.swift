@@ -37,63 +37,10 @@ final class PressTargetTests: XCTestCase {
 
     override func tearDown() { LoomView.makeSurface = nil }
 
-    private func element(_ id: String) throws -> Element { try XCTUnwrap(view.element(id: id)) }
-
-    func testAReleaseMustBeOverTheTopmostControlOnlyWhenTheHostAsksForIt() throws {
-        let body = try element("body"), child = try element("child")
-        XCTAssertEqual(view.pressedHit(body, at: CGPoint(x: 89, y: 20)), CGPoint(x: 89, y: 20))
-        XCTAssertEqual(view.pressedHit(body, at: CGPoint(x: 91, y: 20)), CGPoint(x: 91, y: 20))
-        view.requiresTopmostPressTarget = { $0 === body }
-        XCTAssertEqual(view.pressedHit(body, at: CGPoint(x: 89, y: 20)), CGPoint(x: 89, y: 20))
-        XCTAssertNil(view.pressedHit(body, at: CGPoint(x: 91, y: 20)))
-        XCTAssertEqual(view.pressedHit(child, at: CGPoint(x: 91, y: 20)), CGPoint(x: 1, y: 20))
-        XCTAssertNil(view.pressedHit(child, at: CGPoint(x: 89, y: 20)))
-    }
-
-    func testTheHostOrTheDocumentChoosesPressesJudgedByTheWindow() throws {
-        let body = try element("body"), judged = try element("judged")
-        XCTAssertTrue(view.checksWindowPointer(judged))
-        XCTAssertFalse(view.checksWindowPointer(body))
-        view.usesWindowPointerForPressTarget = { $0 === body }
-        XCTAssertTrue(view.checksWindowPointer(judged))
-        XCTAssertTrue(view.checksWindowPointer(body))
-    }
-
-    func testAJudgedPressCountsOnlyWhereTheWindowFindsTheView() throws {
-        let judged = try element("judged"), point = CGPoint(x: 15, y: 60)
-        func local(in window: LoomViewWindow?) -> CGPoint? { view.windowPointerHit(judged, in: window, at: point)?.local }
-        XCTAssertEqual(local(in: window), CGPoint(x: 5, y: 10))
-        XCTAssertNil(view.windowPointerHit(judged, in: window))
-        window.mouseLocationOutsideOfEventStream = point
-        XCTAssertEqual(view.windowPointerHit(judged, in: window)?.cursor, point)
-        XCTAssertNil(local(in: nil))
-        XCTAssertNil(local(in: LoomViewWindow(size: CGSize(width: 200, height: 200))))
-
-        let cover = LoomHostView(frame: CGRect(x: 10, y: 55, width: 10, height: 10))
-        window.root.addSubview(cover)
-        XCTAssertNil(local(in: window))
-        XCTAssertEqual(view.pressedHit(judged, at: CGPoint(x: 5, y: 50)), CGPoint(x: 5, y: 10))
-        cover.isEventLess = true
-        XCTAssertNotNil(local(in: window))
-
-        view.isHidden = true
-        XCTAssertNil(local(in: window))
-        view.isHidden = false
-        view.runtime.set("off", .bool(true))
-        view.updateNow()
-        XCTAssertNil(local(in: window))
-        view.runtime.set("off", .bool(false))
-        view.updateNow()
-        view.frame.size.height = 45
-        XCTAssertNil(local(in: window))
-    }
-
     func testTheRulesOfTheHostOutliveItsDocument() throws {
         view.preservesPointerFocus = { $0.y > 20 }
-        view.requiresTopmostPressTarget = { _ in true }
         view.update(context: context, document: try LoomCompiler.compile(Self.source + "\nstate next = 1"))
         XCTAssertEqual(view.preservesPointerFocus?(CGPoint(x: 0, y: 30)), true)
-        XCTAssertNil(view.pressedHit(try element("body"), at: CGPoint(x: 91, y: 20)))
     }
 
     func testAFocusPulseReachesAnElementThatJustCame() throws {

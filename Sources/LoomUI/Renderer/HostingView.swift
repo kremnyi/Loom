@@ -22,11 +22,6 @@ extension Screen: LoomScrollSurface {
         guard let view = hostingView, let window = view.window else { return true }
         return window.focusTarget === view && view.isReachable && allowsKeys
     }
-    func checksWindowPointer(_ e: Element) -> Bool { hostingView?.checksWindowPointer(e) == true }
-    func pressedHit(_ e: Element, at p: CGPoint) -> CGPoint? { hostingView.map { $0.pressedHit(e, at: p) } ?? hit(p, { $0 === e })?.local }
-    func windowPointerHit(_ e: Element, at p: CGPoint) -> CGPoint? {
-        hostingView.flatMap { $0.windowPointerHit(e, in: $0.window, at: $0.convert(p, to: nil))?.local }
-    }
     var hostLoopPause: Value { hostingView.map { view in view.pausedLoops().map { $0(runtime.root) ? .bool(true) : view.inactivePauseRootId.map(Value.string) ?? .bool(false) } ?? .bool(false) } ?? .null }
     func cancelHostedRowEntrance(of element: Element) { hostingView.map { LoomRowMotion.cancelEntrance(of: element, in: $0) } }
 }

@@ -13,10 +13,7 @@ final class ModalFrame {
         self.page = page
         page.autoresizingMask = [.width, .height]
         #if LOOM_PORTABLE
-        if let view = page as? LoomView {
-            view.nativesFollowPaintOrder = true
-            view.usesWindowPointerForPressTarget = { $0.kind == .button }
-        }
+        if let view = page as? LoomView { view.nativesFollowPaintOrder = true }
         #endif
         page.backgroundToken = "clear"
         page.acceptsFocus = false

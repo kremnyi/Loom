@@ -238,8 +238,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if kind == 0 { longPress = {} }
             if kind == 0 {
                 let missed = missedLayers(p)
-                let top = hostingView?.requiresTopmostPressTarget.flatMap { check in hostedPage?.target([.string("tap"), .double(p.x), .double(p.y)]).map(check) } == true
-                if keepsFocus || top || !missed.isEmpty { event += [.bool(false), .bool(top), .bool(keepsFocus)] + (missed.isEmpty ? [] : [.list(missed)]) }
+                if keepsFocus || !missed.isEmpty { event += [.bool(false), .bool(false), .bool(keepsFocus)] + (missed.isEmpty ? [] : [.list(missed)]) }
             }
             hostedPage?.ready(for: kind)
             if kind == 0, let heard = hostActivation, let e = hostedPage?.target([.string("tap"), .double(p.x), .double(p.y)]) { heard(e) }
@@ -252,8 +251,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var routed = events
         if events.first?.first == .int(0) {
             let missed = missedLayers(p)
-            let top = hostingView?.requiresTopmostPressTarget.flatMap { check in hostedPage?.target([.string("tap"), .double(p.x), .double(p.y)]).map(check) } == true
-            if keepsFocus || !missed.isEmpty || top { routed[0].append(.list([.bool(keepsFocus), .list(missed), .bool(top)])) }
+            if keepsFocus || !missed.isEmpty { routed[0].append(.list([.bool(keepsFocus), .list(missed), .bool(false)])) }
         }
         guard let data = hostedPage?.send(routed, at: p, modifiers: modifiers, activation: hostActivation), data.count >= 9 else { return false }
         if events.first?.first == .int(0) { swipePress = data[4] & 4 != 0 }
@@ -356,8 +354,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if event.first == .int(0), answer.hold >= 0, longPress != nil {
             let ask = { [weak self] in
                 guard let self else { return }
-                let held = self.gestures.pressedPoint, shown = self.pointerPress?.checksWindowHit != true || self.painter.pressed.flatMap { self.windowPointerHit($0, at: held) } != nil
-                self.hostedPointer([[.int(12), .double(held.x), .double(held.y), .bool(shown)]], at: held, modifiers: 0)
+                let held = self.gestures.pressedPoint
+                self.hostedPointer([[.int(12), .double(held.x), .double(held.y), .bool(true)]], at: held, modifiers: 0)
             }
             longPress = clock.schedule(answer.hold) { [weak self] in
                 if self?.rustHoldsRow == true { self?.pendingRowPress = ask } else { ask() }
@@ -404,7 +402,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var heldCursor: UInt32??
     var awaitsFrame = false
     var carried = LoomDropContents(kinds: DropKinds.files)
-    private(set) var pointerPress: LoomPointerPress?
     private var buttonPressCancelled = false
     public var menuPoint = CGPoint.zero
     public static var isWindowActive: () -> Bool = { RenderWindows.current.isActive }
@@ -1177,7 +1174,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         cancelTextDrag()
         cancelToggle()
         bodyPointer(.cancel, .zero)
-        (painter.pressed, pointerPress) = (nil, nil)
+        painter.pressed = nil
         if swipePress { swipePress = false; wakeHostedPage() }
         buttonPressCancelled = true
         releaseBar()

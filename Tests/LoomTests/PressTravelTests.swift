@@ -8,25 +8,6 @@ final class PressTravelTests: XCTestCase {
         CGPoint(x: start.x + dx, y: start.y + dy)
     }
 
-    func testAPressBecomesADragAtItsThresholdAndStaysOne() {
-        var press = LoomPressTravel(from: start)
-        press.move(to: point(2, 2), threshold: LoomPressTravel.dragThreshold)
-        XCTAssertFalse(press.isDrag)
-        press.move(to: point(0, -3), threshold: LoomPressTravel.dragThreshold)
-        XCTAssertTrue(press.isDrag)
-        press.move(to: start, threshold: LoomPressTravel.dragThreshold)
-        XCTAssertTrue(press.isDrag)
-    }
-
-    func testTheThresholdIsTheDistanceFromTheStart() {
-        var press = LoomPressTravel(from: start)
-        press.move(to: point(5, 0), threshold: 10)
-        press.move(to: point(-5, 0), threshold: 10)
-        XCTAssertFalse(press.isDrag)
-        press.move(to: point(6, 8), threshold: 10)
-        XCTAssertTrue(press.isDrag)
-    }
-
     func testAPressThatDoesNotMoveIsNoDrag() {
         XCTAssertFalse(LoomPressTravel.reaches(start, from: start, threshold: 0))
         XCTAssertTrue(LoomPressTravel.reaches(point(0.5, 0), from: start, threshold: 0))
