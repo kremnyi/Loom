@@ -259,6 +259,68 @@ mod tests {
     }
 
     #[test]
+    fn a_lens_keeps_its_angle_size_and_shift_in_range() {
+        for (fov, ortho_size, distance, expected) in [
+            (
+                200.,
+                None,
+                10.,
+                [
+                    [0.043744332, 0., 0., 0.],
+                    [0., 0.08748866, 0., 0.],
+                    [-4., 4., -1.0011123, -1.],
+                    [0., 0., -0.20022247, 0.],
+                ],
+            ),
+            (
+                0.,
+                None,
+                1.,
+                [
+                    [57.294325, 0., 0., 0.],
+                    [0., 114.58865, 0., 0.],
+                    [-4., 4., -1.000397, -1.],
+                    [0., 0., -0.05001985, 0.],
+                ],
+            ),
+            (
+                50.,
+                Some(0.),
+                10.,
+                [
+                    [100., 0., 0., 0.],
+                    [0., 200., 0., 0.],
+                    [0., 0., -0.007147963, 0.],
+                    [4., -4., -0.0007147963, 1.],
+                ],
+            ),
+        ] {
+            let camera = Camera {
+                fov,
+                ortho_size,
+                shift: [9., -9.],
+                ..Camera::default()
+            };
+            let found = camera.lens(distance, 2.);
+            for (a, b) in found.iter().flatten().zip(expected.iter().flatten()) {
+                assert!(
+                    (a - b).abs() <= 1e-5 * f32::abs(*b),
+                    "{found:?} is not {expected:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_perspective_reaches_farther_from_a_distant_camera() {
+        for (distance, far) in [(1., 126.), (10., 180.), (100., 720.)] {
+            let lens = Camera::default().lens(distance, 1.);
+            let found = lens[3][2] / (lens[2][2] + 1.);
+            assert!((found - far).abs() < 0.05, "{found} is not {far}");
+        }
+    }
+
+    #[test]
     fn the_planes_of_a_view_bound_what_it_shows() {
         let unit =
             std::array::from_fn(|column| std::array::from_fn(|row| f32::from(column == row)));

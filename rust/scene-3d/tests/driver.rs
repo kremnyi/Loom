@@ -26,6 +26,25 @@ fn testTickBudgetFreezesAfterRepeatedOverruns() {
     assert!(b.frozen && b.diagnostic.contains("3.00 ms"));
 }
 #[test]
+fn a_tick_budget_depends_on_trust_and_a_quick_tick_forgives_one_overrun() {
+    for (trust, limit) in [(Trust::Untrusted, 2.), (Trust::User, 4.), (Trust::App, 8.)] {
+        for requested in [f64::NAN, 50.] {
+            assert_eq!(TickBudget::new(trust, requested).budget_ms, limit);
+        }
+    }
+    let warm = || {
+        let mut budget = TickBudget::new(Trust::User, 3.);
+        assert!(!(0..30).any(|_| budget.record(1.)));
+        budget
+    };
+    let mut budget = warm();
+    let freezes = (0..40).position(|tick| budget.record([4., 4., 1.][tick % 3]));
+    assert_eq!(freezes, Some(19));
+    let mut budget = warm();
+    assert!(!budget.record(100.));
+    assert!(budget.record(101.));
+}
+#[test]
 fn testConfigEffectiveFlagsAndClamping() {
     let c = Config {
         background: 0xff332211,

@@ -353,3 +353,10 @@ fn grass_uses_the_original_budget_order_before_giving_dust_priority() {
     assert_eq!(count, 4);
     assert_eq!(fields.map(|field| field.color).collect::<Vec<_>>(), [1, 3, 4, 5]);
 }
+
+#[test]
+fn a_gust_runs_across_the_field_in_the_direction_of_the_wind() {
+    let phases = Phases { gust: 2., wind: 1.5, direction: [0.6, 0., 0.8], ..Phases::default() };
+    let wave = phases.wave([1., 5., 2.], 3.);
+    assert!((wave - 0.2228).abs() < 1e-5, "{wave}");
+}

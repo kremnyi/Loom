@@ -249,6 +249,29 @@ mod tests {
     }
 
     #[test]
+    fn wind_eases_and_carries_the_clouds() {
+        let calm = [0.94, 0., 0.34];
+        let mut phases = Phases::default();
+        for (now, wind, gust, speed, numbers, direction) in [
+            (2., [3., 7., 4.], 1.5, None, [1.5, 1.9, 3.135, 3.15, -9., -12.], [0.6, 0., 0.8]),
+            (2.6, [0., 0., -30.], 0.5, None, [0.867879, 1.963212, 3.697264, 3.696764, -9., 3.62183], [0., 0., -1.]),
+            (5.6, [0.; 3], 3., Some([500., -300.]), [2.985634, 1.00649, 8.655532, 0.53514, -309., 303.62183], calm),
+            (3., [3., 7., 4.], 1.5, None, [1.5, 1.9, 4.7025, 4.725, -13.5, -18.], [0.6, 0., 0.8]),
+            (8.5, [0.; 3], 0., None, [0., 1., 0., 0., -10.2, -3.4], calm),
+        ] {
+            phases.advance(now, wind, gust, speed);
+            let [x, z] = phases.clouds;
+            let found = [phases.gust, phases.wind, phases.turns, phases.sway, x, z];
+            assert!(found.iter().zip(numbers).all(|(a, b)| (a - b).abs() < 1e-5), "at {now}: {found:?}");
+            let turned = phases.direction;
+            assert!(turned.iter().zip(direction).all(|(a, b)| (a - b).abs() < 1e-5), "at {now}: {turned:?}");
+            assert!(phases.moving);
+        }
+        phases.advance(8.6, [3., 0., 4.], 0., None);
+        assert!(!phases.moving);
+    }
+
+    #[test]
     fn non_finite_or_overflowing_sun_direction_falls_back_to_up() {
         for direction in [
             [1e20, 0., 0.],
