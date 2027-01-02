@@ -56,13 +56,6 @@ impl CodeToken {
     }
 }
 
-const KEYWORDS: [&str; 41] = [
-    "import", "state", "let", "var", "func", "return", "component", "shader", "if", "else", "for", "in", "key", "id", "title",
-    "content", "true", "false", "nil", "emit", "withAnimation", "animate", "voxels", "pixels", "tilemap", "spritesheet", "type",
-    "enum", "slot", "from", "after", "every", "debounce", "throttle", "async", "await", "try", "catch", "exclusive", "meta",
-    "requires",
-];
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Syn {
@@ -89,8 +82,18 @@ pub struct SynPage {
     pub tokens: Vec<SynToken>,
 }
 
+fn is_keyword(name: &str) -> bool {
+    matches!(
+        name,
+        "import" | "state" | "let" | "var" | "func" | "return" | "component" | "shader" | "if" | "else" | "for" | "in" | "key"
+            | "id" | "title" | "content" | "true" | "false" | "nil" | "emit" | "withAnimation" | "animate" | "voxels" | "pixels"
+            | "tilemap" | "spritesheet" | "type" | "enum" | "slot" | "from" | "after" | "every" | "debounce" | "throttle" | "async"
+            | "await" | "try" | "catch" | "exclusive" | "meta" | "requires"
+    )
+}
+
 fn syn_tokens(scan: &SyntaxScan) -> Vec<SynToken> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(scan.tokens.len() + scan.comments.len());
     let (mut dot, mut dollar) = (false, false);
     let mut push = |kind: Syn, start: u64, end: u64| {
         out.push(SynToken { kind, range: NsRange::new(start as usize, end.saturating_sub(start) as usize) });
@@ -105,7 +108,7 @@ fn syn_tokens(scan: &SyntaxScan) -> Vec<SynToken> {
                     Syn::Binding
                 } else if dot {
                     Syn::EnumCase
-                } else if KEYWORDS.contains(&name.as_str()) {
+                } else if is_keyword(name.as_str()) {
                     Syn::Keyword
                 } else if loom_strings::characters(name).next().is_some_and(is_uppercase) {
                     Syn::View
@@ -129,10 +132,12 @@ fn syn_tokens(scan: &SyntaxScan) -> Vec<SynToken> {
         dot = symbol == Some(".");
         dollar = symbol == Some("$");
     }
-    for &(start, end) in &scan.comments {
-        push(Syn::Comment, start, end);
+    if !scan.comments.is_empty() {
+        for &(start, end) in &scan.comments {
+            push(Syn::Comment, start, end);
+        }
+        out.sort_by_key(|token| token.range.location);
     }
-    out.sort_by_key(|token| token.range.location);
     out
 }
 
@@ -215,7 +220,10 @@ pub fn json(units: &[u16]) -> Vec<CodeToken> {
             while j < count && (97..=122).contains(&units[j]) {
                 j += 1;
             }
-            if matches!(String::from_utf16_lossy(&units[i..j]).as_str(), "true" | "false" | "null") {
+            if matches!(
+                &units[i..j],
+                [116, 114, 117, 101] | [102, 97, 108, 115, 101] | [110, 117, 108, 108]
+            ) {
                 out.push(CodeToken { kind: Kind::Literal, range: NsRange::new(i, j - i) });
             }
             i = j;
@@ -344,31 +352,92 @@ fn is_transparent(c: char) -> bool {
     RANGES.get(at).is_some_and(|&(low, _)| low <= scalar)
 }
 
-fn word_before(chars: &[char], at: usize) -> bool {
-    let mut j = at;
-    while j > 0 && is_transparent(chars[j - 1]) {
-        j -= 1;
+fn prev_char(units: &[u16], at: usize) -> Option<(char, usize)> {
+    if at == 0 {
+        return None;
     }
-    j > 0 && is_word(chars[j - 1])
+    let unit = units[at - 1];
+    if (0xDC00..=0xDFFF).contains(&unit) && at >= 2 {
+        let high = units[at - 2];
+        if (0xD800..=0xDBFF).contains(&high) {
+            let code = 0x10000 + ((u32::from(high) - 0xD800) << 10) + (u32::from(unit) - 0xDC00);
+            return Some((char::from_u32(code).unwrap_or('\u{FFFD}'), at - 2));
+        }
+    }
+    Some((char::from_u32(u32::from(unit)).unwrap_or('\u{FFFD}'), at - 1))
+}
+
+fn next_char(units: &[u16], at: usize) -> Option<(char, usize)> {
+    let unit = *units.get(at)?;
+    if (0xD800..=0xDBFF).contains(&unit)
+        && let Some(&low) = units.get(at + 1)
+        && (0xDC00..=0xDFFF).contains(&low)
+    {
+        let code = 0x10000 + ((u32::from(unit) - 0xD800) << 10) + (u32::from(low) - 0xDC00);
+        return Some((char::from_u32(code).unwrap_or('\u{FFFD}'), at + 2));
+    }
+    Some((char::from_u32(u32::from(unit)).unwrap_or('\u{FFFD}'), at + 1))
+}
+
+fn word_before_utf16(units: &[u16], mut at: usize) -> bool {
+    while let Some((c, prev)) = prev_char(units, at) {
+        if !is_transparent(c) {
+            return is_word(c);
+        }
+        at = prev;
+    }
+    false
+}
+
+fn is_state_start(unit: u16) -> bool {
+    (b'A' as u16..=b'Z' as u16).contains(&unit) || (b'a' as u16..=b'z' as u16).contains(&unit) || unit == b'_' as u16
+}
+
+fn is_state_continue(unit: u16) -> bool {
+    is_state_start(unit) || (b'0' as u16..=b'9' as u16).contains(&unit)
 }
 
 /// `\bstate\s+([A-Za-z_][A-Za-z0-9_]*)` over the text, as the names the match captures.
 fn state_names(units: &[u16]) -> Vec<String> {
-    let chars: Vec<char> = char::decode_utf16(units.iter().copied()).map(|c| c.unwrap_or('\u{FFFD}')).collect();
     let mut found = Vec::new();
     let mut i = 0;
-    while i + 5 <= chars.len() {
-        if chars[i..i + 5] == ['s', 't', 'a', 't', 'e'] && !word_before(&chars, i) {
+    while i + 5 <= units.len() {
+        if units[i] == 115
+            && units[i + 1..i + 5] == [116, 97, 116, 101]
+            && !word_before_utf16(units, i)
+        {
             let mut j = i + 5;
-            while j < chars.len() && chars[j].is_whitespace() {
-                j += 1;
+            while j < units.len() {
+                let u = units[j];
+                if u < 0x80 {
+                    if matches!(u, 9..=13 | 32) {
+                        j += 1;
+                        continue;
+                    }
+                    break;
+                }
+                if u == 0x85 || u == 0xA0 {
+                    j += 1;
+                    continue;
+                }
+                if let Some((c, next)) = next_char(units, j)
+                    && c.is_whitespace()
+                {
+                    j = next;
+                    continue;
+                }
+                break;
             }
-            if j > i + 5 && j < chars.len() && (chars[j].is_ascii_alphabetic() || chars[j] == '_') {
+            if j > i + 5 && j < units.len() && is_state_start(units[j]) {
                 let start = j;
-                while j < chars.len() && (chars[j].is_ascii_alphanumeric() || chars[j] == '_') {
+                while j < units.len() && is_state_continue(units[j]) {
                     j += 1;
                 }
-                found.push(chars[start..j].iter().collect());
+                let mut name = String::with_capacity(j - start);
+                for &u in &units[start..j] {
+                    name.push(u as u8 as char);
+                }
+                found.push(name);
                 i = j;
                 continue;
             }
@@ -552,20 +621,24 @@ impl CodeTokenPages {
                     if next == 40 || chained { Kind::Member } else { Kind::EnumCase }
                 }
                 Syn::Identifier => {
-                    let name = String::from_utf16_lossy(&text[range.location..range.max()]);
                     let next = unit(range.max());
                     let previous = if range.location > 0 { unit(range.location - 1) } else { 0 };
-                    if next == 46 && self.libraries.contains(&name) {
-                        Kind::Library
-                    } else if previous == 46 {
+                    if previous == 46 && (next != 46 || self.libraries.is_empty()) {
                         Kind::Member
                     } else {
-                        let is_state = self.states.contains_key(&name);
-                        page.names.insert(name);
-                        if !is_state {
-                            continue;
+                        let name = String::from_utf16_lossy(&text[range.location..range.max()]);
+                        if next == 46 && self.libraries.contains(&name) {
+                            Kind::Library
+                        } else if previous == 46 {
+                            Kind::Member
+                        } else {
+                            let is_state = self.states.contains_key(&name);
+                            page.names.insert(name);
+                            if !is_state {
+                                continue;
+                            }
+                            Kind::State
                         }
-                        Kind::State
                     }
                 }
             };
