@@ -99,8 +99,8 @@ fn a_scene_that_moves_without_its_page_looks_as_in_whole_frames() {
     use crate::desktop::stage::{scene_count, scene_tick};
     let _guard = exclusive();
     window::loom_host_scene_draw_ms(1.);
-    let half = |motion: &str| format!(r##"Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0]), background: "#000000") {{ Mesh(.box).material(.unlit("#ff0000")){motion} }}.frame(width: 100, height: 200)"##);
-    let scenes = format!("HStack(spacing: 0) {{ {}; {} }}", half(".move([1, 0, 0]).spin([0, 90, 45])"), half(".spin([0, 0, 90])"));
+    let half = |color: &str, motion: &str| format!(r##"Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0]), background: "#000000") {{ Mesh(.box).material(.unlit("{color}")){motion} }}.frame(width: 100, height: 200)"##);
+    let scenes = format!("HStack(spacing: 0) {{ {}; {} }}", half("#ff0000", ".move([1, 0, 0]).spin([0, 90, 45])"), half("#00ff00", ".spin([0, 0, 90])"));
     let times = [0.05, 0.1, 0.15];
     for (look, count) in [("", 2), (".offset(y: 90)", 2), (".blur(3)", 0), (".mask { Rect().fill(\"#ffffff\").cornerRadius(40) }", 0)] {
         let draw = |drawn: Option<Box<dyn Fn(&Page) + Send>>, times: &[f64]| {
