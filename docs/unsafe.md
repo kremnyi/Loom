@@ -20,7 +20,7 @@ Outside the engine's guarantee: the implementations of host library functions; M
 ## Guarantees
 
 1. **External input is source.** Hosts compile `.loom` text; compiled `.loomb` bytes are loaded only when the host built them. The decoder validates every index, jump, size and depth it reads ([security.md](security.md#decoding)).
-2. **Document execution is bounds-checked Swift.** The compiler, the `.loomb` decoder, the interpreter, the kernel tier, actions, values, records, the standard library and the data parsers documents reach (JSON, regex, dates, rich text) use checked storage. See [Document execution](#document-execution) for the field cache and identity comparisons.
+2. **Documents run in safe Rust.** The compiler (`rust/compiler`) and the interpreter (`rust/runtime`) are crates that forbid `unsafe`, and every index the interpreter takes from a document is checked. See [Document execution](#document-execution).
 3. **No unchecked exclusivity or unchecked builds.** No module uses `@exclusivity(unchecked)`, `-enforce-exclusivity=unchecked`, `unsafeFlags` or `-Ounchecked`.
 4. **Raw pointers left in the engine address engine-owned storage.** Every index they use is produced by the engine; every value from a document, a payload or a public API is checked or clamped where it enters (the admission point), not inside the loop.
 5. **Untrusted file formats are read by checked Swift or in a sandboxed helper.** Payload decoders use checked byte readers; archives, metadata and signatures are parsed by service modules meant to run in an App Sandbox helper, and the host re-checks their bounded replies.
@@ -40,13 +40,7 @@ All other Swift modules in `Sources/` have zero matches. The scan covers Swift; 
 
 ## Document execution
 
-The interpreter keeps its operand stack, frames and locals in `ContiguousArray` storage behind `SafeBuffer` and `VMValues` (`Sources/LoomCore/VMStack.swift`). Every access is range-checked, and an out-of-range stack, local or operand read yields `null` instead of touching memory. Calls are limited to depth 32 (96 for tail calls), and every evaluation has a step budget (100,000 steps; 4,000,000 in app documents) after which it returns `null`. The kernel tier compiles expressions to register code over `ContiguousArray` registers; `Kernel.build` returns nil for any expression it does not support, and that expression runs in the interpreter.
-
-The field cache packs a shape id and index into one Swift atomic word on macOS 15 and later. Older systems look up the field by name. Record and list identity use checked span identity on macOS 10.14.4 and later. On older systems nonempty arrays skip this shortcut. Value comparisons check the enum case and payload, including floating-point bit patterns and exact UTF-8 for strings.
-
-The keyframe parse memo is protected by a lock. Chart extrema and decimation use checked array indices. SHA-256 passes an array of UTF-8 bytes and a fixed-size digest array to CommonCrypto for one call.
-
-`VMSafetyTests` runs about 230,000 random programs per run through the interpreter, the kernel tier and loop actions, with random jumps, slots, locals, operand counts and frame sizes, and checks that each one finishes or is rejected.
+The interpreter is `rust/runtime/src/vm.rs`, in a crate with `#![forbid(unsafe_code)]`. An out-of-range stack, local or operand read yields `null` or ends the evaluation with an error instead of touching memory. Calls are limited to depth 32 (96 for tail calls), and every evaluation has a step budget (100,000 steps; 4,000,000 in app documents). `loomc fuzz --targets runtime` compiles random documents and drives them in this runtime; `loomc fuzz --targets vm` runs random programs through the evaluator of the compiler (`rust/compiler/src/vm.rs`).
 
 ## Physics, 2D, game and 3D
 
@@ -56,9 +50,9 @@ The worlds of 2D and 3D are Rust crates (`rust/physics-2d`, `rust/physics`). The
 
 Untrusted values reach these loops only through admission points that check or clamp them, and the structures the loops read are built only by the engine:
 
-- **Ids.** Every public call that takes a body, shape or joint id checks it before touching storage: getters with one unsigned compare against the slot count (storage never shrinks and every slot below the count stays initialised), mutating calls with `isValid` (in range and alive), shapes with `isLiveShape`, joints in range and alive. Ids stored inside a world are written by the world from live objects, and destroying a body unlinks its joints, contacts and tree proxies first.
-- **Numbers.** Positions, rotations, velocities, impulses, forces, anchors, axes, shape sizes, densities, joint parameters, query shapes and transforms must be finite and within ±10¹² (`rust/physics-2d/src/admission.rs`, `p3Valid` in `Admission.swift`). World settings are clamped (`P3WorldDef.validated`, `P3Limits.validated`; workers 1…64). `step` takes `dt` in [10⁻⁷, 1] and 1…16 substeps. The 2D solver records the reason for a rejected create.
-- **Geometry.** 2D polygons take at most 256 points and are reduced to at most 8 hull vertices, the fixed per-shape storage the narrow phase uses. 3D hulls are verified in `addPoly` (3…64 vertices, at most 128 faces, every face, plane and edge index in range) before any row is appended. Meshes need `indices.count % 3 == 0` and every index inside the vertex list. Heightfields need exactly `rows × columns` samples (at most 2M), and heights that are not finite or exceed ±10¹² become 0. Shape, contact and geometry-row totals are capped (2²², 2²² and 2²⁴) so `Int32` ids cannot overflow.
+- **Ids.** Every public call that takes a body, shape or joint id checks it before touching storage: bodies with `is_valid` (in range and alive), shapes with `is_live_shape`, joints in range and alive. Ids stored inside a world are written by the world from live objects, and destroying a body unlinks its joints, contacts and tree proxies first.
+- **Numbers.** Positions, rotations, velocities, impulses, forces, anchors, axes, shape sizes, densities, joint parameters, query shapes and transforms must be finite and within ±10¹² (`rust/physics-2d/src/admission.rs`, `rust/physics/src/admission.rs`). World settings are clamped (`WorldDef::validated`, `Limits::validated`; workers 1…64). `step` takes `dt` in [10⁻⁷, 1] and 1…16 substeps. The 2D solver records the reason for a rejected create.
+- **Geometry.** 2D polygons take at most 256 points and are reduced to at most 8 hull vertices, the fixed per-shape storage the narrow phase uses. 3D hulls are verified in `add_poly` (3…64 vertices, at most 128 faces, every face, plane and edge index in range) before any row is appended. Meshes need `indices.count % 3 == 0` and every index inside the vertex list. Heightfields need exactly `rows × columns` samples (at most 2M), and heights that are not finite or exceed ±10¹² become 0. Shape, contact and geometry-row totals are capped (2²², 2²² and 2²⁴) so `Int32` ids cannot overflow.
 - **Collision scratch.** Clipping stops at 128 points, inside the 256-entry scratch; SAT reads at most 64 vertices and 128 faces; traversal stacks push only while two more entries fit in 256.
 - **Game data.** Tilemaps are used only with 1…4096 tiles per side, at most 1M cells, 16 layers and 32 tilesets, and only layers whose gid count equals `width × height`; regions are clipped to the map. `GridPathfinder` of `rust/game` requires `blocked.count == width × height` and range-checks both ends. Gid streams are decoded with plain `Data` indexing. Atlas rects are computed with overflow checks and checked against the image before cropping.
 - **Rendering.** Mesh uploads check every index against the vertex count and index counts against the buffer length (`rust/model-payload`). Panel textures and drawables are limited to 1…16,384 pixels per side and the trust's texture cap before any conversion to `Int`. Each frame checks instance and bone counts against the actual `MTLBuffer` lengths before writing. Particle buffers are made for the live instance count of each frame. Model uploads check that the source contains exactly four bytes per pixel. Panels check width, height, stride and allocation size and keep the surface locked during drawing.
@@ -107,15 +101,14 @@ A host has inputs of its own that never reach the engine's parsers: its own JSON
 | Test | What it covers |
 |---|---|
 | `loomc fuzz` | Child-process fuzzing of `decoder`, `compiler`, `vm`, `runtime`, `json`, `regex`, `date`, `modelPayload`, `audioPayload`, `gltf`, `shader`, `spelling`, `zstandard`, `soundFile` and `aseprite`; the input and seed of every crash or hang are saved ([security.md](security.md#fuzzing)) |
-| `FuzzTests`; `ModelWireTests`, `cargo test -p loom-audio-payload -p loom-gltf` | Fixed slices of the decoder, compiler, VM, runtime, JSON, regex and date targets plus saved regressions; mutation fuzzing of the model, glTF and audio decoders |
-| `VMSafetyTests` | About 230,000 random programs per run through the interpreter, the kernel tier and loop actions |
+| `cargo test -p loom-tools fuzz`, `cargo test -p loom-audio-payload -p loom-gltf` | Fixed inputs of the fuzz targets and saved regressions; mutation fuzzing of the glTF and audio decoders |
 | `world_fuzz.rs`, `admission_fuzz.rs` | Boundary cases of 3D physics, tilemaps, sprites and navigation |
 | `LoomAssetTests` | Archive, metadata, CMS record and flat-value round trips; CMS messages with wrong parts, Wycheproof signature vectors and, on macOS, a comparison with the system CMS decoder; mutation fuzzing of the archive reader, the JSON parser and the reply decoders; duplicate paths and keys; main-thread and missing-connection refusal; watchdog termination |
 
-The test suites in this table and the list-stability fuzzer (`ListStabilityFuzzTests`) pass under AddressSanitizer without diagnostics. `loomc fuzz` runs on a Release build; a ten-minute run generates about 3.8 million cases across the ten targets.
+`loomc fuzz` runs on a Release build.
 
 ```sh
-swift test --sanitize=address --scratch-path .build-asan --filter 'FuzzTests|VMSafetyTests|LoomAssetTests|LoomGLTFTests|ModelWireTests'
+swift test --sanitize=address --scratch-path .build-asan --filter 'LoomAssetTests|LoomGLTFTests'
 loomc fuzz --seconds 600 --seed 12345 --out /tmp/loom-fuzz
 ```
 
@@ -123,7 +116,7 @@ Fuzzing is evidence, not proof: the boundary is the Swift code of the checks on 
 
 ## Rules for new code
 
-- Keep document execution free of unsafe APIs: the compiler, the decoder, the interpreter, kernels, the runtime, the standard library and anything that indexes with a document value. Use arrays, `ContiguousArray`, `Span` and checked subscripts.
+- Keep document execution free of unsafe APIs: the compiler, the decoder, the interpreter, the runtime, the standard library and anything that indexes with a document value. Use arrays, `ContiguousArray`, `Span` and checked subscripts.
 - Use raw pointers only over storage the engine allocates and indexes, with an admission check at every public entry, a fuzz case that targets that entry, and an AddressSanitizer run.
 - Never add `@exclusivity(unchecked)`, `-enforce-exclusivity=unchecked`, `unsafeFlags` or `-Ounchecked`.
 - Parse a new untrusted format in a sandboxed helper that returns a bounded, flat record, and validate the record again in the host.
