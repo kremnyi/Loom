@@ -228,7 +228,10 @@ impl SceneDrawing {
             if has_gradients && let Step::Group { end, .. } = step {
                 group_ends.push(end as usize);
             }
-            drawing.mark_whole(layout.is_some_and(|layout| !layout.is_fractional(item.element)));
+            let whole = layout.is_some_and(|layout| !layout.is_fractional(item.element));
+            if whole != drawing.is_whole {
+                drawing.mark_whole(whole);
+            }
             if has_groups && joined.binary_search(&at).is_err() {
                 while scene
                     .glass_groups

@@ -16280,13 +16280,18 @@ fn software_chart_draws_the_prepared_plot_and_labels() {
                 step: Step::Fill { shell: Shell { frame, radii: [0.; 4], smooth: false }, color: [1.; 4] }, ..*cmd
             };
             let mut neighbors = Scene::default();
-            neighbors.commands = vec![fill, *cmd, fill];
-            let mixed = SceneDrawing::new(&neighbors, frame, runtime.resources, snap.display).unwrap();
-            let whole = mixed.list().whole;
-            let (first, rest) = whole.quads.split_first().unwrap();
-            let (last, chart) = rest.split_last().unwrap();
-            assert!(*first && *last && !chart.iter().any(|&v| v));
-            assert!(!whole.layers.iter().any(|&v| v));
+            for count in [1, 3] {
+                neighbors.commands = vec![fill; count * 2 + 1];
+                neighbors.commands[count] = *cmd;
+                let mixed = SceneDrawing::new(&neighbors, frame, runtime.resources, snap.display).unwrap();
+                let list = mixed.list();
+                assert_eq!(list.whole.quads.len(), list.quads.len());
+                let (first, rest) = list.whole.quads.split_at(count);
+                let (chart, last) = rest.split_at(rest.len() - count);
+                assert!(first.iter().chain(last).all(|&v| v));
+                assert!(!chart.iter().any(|&v| v));
+                assert!(!list.whole.layers.iter().any(|&v| v));
+            }
         }
     }
 }
