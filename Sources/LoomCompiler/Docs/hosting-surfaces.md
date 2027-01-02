@@ -98,7 +98,7 @@ The shared container stacks members in document order, in Liquid Glass and in th
 - Coincident native shapes with ambiguous layer matches keep local control feedback and skip the pooled glass transform. A shape that joins mid-press starts unpressed. An appearance replacement replays the held press when the new ghost resolves to a native layer.
   Placement while held retains the current press transform until the next press event, which uses the held frame and anchor if a delayed placement is pending.
 - Placement in blending groups uses group coordinates aligned to whole device pixels. A joining member starts at the displayed position and bounds and follows an active geometry animation on the member or an ancestor below the group. Joining ignores running transform animations. Later geometry changes follow a newly started position or bounds curve, including its delay.
-  An animated `.offset` translation goes through `renderMotion` and places the glass immediately at the model frame. An interrupted placement restarts at the displayed glass frame. Structural row motion, additive residuals, and non-unit layer or animation speeds use immediate placement.
+  An animated `.offset` translation places the glass immediately at the model frame. An interrupted placement restarts at the displayed glass frame. Structural row motion, additive residuals, and non-unit layer or animation speeds use immediate placement.
   When multiple eligible geometry curves run together, the placement uses the one with the latest end time.
 - A placement that follows a Core Animation spring uses the cubic Bézier (0.5, 1.133, 1, 1) over the spring response `2π·sqrt(mass/stiffness)`. Non-merging mode always uses 0.22 s ease-out for animated placements.
 
@@ -162,7 +162,7 @@ The view keeps the function, so capture the host weakly. Scrolls inside the docu
   `LoomPictureDrawing.Page.prepare(…, fonts:)` overrides theme fonts by style name, as `LoomTheme.nativeFonts` does) and `gradient` (linear by `angle` or `start`/`end`, and `radial`, with `stops`).
 - In context ink, a solid Circle or Rect with `.blend("destinationOut")` punches out earlier paint using its fill alpha. Use this on an isolated bitmap when the cut must cross overlapping fills.
 - Pass a dictionary of decoded frames to `prepare(state:size:theme:images:)`. An `Image` or image mask can refer to a key for the current render without entering the shared icon cache. Reusing a name for another frame replaces it.
-- For intrinsic artwork, pass `CGFloat.infinity` on each unconstrained axis to `LoomPictureDrawing.Page.prepare`. Read `size` or call `renderedImage(scale:colorSpace:)` for a bounded bitmap. In context ink, `.lineLimit(1)` uses the whole-point single-line box, baseline and truncation of `TextSystem.prepareSingleLine` and honours `.textAlign`.
+- For intrinsic artwork, pass `CGFloat.infinity` on each unconstrained axis to `LoomPictureDrawing.Page.prepare`. Read `size` or call `renderedImage(scale:colorSpace:)` for a bounded bitmap. In context ink, `.lineLimit(1)` uses a whole-point single-line box with its baseline and truncation and honours `.textAlign`.
   `.smoothFonts()` preserves Retina font smoothing, including for colour glyphs.
 - Masks: `mask { views }` by the subtree's alpha (a gradient `Rect` fades text out), `mask("circle")`, `mask("capsule")`, `mask(path:)` and `mask(image:)`.
 - `Image` from theme images or SF Symbols in every content mode but slicing, with `tint` and `cornerRadius`; a name only a `LoomImageSource` handles draws nothing.
@@ -174,7 +174,7 @@ The view keeps the function, so capture the host weakly. Scrolls inside the docu
   For a bare context (a layer's `draw(in:)`, a bitmap context, a host text decoration) call `draw(in: context, dirtyRect: rect, flipped: isFlipped)` on `LoomPictureDrawing.Page` or `LoomContextPaint`: it installs an `NSGraphicsContext` for the duration of the draw, so AppKit fills and text land in that context.
   Pass `flipped: true` when the context's CTM already runs top-down (as in a flipped view or a layer with `isGeometryFlipped`); the CTM itself is left to the caller.
 
-Use `LoomDocumentLayer` to mount a layer and call `draw(in:)` directly. Assign a `LoomLayerHost` to `host`. The layer holds the live subtree. Explicit drawing renders it into a top-left context.
+Create a `LoomLayerHost` and add its `layer` to your layer tree. The layer holds the live subtree. `LoomLayerSnapshot.render(host, in: context)` draws it into a top-left context.
 For image-only APIs use `LoomLayerSnapshot.image(of: host)` at the host's backing scale. Set `sizesToFit` before the first update for intrinsic artwork sizing.
 
 Use `view.artworkImage(source:scale:)` for a bitmap of a named, laid-out element at the display scale. It renders the element and its descendants in isolation, including single-line text kerning. Put zero opacity on an enclosing stack to keep a source offscreen. Unsupported paint operations or out-of-range allocations return nil.
