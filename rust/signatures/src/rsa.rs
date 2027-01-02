@@ -18,23 +18,35 @@ fn check(signature: &[u8], digest: &[u8; 32], modulus: &[u8], exponent: &[u8]) -
     {
         return None;
     }
-    let (mut words, mut power) = (vec![0; size.div_ceil(8)], [0]);
-    let (mut value, mut expected) = (words.clone(), words.clone());
+    let count = size.div_ceil(8);
+    let (mut words, mut power) = (vec![0; count], [0]);
+    let (mut value, mut expected) = (vec![0; count], vec![0; count]);
     read(modulus, &mut words)?;
     read(signature, &mut value)?;
     read(exponent, &mut power)?;
     if power == [1] || !is_less(&value, &words) {
         return None;
     }
-    let mut block = vec![0xff; size];
+    fill_padded(size, digest, &mut expected);
+    let ring = Modulus::plain(words)?;
+    let mut wide_buf = [0u64; 256];
+    let wide = &mut wide_buf[..count * 2];
+    let mut half = ring.power_with(&shifted(value.clone(), &ring.words), power[0] >> 1, wide);
+    let mut squared_buf = [0u64; 128];
+    let squared = &mut squared_buf[..count];
+    ring.square_into(&half, squared, wide);
+    ring.multiply_into(squared, &value, &mut half);
+    Some(half == expected)
+}
+
+fn fill_padded(size: usize, digest: &[u8; 32], expected: &mut [u64]) {
+    let mut block = [0xffu8; 1024];
+    let block = &mut block[..size];
     block[..2].copy_from_slice(&[0, 1]);
     block[size - 52] = 0;
     block[size - 51..size - 32].copy_from_slice(&DIGEST_INFO);
     block[size - 32..].copy_from_slice(digest);
-    read(&block, &mut expected)?;
-    let ring = Modulus::plain(words)?;
-    let half = ring.power(&shifted(value.clone(), &ring.words), power[0] >> 1);
-    Some(ring.multiply(&ring.multiply(&half, &half), &value) == expected)
+    let _ = read(block, expected);
 }
 
 fn shifted(mut rest: Vec<u64>, words: &[u64]) -> Vec<u64> {
@@ -42,11 +54,21 @@ fn shifted(mut rest: Vec<u64>, words: &[u64]) -> Vec<u64> {
     let shift = words[count - 1].leading_zeros();
     let top =
         |high: u64, low: u64| ((u128::from(high) << 64 | u128::from(low)) << shift >> 64) as u64;
-    let divisor = u128::from(top(words[count - 1], words[count - 2])) + 1;
+    let d = top(words[count - 1], words[count - 2]);
+    let reciprocal = d.checked_add(1).map(|divisor| {
+        let num = (u128::from(u64::MAX - divisor) << 64) | u128::from(u64::MAX);
+        (num / u128::from(divisor)) as u64
+    });
     for _ in 0..count {
         let high = top(rest[count - 1], rest[count - 2]);
         let low = top(rest[count - 2], rest[count - 3]);
-        let digit = ((u128::from(high) << 64 | u128::from(low)) / divisor) as u64;
+        let digit = match reciprocal {
+            Some(rec) => {
+                let u = u128::from(high) << 64 | u128::from(low);
+                ((u128::from(high) * u128::from(rec) + u) >> 64) as u64
+            }
+            None => high,
+        };
         let (mut borrow, mut previous) = (0, 0);
         for (word, &limb) in rest.iter_mut().zip(words) {
             let part = u128::from(digit) * u128::from(limb) + u128::from(borrow);
