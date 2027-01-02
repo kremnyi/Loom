@@ -234,7 +234,8 @@ extension LoomPageLayers {
                 guard keepsText || !box.emojis.isEmpty || !box.spoilers.isEmpty && !revealed else { return ink }
                 return LoomMacTextMedia(ink, box.size, box.key.smooth && box.key.host == nil) { [weak self] layer, kept, origin in
                     var media = kept as? LoomInlineEmoji ?? (keepsText ? LoomMorphingText() : LoomInlineEmoji())
-                    if keepsText != (media is LoomMorphingText) { media.removeAll(); media = keepsText ? LoomMorphingText() : LoomInlineEmoji() }
+                    if keepsText != (media is LoomMorphingText) { let paint = media.paint; media.removeAll(); media = keepsText ? LoomMorphingText() : LoomInlineEmoji(); media.paint = paint }
+                    media.keep(LoomMacKeptPaint(layer))
                     let plain = media.isEmpty
                     if !plain || !box.emojis.isEmpty || !keepsText { media.host(box, in: layer, at: origin, renderer: self, tint: color, revealed: revealed) }
                     if let self, !revealed && !box.spoilers.isEmpty { TextLayer.placeDust(&media.covers, in: layer, box: box, at: origin, color: color, renderer: self) }

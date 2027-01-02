@@ -23,6 +23,7 @@ class LoomInlineEmoji {
     private(set) weak var parent: LoomPlatformLayer?
     private var slots: [Slot] = []
     var covers: [LoomDustLayer] = []
+    var paint: Any?
     private var bounds = CGRect.null
 
     var isEmpty: Bool { slots.isEmpty }

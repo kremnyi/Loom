@@ -298,3 +298,12 @@ final class LoomMorphingText: LoomInlineEmoji {
         super.removeAll()
     }
 }
+
+extension LoomInlineEmoji {
+    func keep(_ next: Any?) {
+        func layers(_ paint: Any?) -> [CALayer] { (paint as? (LiveTextLayer, TextBox)).map { [$0.0] } ?? (paint as? PaintedText)?.bands ?? [] }
+        let shown = layers(next)
+        for old in layers(paint) where !shown.contains(where: { $0 === old }) { old.removeFromSuperlayer() }
+        paint = next
+    }
+}
