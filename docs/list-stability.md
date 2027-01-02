@@ -147,35 +147,30 @@ Chat-like scroll views open at the bottom, place short content at the bottom, an
 
 ## Testing
 
-`Tests/LoomUITests/ListStabilityHarness.swift` (with `ListStabilityFuzzTests.swift`) is a seeded, headless fuzz harness. It runs `LoomView.content` on a fake clock (`speed = 0`, `timeOffset = t`, frames of 1/120 s, finished animations removed as Core Animation would).
+`rust/bridge/tests/layouts/stability.rs` (`keyed_rows_survive_seeded_edits_and_scrolls`) is a seeded, headless fuzz test. It drives the Rust page on a fake clock with frames of 1/120 s.
 
 | Stream | What it drives |
 |---|---|
-| top-anchored | spacing 0 or 4, with or without sticky headers |
+| top | spacing 0 or 4, with or without sticky headers |
 | chat | bottom-anchored |
-| streaming chat | a reply growing every few frames, typing rows, widgets that appear, resize and disappear, scroll-to-bottom overlapping updates, user pans, load-more at the top |
-| open at anchor | measurements and page loads around a held row |
-| elastic | drags past either edge with updates landing mid-gesture, also with hosted views that follow scrolling |
-| trace replay | recorded `loom-list-trace/1` traces in `Tests/Fixtures/` |
+| aichat | a reply growing, typing rows, widgets that appear, resize and disappear, scroll to bottom, user pans, load-more at the top |
+| open | measurements and page loads around a held row |
+| elastic, elastic-responsive | drags past either edge with updates landing mid-gesture |
 
-Random operations: inserts, deletes, moves and resizes above, inside and below the viewport; same-key replaces and width changes; pans and flings with updates landing mid-fling; several updates within one frame; reveal and scroll-to-bottom.
+Invariants:
 
-Invariants, all at 0.5 pt:
+- An update keeps the list at the edge it was at. Elsewhere, away from a scroll in flight and a held row, one anchor row keeps its place.
+- A pan moves every visible row that is not sticky by the finger distance.
+- A held row stays at its target.
+- Row offsets follow from the heights and the spacing, a realised row's frame matches its offset and height, no row in the viewport is missing and the pinned header is at its pin.
 
-- At the instant of an animated update, every visible row keeps its presented y.
-- The anchor's model y does not change, the update adds no motion to it, and at rest its presented y equals the model.
-- A pan or fling event moves every visible row by exactly the finger delta; during a fling the anchor's per-frame motion equals the momentum delta.
-- Idle passes never move a visible row.
-- Every realised layer's model frame equals its element's frame, and every element frame equals its row offset.
-- At rest: presentation equals the model, there are no gaps or overlaps, no row in the viewport is missing, the pinned header is at its pin and no other layer has a sticky z order, and the bottom pin holds.
-- Frame 0 of an open-at-anchor already shows the row at its target.
-
-Trace replay groups events with the same `t_ms` into one update (animated if any event is), spreads `scroll` events over `duration_ms` at 120 Hz with fling deltas decaying by 0.9 per frame, and maps `scroll_to_bottom` to `scroll(_:toOffset:animated:)`. `pinned_bottom` windows are suspended while a user scroll has left the bottom; `reading_anchor` windows hold a position with `setScrollPosition` for their duration.
+The recorded `loom-list-trace/1` traces (`Tests/Fixtures/ai-chat-*.json`) are replayed by `ai_chat_traces_replay_one_list_update_per_timestamp` in `rust/bridge/tests/layouts/edits.rs`. It groups events with the same `t_ms` into one update (animated if any event is), spreads `scroll` events over `duration_ms` at 120 Hz with fling deltas decaying by 0.9 per frame, and scrolls to the end for `scroll_to_bottom`. `pinned_bottom` windows are suspended while a user scroll has left the bottom; `reading_anchor` windows hold a row for their duration.
 
 ```sh
-swift test --filter ListStabilityFuzzTests
-LIST_FUZZ_SEEDS=2000 LIST_FUZZ_STEPS=200 swift test --filter ListStabilityFuzzTests
-LIST_DEBUG=<top|chat|aichat|open|elastic>:<seed> swift test --filter ListStabilityDebugTests/testDebugStream
+cd rust
+cargo test -p loom-bridge --test layouts keyed_row
+LIST_FUZZ_SEEDS=2000 LIST_FUZZ_STEPS=200 cargo test --release -p loom-bridge --test layouts keyed_rows_survive
+cargo test -p loom-bridge --test layouts ai_chat_traces
 ```
 
-Nearby seeds share long stretches of operations, so when a run fails, count distinct failure classes rather than failing seeds.
+`LIST_FUZZ_SEED` sets the first seed. Nearby seeds share long stretches of operations, so when a run fails, count distinct failure classes rather than failing seeds.
