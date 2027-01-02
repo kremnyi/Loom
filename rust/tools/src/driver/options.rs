@@ -136,7 +136,11 @@ impl Options {
                 }
                 "--fixture" => options.is_fixture = true,
                 _ => {
-                    let value = rest.next().ok_or_else(|| format!("{option} needs a value\n{USAGE}"))?;
+                    let is_capture = matches!(option, "--shot" | "--tree");
+                    let value = rest
+                        .next()
+                        .filter(|value| !is_capture || !value.starts_with("--"))
+                        .ok_or_else(|| format!("{option} needs a value\n{USAGE}"))?;
                     options.take(option, value)?;
                 }
             }
@@ -462,6 +466,28 @@ mod tests {
         }
         assert_eq!(parse(&["--theme", "Palette.JSON"]).unwrap().theme, Some("Palette.JSON".into()));
         assert_eq!(parse(&["--theme", "My Palette.JsOn:Custom"]).unwrap().theme, Some("My Palette.JsOn".into()));
+    }
+
+    #[test]
+    fn capture_paths_do_not_consume_options() {
+        for (output, next) in [("--shot", "--tree"), ("--tree", "--shot")] {
+            assert_eq!(
+                parse(&[output, next]).unwrap_err(),
+                format!("{output} needs a value\n{USAGE}")
+            );
+        }
+        let options = parse(&[
+            "--shot",
+            "./--shot.png",
+            "--tree",
+            "./--tree.json",
+            "--type",
+            "--tree",
+        ])
+        .unwrap();
+        assert_eq!(options.shot, Some("./--shot.png".into()));
+        assert_eq!(options.tree, Some("./--tree.json".into()));
+        assert!(matches!(&options.steps[..], [Step::Type(text)] if text == "--tree"));
     }
 
     #[test]
