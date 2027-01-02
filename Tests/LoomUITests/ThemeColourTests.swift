@@ -11,23 +11,6 @@ final class ThemeColourTests: XCTestCase {
         return (s.components ?? []).map { Int(($0 * 255).rounded()) }
     }
 
-    func testColourStringsParse() {
-        XCTAssertEqual(ColorRef(.string("accent")), .token("accent"))
-        XCTAssertEqual(ColorRef(.string("#ff0000")), .rgba(0xff0000ff))
-        XCTAssertEqual(ColorRef(.string("accent@0.12")), .alpha(.token("accent"), 0.12))
-        XCTAssertEqual(ColorRef(.string("#ff0000@0.5")), .rgba(0xff000080))
-        XCTAssertEqual(ColorRef(.string("#ffffff|#1c1c1e")), .themed(.rgba(0xffffffff), .rgba(0x1c1c1eff)))
-        XCTAssertEqual(ColorRef(.string("black@0.5|white@2")), .themed(.alpha(.token("black"), 0.5), .token("white")))
-        XCTAssertNil(ColorRef(.string("a|b|c")))
-        XCTAssertNil(ColorRef(.string("accent@x")))
-        XCTAssertNil(ColorRef(.string("@0.5")))
-        XCTAssertNil(ColorRef(.string(String(repeating: "a", count: 65))))
-        XCTAssertNil(ColorRef(.string("accent@nan")))
-        for s in ["accent@0.12", "#ff000080", "#ffffffff|#1c1c1eff", "black@0.5|white@0.5"] {
-            XCTAssertEqual(ColorRef(.string(s))?.string, s)
-        }
-    }
-
     func testDerivedColourStringsParseAndFollowTheTheme() {
         XCTAssertEqual(ColorRef(.string("accent*0.8")), .shade(.token("accent"), 0.8))
         XCTAssertEqual(ColorRef(.string("accent*0.8@0.5")), .alpha(.shade(.token("accent"), 0.8), 0.5))

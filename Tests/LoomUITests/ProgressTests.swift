@@ -4,24 +4,6 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class ProgressTests: XCTestCase {
-    func view(_ source: String) throws -> LoomMacPageView {
-        return try rendered(source, width: 100, height: 100, encoded: true)
-    }
-
-    func testSliderPlaybackIgnoresASeekOutsideTheIntegerRange() throws {
-        let v = try view("""
-        state seek = 1.0
-        ZStack { Slider(0.5, lineWidth: 4).linear([:]).playback(["duration": 10, "seek": seek]).frame(width: 80, height: 20) }
-        """)
-        for seek in [1e300, -1e300, Double.infinity, Double.nan] {
-            v.runtime.set("seek", .double(seek))
-            v.updateNow()
-            XCTAssertTrue(v.isLive)
-        }
-    }
-}
-
 func linearBarState(_ view: LoomMacPageView, id: String) throws -> (progress: CGFloat, wait: Double) {
     let page = try XCTUnwrap(view.session.handle)
     view.updateNow()

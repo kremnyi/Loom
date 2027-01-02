@@ -827,3 +827,24 @@ fn a_color_is_read_from_its_text() {
     }
     assert!(matches!(Color::parse("é|ü@1"), Some(Pair(pair)) if matches!(*pair, (Token("é"), Token("ü")))));
 }
+
+#[test]
+fn color_strings_parse_and_round_trip_text() {
+    use Color::{Adjust, Pair, Rgba, Token};
+    assert!(matches!(Color::parse("accent"), Some(Token("accent"))));
+    assert!(matches!(Color::parse("#ff0000"), Some(Rgba(0xff00_00ff))));
+    assert!(matches!(Color::parse("accent@0.12"), Some(Adjust(base, Adjustment::Opacity, by)) if by == 0.12 && matches!(*base, Token("accent"))));
+    assert!(matches!(Color::parse("#ff0000@0.5"), Some(Rgba(0xff00_0080))));
+    assert!(matches!(Color::parse("#ffffff|#1c1c1e"), Some(Pair(pair)) if matches!(*pair, (Rgba(0xffff_ffff), Rgba(0x1c1c_1eff)))));
+    assert!(matches!(
+        Color::parse("black@0.5|white@2"),
+        Some(Pair(pair)) if matches!(pair.0, Adjust(ref base, Adjustment::Opacity, by) if by == 0.5 && matches!(**base, Token("black"))) && matches!(pair.1, Token("white"))
+    ));
+    let long = "a".repeat(65);
+    for text in ["a|b|c", "accent@x", "@0.5", long.as_str(), "accent@nan"] {
+        assert!(Color::parse(text).is_none(), "{text}");
+    }
+    for text in ["accent@0.12", "#ff000080", "#ffffffff|#1c1c1eff", "black@0.5|white@0.5"] {
+        assert_eq!(written(Color::parse(text).unwrap()), text);
+    }
+}

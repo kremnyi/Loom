@@ -691,3 +691,43 @@ fn a_playing_bar_paints_the_buffered_range_at_the_media_time() {
     let picture = screen.picture();
     assert_eq!(picture.pixels[38 * picture.width + 120], [255, 0, 0, 255]);
 }
+
+#[test]
+fn scrub_works_while_a_field_has_focus_and_playback_ignores_non_integer_seek() {
+    use loom_runtime::controls::{Point, batch::Input as Touch};
+    let mut screen = Screen::open(
+        r#"state v = 50.0
+state draft = ""
+state log = []
+VStack(spacing: 10) {
+    TextField(text: $draft).frame(width: 200, height: 24).id("field")
+    Slider(value: $v, min: 0, max: 100, lineWidth: 3).linear(["live": false]).onScrub { log.append(phase) }.frame(width: 200, height: 20).id("s")
+}"#,
+        surface(400., 200.),
+    );
+    let field = screen.place("field");
+    screen.click(field.x + 10., field.y + field.height / 2.);
+    let slider = screen.place("s");
+    let mid_y = slider.y + slider.height / 2.;
+    screen.input(&[Touch::Hover { point: Point { x: slider.x + 40., y: mid_y }, leave_local: None, content_changed: false }]);
+    screen.frame();
+    let log = screen.page.session().values().text(screen.value("log")).unwrap();
+    assert_eq!(log, "[hover]");
+    screen.down(slider.x + 50., mid_y);
+    screen.input(&[Touch::MovePress { point: Point { x: slider.x + 150., y: mid_y }, threshold: 3. }]);
+    assert_eq!(screen.value("v"), loom_runtime::model::Value::Double(50.));
+    screen.up(slider.x + 160., mid_y);
+    screen.frame();
+    let loom_runtime::model::Value::Double(final_v) = screen.value("v") else { panic!() };
+    assert!(near(final_v, 80., 0.5), "{final_v}");
+
+    let mut playback = Screen::open(
+        r#"state seek = 1.0
+ZStack { Slider(0.5, lineWidth: 4).linear([:]).playback(["duration": 10, "seek": seek]).frame(width: 80, height: 20) }"#,
+        surface(100., 100.),
+    );
+    for seek in [1e300, -1e300, f64::INFINITY, f64::NAN] {
+        playback.set("seek", Input::Double(seek));
+        assert!(playback.page.snapshot().is_ok());
+    }
+}

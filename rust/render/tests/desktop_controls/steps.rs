@@ -642,3 +642,16 @@ fn a_held_step_that_still_exists_can_finish_when_other_steps_disappear() {
         assert_eq!(screen.picked(), ["1"], "rtl={rtl}");
     }
 }
+
+#[test]
+fn arrow_keys_step_a_focused_slider_and_clamp_at_zero() {
+    let mut screen = Setup { value: "1", ..Setup::default() }.open();
+    screen.tab();
+    screen.key("right");
+    screen.frame();
+    assert_eq!(screen.value("step"), loom_runtime::model::Value::Int(2));
+    screen.key("left");
+    screen.key("left");
+    screen.frame();
+    assert_eq!(screen.value("step"), loom_runtime::model::Value::Int(0));
+}

@@ -406,3 +406,37 @@ fn a_view_above_the_bar_keeps_the_press() {
     screen.press(RIGHT, 150.);
     assert_eq!(screen.y(), 176.);
 }
+
+#[test]
+fn dragging_the_thumb_reaches_the_bottom_after_an_anchored_list_grows() {
+    use loom_runtime::{layout::box_model::Size, page::Surface};
+    let source = r#"
+state count = 60
+ScrollView {
+    VStack(spacing: 0) {
+        for i in range(count) { Text("Row \(i)").frame(height: 40).fillWidth() }
+    }
+}.anchor(.bottom).id("list")"#;
+    let surface = Surface { viewport: Size { width: 300., height: 400. }, ..square(400.) };
+    let mut screen = Screen::open(source, surface);
+    let max_of = |screen: &Screen| {
+        let snap = screen.page.snapshot().unwrap();
+        let e = snap.layout.element(screen.page.named_instance("list").unwrap() as usize).unwrap();
+        (snap.layout.layout.tree.max_offset(e), snap.layout.layout.tree.content(e).height)
+    };
+    let (old_max, _) = max_of(&screen);
+    let id = screen.page.session().instances()[screen.page.named_instance("list").unwrap() as usize].identity;
+    screen.page.scroll_by_key(id, old_max / 2. - screen.y(), false).unwrap();
+    screen.frame();
+    let x = 295.;
+    screen.press(x, 200.);
+    screen.set("count", Input::Int(120));
+    let (new_max, content_height) = max_of(&screen);
+    assert!(new_max > old_max);
+    let knob = Indicator::knobs(screen.page.indicator_style(), [300., 400.], content_height, new_max, 1., [0., 0.], [0., 0.]).unwrap()[0].0;
+    let end_y = knob[1] + knob[3] / 2.;
+    screen.drag(x, end_y);
+    screen.frame();
+    assert!(near(screen.y(), new_max, 1.), "{} vs {new_max}", screen.y());
+    screen.release(x, end_y);
+}

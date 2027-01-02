@@ -481,3 +481,61 @@ fn a_pull_to_refresh_reads_the_offset() {
     assert_eq!(edge.y(), 0.);
     assert!(edge.screen.take().is_empty());
 }
+
+#[test]
+fn elastic_leading_strip_stretches_bounces_back_and_respects_host_none() {
+    use desktop_input::Host;
+    use loom_runtime::{layout::box_model::Size, page::Surface, session::Event};
+    let source = r#"
+ScrollView {
+    VStack(spacing: 0) {
+        Rect().frame(height: 300).fillWidth()
+        ScrollView(.horizontal, wheel: "horizontal") {
+            for i in range(12) key i { Rect().frame(width: 90, height: 74).background(.card).id("t\(i)") }
+        }.id("strip").elastic("leading")
+        Rect().frame(height: 400).fillWidth()
+    }
+}"#;
+    let surface = Surface { viewport: Size { width: 300., height: 400. }, host_row_tracks: true, host_window_input: true, ..square(400.) };
+    let mut screen = Screen::open(source, surface);
+    let on_strip = at(150., 330.);
+    let strip = screen.page.named_instance("strip").unwrap();
+    let last = {
+        let snap = screen.page.snapshot().unwrap();
+        let e = snap.layout.element(strip as usize).unwrap();
+        snap.layout.layout.tree.content(e).width - snap.layout.layout.tree.n(e).frame.width
+    };
+    assert!(last > 500., "{last}");
+    let wheel = |screen: &mut Screen, dx: f64, phase: Phase, bounces: bool| {
+        screen.now += 0.01;
+        screen.input(&[
+            Touch::HostBounces(bounces),
+            Touch::Wheel { point: on_strip, dx, dy: 0., phase, momentum: Phase::None, precise: true, modifiers: 0, inverted: false },
+        ]);
+        screen.frame();
+    };
+    wheel(&mut screen, -30., Phase::Began, true);
+    assert_eq!(screen.offset("strip").x, 30.);
+    wheel(&mut screen, 30., Phase::Changed, true);
+    for _ in 0..4 {
+        wheel(&mut screen, 100., Phase::Changed, true);
+    }
+    let stretched = screen.offset("strip").x;
+    assert!(stretched < -5., "{stretched}");
+    screen.page.step(&[Event::Refresh], &[], screen.surface, &mut Host).unwrap();
+    screen.frame();
+    assert_eq!(screen.offset("strip").x, stretched);
+    wheel(&mut screen, 0., Phase::Ended, true);
+    assert!(screen.offset("strip").x < 0.);
+    screen.input(&[Touch::CancelScroll, Touch::ScrollBy { instance: strip, distance: 0. }]);
+    screen.frame();
+    assert_eq!(screen.offset("strip").x, 0.);
+    screen.input(&[Touch::ScrollBy { instance: strip, distance: last }]);
+    screen.frame();
+    wheel(&mut screen, -80., Phase::Began, true);
+    assert_eq!(screen.offset("strip").x, last);
+    screen.input(&[Touch::ScrollBy { instance: strip, distance: -last }]);
+    screen.frame();
+    wheel(&mut screen, 80., Phase::Began, false);
+    assert_eq!(screen.offset("strip").x, 0.);
+}

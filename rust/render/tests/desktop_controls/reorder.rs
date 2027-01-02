@@ -687,3 +687,55 @@ fn a_held_row_waits_for_its_time_and_escape_ends_the_wait() {
     assert!(screen.key("escape"));
     assert!(!screen.page.is_reordering());
 }
+
+#[test]
+fn idle_cancel_row_updates_and_empty_conditional_row_during_reorder() {
+    let mut plain = Screen::open(r#"
+        state rows = ["a", "b", "c"]
+        VStack(spacing: 0) {
+            for row in rows key row {
+                Rect().frame(height: 40).fillWidth().background(.accent).id(row).onTap { emit("tap", row) }
+            }.onMove { emit("move", from, to) }
+        }
+    "#, surface(200., 120.));
+    assert!(!plain.page.is_reordering());
+    plain.down(20., 20.);
+    assert!(plain.page.is_reordering());
+    plain.up(20., 20.);
+    assert_eq!(plain.take(), ["tap a"]);
+    assert!(!plain.page.is_reordering());
+    plain.down(20., 20.);
+    assert!(plain.page.is_reordering());
+    plain.input(&[Touch::CancelPress]);
+    assert!(!plain.page.is_reordering());
+
+    plain.down(20., 20.);
+    plain.pull(20., 70.);
+    assert!(plain.page.is_reordering());
+    plain.list("rows", &["z"]);
+    assert!(!plain.page.is_reordering());
+
+    plain.list("rows", &["a", "b", "c"]);
+    plain.down(20., 20.);
+    plain.pull(20., 70.);
+    plain.pull(20., 65.);
+    plain.list("rows", &["x", "a", "b", "c"]);
+    assert!(!plain.page.is_reordering());
+    plain.up(20., 65.);
+    assert!(plain.take().is_empty());
+
+    let mut conditional = Screen::open(r#"
+        state rows = ["a", "x", "b", "c"]
+        VStack(spacing: 0) {
+            for row in rows key row {
+                if row != "x" { Rect().frame(height: 40).fillWidth().background(.accent).id(row) }
+            }.onMove { emit("move", from, to) }
+        }
+    "#, surface(200., 120.));
+    conditional.down(20., 20.);
+    conditional.pull(20., 70.);
+    conditional.pull(20., 100.);
+    assert!(conditional.lifts());
+    conditional.drop_at(20., 100.);
+    assert_eq!(conditional.take(), ["move 0 3"]);
+}

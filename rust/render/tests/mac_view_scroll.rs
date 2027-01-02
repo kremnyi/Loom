@@ -874,3 +874,32 @@ fn each_list_keeps_its_anchor_until_its_own_scroll() {
         }
     }
 }
+
+#[test]
+fn strip_wheel_routes_vertical_to_list_and_horizontal_to_strip() {
+    use desktop_input::Wheel;
+    use loom_runtime::controls::wheel::Phase;
+    let source = r#"
+ScrollView {
+    VStack(spacing: 0) {
+        Rect().frame(height: 300).fillWidth()
+        ScrollView(.horizontal, wheel: "horizontal") {
+            for i in range(12) key i { Rect().frame(width: 90, height: 74).background(.card).id("t\(i)") }
+        }.id("strip")
+        Rect().frame(height: 400).fillWidth()
+    }
+}.id("page")"#;
+    let surface = Surface { host_row_tracks: true, host_window_input: true, ..size(300., 400.) };
+    let on_strip = at(150., 330.);
+
+    let mut screen = Screen::open(source, surface);
+    screen.turn(Wheel { point: on_strip, delta: at(0., -40.), precise: true, phase: Phase::None, momentum: Phase::None });
+    assert_eq!(screen.offset("strip").x, 0.);
+    assert_eq!(screen.offset("page").y, 40.);
+    screen.now += 0.3;
+    screen.turn(Wheel { point: on_strip, delta: at(-30., 0.), precise: true, phase: Phase::None, momentum: Phase::None });
+    assert_eq!(screen.offset("strip").x, 30.);
+    assert_eq!(screen.offset("page").y, 40.);
+    screen.turn(Wheel { point: on_strip, delta: at(-50., -10.), precise: true, phase: Phase::None, momentum: Phase::None });
+    assert_eq!(screen.offset("strip").x, 80.);
+}

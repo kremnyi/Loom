@@ -64,27 +64,6 @@ final class ScrollIndicatorsTests: VisibleWindowTestCase {
         assertIndicator(view, width: nil)
     }
 
-    func testDraggingTheThumbReachesTheBottomAfterTheListGrows() throws {
-        let view = try make(".anchor(.bottom)")
-        let scroll = try XCTUnwrap(view.firstScroll())
-        view.scroll(scroll, toOffset: scroll.maxScrollOffset / 2, animated: false)
-        let x = view.bounds.maxX - 5
-        let start = try XCTUnwrap(view.pageRect(id: "list"))
-        view.mouseDown(with: event(view, .leftMouseDown, CGPoint(x: x, y: start.midY)))
-
-        let oldMaximum = scroll.maxScrollOffset
-        view.runtime.set("count", .int(120))
-        view.updateNow()
-        XCTAssertGreaterThan(scroll.maxScrollOffset, oldMaximum)
-
-        var knobs = view.session.handle?.observe([.string("barKnobs"), .double(300), .double(400), .double(scroll.contentSize.height), .double(scroll.maxScrollOffset), .double(view.text.scale), .int(0), .int(0), .int(0), .int(0)])
-        let end = try XCTUnwrap(knobs?.rect())
-        view.mouseDragged(with: event(view, .leftMouseDragged, CGPoint(x: x, y: end.midY)))
-        view.updateNow()
-        XCTAssertEqual(scroll.scrollOffset.y, scroll.maxScrollOffset, accuracy: 1)
-        view.mouseUp(with: event(view, .leftMouseUp, CGPoint(x: x, y: end.midY)))
-    }
-
     func testTheIndicatorFollowsAStateToggle() throws {
         let view = try make(".scrollIndicators(shown)")
         let scroll = try XCTUnwrap(view.firstScroll())

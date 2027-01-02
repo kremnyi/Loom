@@ -39,20 +39,6 @@ final class ReorderActivityTests: LoomUITestCase {
         return view
     }
 
-    func testIdlePendingCancelAndUnclaimedRelease() throws {
-        let view = try view()
-        XCTAssertEqual(view.session.handle?.motion.map { $0.flags & 32 != 0 }, false)
-        press(view)
-        XCTAssertTrue(view.session.handle?.motion.map { $0.flags & 32 != 0 } == true)
-        send(.leftMouseUp, to: view, point, at: 0)
-        XCTAssertEqual(events, ["tap:a"])
-        XCTAssertEqual(view.session.handle?.motion.map { $0.flags & 32 != 0 }, false)
-        press(view)
-        XCTAssertTrue(view.session.handle?.motion.map { $0.flags & 32 != 0 } == true)
-        view.dropPress()
-        XCTAssertEqual(view.session.handle?.motion.map { $0.flags & 32 != 0 }, false)
-    }
-
     func testARowDragsWhenPointerLockDeclinesItsPress() throws {
         for look in [true, false] {
             let source = Self.source.replacingOccurrences(of: ".id(row)", with: #".id(row).onPress { if pressed { emit("began") } else { emit("ended") } }"#)
@@ -102,59 +88,6 @@ final class ReorderActivityTests: LoomUITestCase {
         view.update(context: context)
         XCTAssertEqual(view.session.handle?.motion.map { $0.flags & 32 != 0 }, false)
         XCTAssertEqual(events, ["move:0,2"])
-    }
-
-    func testBecomingBusyCancelsAStartedDrag() throws {
-        let view = try view("state pending = false\n" + Self.source + ".busy(pending)")
-        for dragging in [false, true] {
-            view.runtime.set("pending", .bool(false))
-            view.updateNow()
-            press(view)
-            if dragging { drag(view, to: 70) }
-            view.runtime.set("pending", .bool(true))
-            view.updateNow()
-            XCTAssertEqual(view.session.handle?.motion.map { $0.flags & 32 != 0 }, false)
-            send(.leftMouseUp, to: view, point, at: 0)
-        }
-        XCTAssertEqual(events, [])
-    }
-
-    func testARowThatShowsNothingDoesNotStopADrag() throws {
-        let source = """
-        state rows = ["a", "x", "b", "c"]
-        VStack(spacing: 0) {
-            for row in rows key row {
-                if row != "x" { Rect().frame(height: 40).fillWidth().background(.accent).id(row) }
-            }.onMove { emit("move", from, to) }
-        }
-        """
-        let view = try view(source)
-        dragFirstRowDown(view)
-        send(.leftMouseUp, to: view, point, at: 0)
-        view.update(context: LoomUIContext(theme: .dark, localize: { $0 }))
-        XCTAssertEqual(events, ["move:0,3"])
-    }
-
-    func testRemovingActiveRowClearsActivity() throws {
-        let view = try view()
-        press(view)
-        drag(view, to: 70)
-        XCTAssertTrue(view.session.handle?.motion.map { $0.flags & 32 != 0 } == true)
-        view.runtime.set("rows", .list([.string("z")]))
-        view.updateNow()
-        XCTAssertEqual(view.session.handle?.motion.map { $0.flags & 32 != 0 }, false)
-    }
-
-    func testInsertingARowAboveADraggedRowCancelsTheDrag() throws {
-        let view = try view()
-        press(view)
-        drag(view, to: 70)
-        drag(view, to: 65)
-        view.runtime.set("rows", .list([.string("x"), .string("a"), .string("b"), .string("c")]))
-        view.updateNow()
-        XCTAssertEqual(view.session.handle?.motion.map { $0.flags & 32 != 0 }, false)
-        send(.leftMouseUp, to: view, point, at: 0)
-        XCTAssertEqual(events, [])
     }
 
     private func dragFirstRowDown(_ view: LoomMacPageView, to y: CGFloat = 100) {

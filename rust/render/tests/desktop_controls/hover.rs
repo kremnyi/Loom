@@ -314,3 +314,73 @@ fn a_view_that_follows_the_pointer_asks_for_a_frame_at_every_move() {
         assert!(move_asks(&mut screen, 20. + f64::from(i), 20.), "{i}");
     }
 }
+
+fn resting_pointer_emits_hover_on_scroll_and_row_removal() {
+    use loom_runtime::{controls::wheel::Phase as WheelPhase, page::Surface};
+    let check = |expected: Option<&[i64]>, play: &dyn Fn(&mut Screen)| {
+        for look in ["", r##".hoverColor("#ff0000")"##] {
+            let source = format!(
+                r##"state count = 60
+ScrollView {{ List(spacing: 0) {{ for i in range(count) key i {{
+Rect().fill("#204060").frame(height: 40).fillWidth(){look}.onTap {{ count = 2 }}.onHover {{ emit("hover", i, hovering) }}
+}} }} }}.fillWidth().fillHeight()"##
+            );
+            let s = Surface { host_row_tracks: true, host_window_input: true, ..surface(200., 300.) };
+            let mut screen = Screen::open(&source, s);
+            screen.page.set_keeps_hovered(true);
+            screen.page.set_looks_again(true);
+            play(&mut screen);
+            let calls: Vec<String> = screen.take().into_iter().map(|e| e.strip_prefix("hover ").unwrap().to_owned()).collect();
+            let entered: Vec<i64> = calls.iter()
+                .filter_map(|c| c.strip_suffix(" true").and_then(|n| n.parse().ok()))
+                .collect();
+            let mut alternating: Vec<String> = entered.iter().flat_map(|&n| [format!("{n} true"), format!("{n} false")]).collect();
+            alternating.pop();
+            assert_eq!(calls, alternating, "{look}");
+            if let Some(rows) = expected {
+                assert_eq!(entered, rows, "{look}");
+            } else {
+                assert!(entered.len() > 2, "{look}: {calls:?}");
+            }
+        }
+    };
+    let scroll = |screen: &mut Screen, steps: &[f64]| {
+        let mut seq = vec![(0., WheelPhase::Began)];
+        seq.extend(steps.iter().map(|&dy| (-dy, WheelPhase::Changed)));
+        seq.push((0., WheelPhase::Ended));
+        for (dy, phase) in seq {
+            screen.input(&[Touch::Wheel {
+                point: at(100., 100.),
+                dx: 0.,
+                dy,
+                phase,
+                momentum: WheelPhase::None,
+                precise: true,
+                modifiers: 0,
+                inverted: false,
+            }]);
+            screen.now += 0.1;
+            screen.frame();
+        }
+    };
+    let hover = |screen: &mut Screen, x: f64, y: f64| {
+        screen.input(&[Touch::Hover { point: at(x, y), leave_local: LEFT, content_changed: false }]);
+    };
+
+    check(None, &|screen| {
+        hover(screen, 100., 100.);
+        scroll(screen, &[40., 40., -40.]);
+    });
+    check(None, &|screen| {
+        scroll(screen, &[40., 40.]);
+        hover(screen, 100., 100.);
+        scroll(screen, &[40.]);
+        hover(screen, 100., 1.);
+    });
+    check(Some(&[5, 0]), &|screen| {
+        hover(screen, 100., 220.);
+        screen.click(100., 220.);
+        screen.frame();
+        hover(screen, 100., 20.);
+    });
+}

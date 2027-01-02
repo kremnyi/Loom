@@ -1029,3 +1029,75 @@ fn disabling_a_tracked_segment_preserves_the_selection() {
     screen.up(x, y);
     assert_eq!(screen.value("tab"), Value::Int(0));
 }
+
+#[test]
+fn a_clicked_segment_keeps_sliding_when_selection_echoes_and_snaps_when_titles_change() {
+    let selection = |screen: &Screen| {
+        let shown = screen.page.snapshot().unwrap();
+        let (index, frame, moving) = shown.display.drawing().unwrap().strip_selection(screen.segments()).unwrap();
+        (index, frame.unwrap(), moving)
+    };
+    let check_slide = |screen: &mut Screen, index: usize, echo: &dyn Fn(&mut Screen)| {
+        let ctrl = screen.control();
+        let slot = screen.slots()[index];
+        screen.click(ctrl.x + slot.x + slot.width / 2., ctrl.y + slot.y + slot.height / 2.);
+        let start = selection(screen);
+        let target = screen.slots()[index];
+        assert_eq!(start.0, Some(index));
+        assert!(start.2);
+        echo(screen);
+        screen.frame();
+        assert_eq!(selection(screen).1, start.1);
+        screen.frame_at(screen.now + 0.05);
+        let slide = selection(screen);
+        assert_eq!(slide.0, Some(index));
+        assert!(slide.2);
+        let start_mid = start.1.x + start.1.width / 2.;
+        let slide_mid = slide.1.x + slide.1.width / 2.;
+        let target_mid = target.x + target.width / 2.;
+        assert!(slide_mid > start_mid && slide_mid < target_mid, "{start_mid} < {slide_mid} < {target_mid}");
+        assert_eq!(screen.slots()[index], target);
+        target
+    };
+
+    let mut bound = Screen::open(
+        r#"state selected = 1
+VStack(alignment: .leading) {
+    HStack(spacing: 0) {
+        Segments(titles: ["One", "Two", "Three"], selected: selected).onChange { selected = newValue }.id("s")
+    }
+}"#,
+        surface(600., 200.),
+    );
+    check_slide(&mut bound, 2, &|_| {});
+    assert_eq!(bound.value("selected"), Value::Int(2));
+
+    let mut echoed = Screen::open(
+        r#"state selected = 1
+state titles = ["For You", "Apps", "Services", "Add-ons"]
+VStack(alignment: .leading) {
+    HStack(spacing: 0) {
+        Segments(titles: titles, selected: selected, compact: true).onChange { emit("selectTab", newValue) }.id("s")
+        Spacer()
+    }
+}"#,
+        surface(600., 200.),
+    );
+    let target = check_slide(&mut echoed, 3, &|screen| {
+        assert_eq!(screen.take(), ["selectTab 3"]);
+        screen.set("selected", Input::Int(3));
+    });
+    echoed.set(
+        "titles",
+        Input::List(&[
+            Input::Text("For You"),
+            Input::Text("Apps · 12"),
+            Input::Text("Services · 4"),
+            Input::Text("VM Add-ons · 2"),
+        ]),
+    );
+    let moved = selection(&echoed);
+    assert_ne!(moved.1, target);
+    assert_eq!(moved.1, *echoed.slots().last().unwrap());
+    assert!(!moved.2);
+}

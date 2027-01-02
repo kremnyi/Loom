@@ -25,19 +25,6 @@ final class StripWheelTests: XCTestCase {
         return (view, page, try XCTUnwrap(view.element(id: "strip")))
     }
 
-    func testAVerticalGestureOverTheStripScrollsTheListAndAHorizontalOneTheStrip() throws {
-        let (view, page, strip) = try make()
-        XCTAssertTrue(strip.style.stripWheel)
-        view.scrollWheel(with: wheel(dy: -40), at: onStrip)
-        XCTAssertEqual(strip.scrollOffset.x, 0)
-        XCTAssertEqual(page.scrollOffset.y, 40)
-        view.scrollWheel(with: wheel(dx: -30), at: onStrip)
-        XCTAssertEqual(strip.scrollOffset.x, 30)
-        XCTAssertEqual(page.scrollOffset.y, 40)
-        view.scrollWheel(with: wheel(dy: -10, dx: -50), at: onStrip)
-        XCTAssertEqual(strip.scrollOffset.x, 80)
-    }
-
     func testScrollObserversSeeStripScrollsOnlyWhenTheyAskForThem() throws {
         let (view, _, strip) = try make()
         var plain: [String] = []
@@ -75,31 +62,5 @@ final class StripWheelTests: XCTestCase {
         }
         view.scrollWheel(with: wheel(phase: 4), at: onStrip)
         XCTAssertFalse(view.fingersRest)
-    }
-
-    func testAnElasticStripStretchesUnderTheFingersAndComesBack() throws {
-        let elastic = StripWheelTests.source.replacingOccurrences(of: "}.id(\"strip\")", with: "}.id(\"strip\").elastic(\"leading\")")
-        let view = try rendered(elastic, width: 300, height: 400)
-        let strip = try XCTUnwrap(view.element(id: "strip")), last = strip.contentSize.width - strip.frame.width
-        view.scrollWheel(with: wheel(dx: -30, phase: 1), at: onStrip)
-        XCTAssertEqual(strip.scrollOffset.x, 30)
-        view.scrollWheel(with: wheel(dx: 30, phase: 2), at: onStrip)
-        for _ in 0 ..< 4 { view.scrollWheel(with: wheel(dx: 100, phase: 2), at: onStrip) }
-        let stretched = strip.scrollOffset.x
-        XCTAssertLessThan(stretched, -5)
-        strip.invalidateLayout()
-        view.updateNow()
-        XCTAssertEqual(strip.scrollOffset.x, stretched)
-        view.scrollWheel(with: wheel(phase: 4), at: onStrip)
-        XCTAssertLessThan(strip.scrollOffset.x, 0)
-        view.scroll(strip, by: 0)
-        XCTAssertEqual(strip.scrollOffset.x, 0)
-        view.scroll(strip, by: last)
-        view.scrollWheel(with: wheel(dx: -80, phase: 1), at: onStrip)
-        XCTAssertEqual(strip.scrollOffset.x, last)
-        view.scrollElasticity = .none
-        view.scroll(strip, by: -last)
-        view.scrollWheel(with: wheel(dx: 80, phase: 1), at: onStrip)
-        XCTAssertEqual(strip.scrollOffset.x, 0)
     }
 }
