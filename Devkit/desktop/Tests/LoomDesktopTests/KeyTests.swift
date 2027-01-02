@@ -6,7 +6,7 @@ import LoomCore
 final class KeyTests: ScreenTestCase {
     override var size: CGSize { CGSize(width: 200, height: 100) }
 
-    override func tearDown() { (Desktop.screen, Desktop.leave) = (nil, nil) }
+    override func tearDown() { Desktop.screen = nil }
 
     private func show(_ screen: Screen, embedding children: [String: Screen]) -> Screen {
         screen.hear { name, args in self.events.append(([name] + args.map(\.text)).joined(separator: " ")) }
@@ -37,15 +37,13 @@ final class KeyTests: ScreenTestCase {
         return events
     }
 
-    func testEscapeReachesTheDocumentThenTheHostAndLeavesTheAppWhenNothingTakesIt() throws {
+    func testEscapeReachesTheDocument() throws {
         _ = try openWithPass("""
         state open = true
         on key(name) { if name == "escape" && open { open = false; emit("closed") } else { ui.pass() } }
         Rect().frame(width: 200, height: 100)
         """)
-        Desktop.leave = { self.events.append("leave") }
         XCTAssertEqual(try press("escape"), ["closed"])
-        XCTAssertEqual(try press("left") + press("escape"), ["leave"])
     }
 
     func testShiftEnterAddsALineToASecretFieldUnlessItIsAPassword() throws {

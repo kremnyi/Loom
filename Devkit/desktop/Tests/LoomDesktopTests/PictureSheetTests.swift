@@ -32,7 +32,7 @@ final class PictureSheetTests: XCTestCase {
         prepare(screen)
         presentFrame(screen, size, scale: 1)
         XCTAssertTrue(screen.drawsRustPage, screen.fallbackReason ?? "")
-        let image = try XCTUnwrap(screen.presentedPicture().image, body)
+        let image = try XCTUnwrap(screen.picture(of: screen.runtime.root, in: CGRect(origin: .zero, size: size), scale: 1), body)
         let pixels = try XCTUnwrap(LoomBitmap.packedRows(image), body)
         return (0 ..< image.height).map { row in (0 ..< image.width).map { pixels[(row * image.width + $0) * 4 + 3] } }
     }

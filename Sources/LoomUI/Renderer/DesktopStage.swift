@@ -213,10 +213,6 @@ extension Screen: LoomViewSurface {
     }
 
     public func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? { leavingOutProtected { picture(of: element, in: frame, over: nil, scale: scale).image } }
-    @_spi(LoomDesktop) public func presentedPicture() -> PictureSheet.Result {
-        guard let root = runtime.root, drawsRustPage, hostedPage?.handle != nil else { return .failed }
-        return leavingOutProtected { picture(of: root, in: CGRect(origin: .zero, size: size), over: nil, scale: 1) }
-    }
 
     private func picture(of element: Element, in frame: CGRect, over background: Ink?, scale: CGFloat, cut: CGRect? = nil) -> PictureSheet.Result {
         let viewport = hostingView?.frame.size ?? size
@@ -2400,13 +2396,6 @@ public final class DesktopStage: LoomWindowSystem {
         let event = Input(Self.event(kind, button: button), in: window, at: kind < 3 || !window.root.bounds.contains(p) ? p : CGPoint(x: -1, y: -1))
         (event.clickCount, event.eventModifiers) = (Int(clicks), Screen.flags(modifiers))
         return event
-    }
-
-    public func document(at p: CGPoint, wheel: Bool = false) -> (screen: Screen, point: CGPoint, isInScroll: Bool)? {
-        let views = window.root.hitTest(p)?.responderChain ?? []
-        let documents = views.compactMap { view in ((view as? LoomView)?.surface as? Screen).map { (screen: $0, point: view.convert(p, from: nil)) } }
-        guard let first = documents.first else { return nil }
-        return (first.screen, first.point, documents.dropFirst().contains { $0.screen.scrollsContent(at: $0.point, wheel: wheel) })
     }
 
     public func drawn(_ p: CGPoint, held: Bool) -> CGPoint {

@@ -8,12 +8,6 @@ enum Desktop {
     static var retitle: (String) -> Void = { loom_host_title($0) }
     static var shield: (Bool) -> Void = { loom_host_shield($0) }
     static var signal: () -> Void = { loom_host_signal() }
-    #if os(Android)
-    static var leave: (() -> Void)? = { loom_android_leave() }
-    #else
-    static var leave: (() -> Void)?
-    #endif
-    static var move: (UInt32) -> Void = { loom_host_move_window($0) }
     static var drag: () -> Void = { loom_host_drag_window() }
     static var stayOnTop: (UInt32, Bool) -> Void = { loom_host_stay_on_top($0, $1) }
     static var limit: (UInt32, LoomWindowLimits) -> Void = { loom_host_limit_window($0, $1.hosted) }

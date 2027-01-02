@@ -26,7 +26,7 @@ final class PresentedWindowsTests: XCTestCase {
     private var asked: [(UInt32, Bool?)] = []
     private let turn = Desktop.turnFullScreen, place = Desktop.placeWindow, retitle = Desktop.retitle, shield = Desktop.shield, signal = Desktop.signal, isWindowActive = Screen.isWindowActive
     private let presenter = PresentedWindows.shared
-    private let hooks = (Desktop.stayOnTop, Desktop.limit, Desktop.reframeWindow, Desktop.move, Desktop.drag, Desktop.onHold, DesktopStage.frameInset)
+    private let hooks = (Desktop.stayOnTop, Desktop.limit, Desktop.reframeWindow, Desktop.drag, Desktop.onHold, DesktopStage.frameInset)
 
     override func setUpWithError() throws {
         DesktopStage.install(presenter: PresentedWindows.shared)
@@ -48,7 +48,7 @@ final class PresentedWindowsTests: XCTestCase {
         Desktop.endDocuments()
         (Desktop.main.place, Desktop.main.workArea) = (nil, .zero)
         (Desktop.turnFullScreen, Desktop.placeWindow, Desktop.retitle, Desktop.shield, Desktop.signal, Screen.isWindowActive, LoomPresentedWindow.presenter) = (turn, place, retitle, shield, signal, isWindowActive, nil)
-        (Desktop.stayOnTop, Desktop.limit, Desktop.reframeWindow, Desktop.move, Desktop.drag, Desktop.onHold, DesktopStage.frameInset) = hooks
+        (Desktop.stayOnTop, Desktop.limit, Desktop.reframeWindow, Desktop.drag, Desktop.onHold, DesktopStage.frameInset) = hooks
     }
 
     private func window(_ source: String = #"Button("Add") { emit("add") }.id("add").frame(width: 100, height: 40)"#, theme: LoomTheme = .light, onAdd: @escaping () -> Void = {}) throws -> Window {
@@ -861,7 +861,6 @@ final class PresentedWindowsTests: XCTestCase {
     func testAVideoIsCarriedByItsPictureAndItsButtonKeepsThePress() throws {
         var calls: [String] = []
         Desktop.drag = { calls.append("drag") }
-        Desktop.move = { calls.append("move \($0) \(Desktop.screen?.pressedChild == nil)") }
         let monitor = LoomView.input.monitor([.primaryDown, .primaryUp]) {
             calls.append($0.eventKind == .primaryDown ? "down" : "up")
             return false
@@ -883,7 +882,7 @@ final class PresentedWindowsTests: XCTestCase {
             }
             XCTAssertEqual(heard(1, 160, 90) + heard(2, 160, 90), ["down", "up", "play"])
             for clicks in [1, 2] as [UInt32] {
-                XCTAssertEqual(heard(1, 20, 20, clicks: clicks), ["down", isBorderless ? "drag" : "move \(clicks) true"])
+                XCTAssertEqual(heard(1, 20, 20, clicks: clicks), isBorderless ? ["down", "drag"] : ["down"])
                 XCTAssertEqual(host.screen?.pressedChild != nil, isBorderless)
                 XCTAssertEqual(heard(2, 20, 20, clicks: clicks), ["up"])
                 XCTAssertNil(host.screen?.pressedChild)

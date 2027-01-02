@@ -8175,8 +8175,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         let info = try XCTUnwrap(navigation.controller as? Page)
         settle()
         XCTAssertTrue(stage.screen.nestedScreens.contains { $0 === info.document.surface })
-        Desktop.leave = { XCTFail("the app is left while a page can go back") }
-        defer { Desktop.leave = nil }
         try pressAndSettle("escape")
         XCTAssertTrue(navigation.controller === settings)
         XCTAssertEqual(info.events, ["shown", "hidden"])

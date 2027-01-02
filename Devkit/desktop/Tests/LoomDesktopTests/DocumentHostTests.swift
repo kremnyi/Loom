@@ -124,8 +124,7 @@ final class DocumentHostTests: ScreenTestCase {
             presentFrame(stage.screen, stage.screen.size)
             XCTAssertEqual(page.isSecret, secure)
             XCTAssertTrue(page.editing && page.drawsRustPage && stage.screen.drawsRustPage)
-            XCTAssertNil(page.presentedPicture().image)
-            XCTAssertNil(stage.screen.presentedPicture().image)
+            for screen in [page, stage.screen] { XCTAssertNil(screen.picture(of: screen.runtime.root, in: CGRect(origin: .zero, size: screen.size), scale: 1)) }
         }
     }
 

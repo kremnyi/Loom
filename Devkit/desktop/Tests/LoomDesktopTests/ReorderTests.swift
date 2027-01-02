@@ -52,7 +52,6 @@ final class ReorderTests: ScreenTestCase {
     }
 
     func testEscapeAfterTheHoldOfARowStaysInThePage() throws {
-        hold(Desktop.leave, { XCTFail("Escape reached the window") }) { Desktop.leave = $0 }
         for way in ["wheel", "exit", "escape alone"] {
             let screen = try open(Self.list.replacingOccurrences(of: ".onMove {", with: ".onMove(hold: true) {"))
             hold(Desktop.screen, screen) { Desktop.screen = $0 }
