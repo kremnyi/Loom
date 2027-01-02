@@ -450,6 +450,7 @@ impl Reader<'_> {
             }
         };
         let mode = SearchMode {
+            plain: true,
             suffix: allow_suffix,
             prefix: allow_prefix,
             prefixed_suffix: allow_suffix,
@@ -733,16 +734,18 @@ impl Reader<'_> {
 
     fn has_replacement(&mut self, word: &[u16]) -> bool {
         let dictionary = self.dictionary;
-        let matches = dictionary
+        let mut matches = crate::reader::SmallList::<(u32, usize), 32>::new();
+        dictionary
             .rules
             .replacements
-            .matches(word, |steps| self.spend(steps as usize));
+            .matches_into(word, &mut matches, |steps| self.spend(steps as usize));
         if matches.is_empty() {
             return false;
         }
         let mut buffer = [0u16; 192];
         let mut heap = Vec::new();
-        for (entry, start) in matches {
+        for &(index, start) in matches.as_slice() {
+            let entry = dictionary.rules.replacements.entry(index);
             if entry.at_start || entry.at_end {
                 continue;
             }
@@ -791,6 +794,7 @@ impl Reader<'_> {
             let is_last = end == word.len();
             let mut next = 0u64;
             let mode = SearchMode {
+                plain: true,
                 suffix: true,
                 prefix: true,
                 prefixed_suffix: true,

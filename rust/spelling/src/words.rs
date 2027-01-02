@@ -229,17 +229,47 @@ struct Lookup {
     max_homonyms: usize,
 }
 
+trait RawLetter: Copy + Eq + Sync {
+    fn to_u16(self) -> u16;
+    fn lower(self, casing: &Letters) -> u16;
+}
+
+impl RawLetter for u8 {
+    #[inline(always)]
+    fn to_u16(self) -> u16 {
+        u16::from(self)
+    }
+
+    #[inline(always)]
+    fn lower(self, casing: &Letters) -> u16 {
+        casing.lower_table()[usize::from(self)]
+    }
+}
+
+impl RawLetter for u16 {
+    #[inline(always)]
+    fn to_u16(self) -> u16 {
+        self
+    }
+
+    #[inline(always)]
+    fn lower(self, casing: &Letters) -> u16 {
+        casing.lower(self)
+    }
+}
+
 impl Lookup {
     #[inline(always)]
-    fn insert<T: Eq>(&mut self, list: &WordList, store: &[T], word: usize, hash: Hash) {
-        let (table, marks, bloom) = (&mut self.table, &mut self.marks, &mut self.bloom);
+    fn insert_table<T: Eq>(
+        &mut self,
+        list: &WordList,
+        store: &[T],
+        word: usize,
+        letters: &[T],
+        hash: Hash,
+    ) {
+        let (table, marks) = (&mut self.table, &mut self.marks);
         let mask = table.len() - 1;
-        let bloom_mask = bloom.len().saturating_sub(1);
-        let letters = &store[list.range(word)];
-        if !bloom.is_empty() {
-            let block = (hash.0 >> 20) as usize & bloom_mask;
-            bloom[block] |= bloom_bits(hash);
-        }
         let mark = hash.mark();
         let (mut slot, mut same) = (hash.slot() & mask, 0);
         if marks.is_empty() {
@@ -278,13 +308,113 @@ impl Lookup {
         }
     }
 
-    fn fill<T: Copy + Into<u16> + Eq>(&mut self, list: &WordList, store: &[T]) {
-        for word in 0..list.ends.len() - 1 {
-            let mut hash = Hash::default();
-            for &raw in &store[list.range(word)] {
-                hash.add(raw.into());
+    #[inline(always)]
+    fn insert<T: Eq>(&mut self, list: &WordList, store: &[T], word: usize, hash: Hash) {
+        if !self.bloom.is_empty() {
+            let bloom_mask = self.bloom.len() - 1;
+            let block = (hash.0 >> 20) as usize & bloom_mask;
+            self.bloom[block] |= bloom_bits(hash);
+        }
+        let letters = &store[list.range(word)];
+        self.insert_table(list, store, word, letters, hash);
+    }
+
+    fn fill<T: RawLetter>(&mut self, list: &WordList, store: &[T]) {
+        let count = list.ends.len() - 1;
+        let has_bloom = !self.bloom.is_empty();
+        let bloom_mask = self.bloom.len().wrapping_sub(1);
+        let packed = self.marks.is_empty();
+        let table_mask = self.table.len() - 1;
+        if self.table.len() >= 262_144 {
+            const CHUNK: usize = 256;
+            let mut hashes = [Hash::default(); CHUNK];
+            let mut base = 0usize;
+            while base < count {
+                let len = (count - base).min(CHUNK);
+                let mut start = list.ends[base] as usize;
+                for offset in 0..len {
+                    let end = list.ends[base + offset + 1] as usize;
+                    let mut hash = Hash::default();
+                    for &raw in &store[start..end] {
+                        hash.add(raw.to_u16());
+                    }
+                    hashes[offset] = hash;
+                    start = end;
+                }
+                if has_bloom {
+                    for &hash in &hashes[..len] {
+                        let block = (hash.0 >> 20) as usize & bloom_mask;
+                        self.bloom[block] |= bloom_bits(hash);
+                    }
+                }
+                let mut start = list.ends[base] as usize;
+                for offset in 0..len {
+                    let end = list.ends[base + offset + 1] as usize;
+                    self.insert_table(
+                        list,
+                        store,
+                        base + offset,
+                        &store[start..end],
+                        hashes[offset],
+                    );
+                    start = end;
+                }
+                base += len;
             }
-            self.insert(list, store, word, hash);
+            return;
+        }
+        let mut start = 0usize;
+        for (word, &end_u32) in list.ends[1..=count].iter().enumerate() {
+            let end = end_u32 as usize;
+            let letters = &store[start..end];
+            start = end;
+            let mut hash = Hash::default();
+            for &raw in letters {
+                hash.add(raw.to_u16());
+            }
+            if has_bloom {
+                let block = (hash.0 >> 20) as usize & bloom_mask;
+                self.bloom[block] |= bloom_bits(hash);
+            }
+            let mark = hash.mark();
+            let mut slot = hash.slot() & table_mask;
+            let mut same = 0usize;
+            if packed {
+                let mark_bits = u32::from(mark) << 24;
+                loop {
+                    let entry = self.table[slot];
+                    if entry == 0 {
+                        self.table[slot] = mark_bits | word as u32;
+                        self.max_homonyms = self.max_homonyms.max(same + 1);
+                        break;
+                    }
+                    if entry >> 24 == u32::from(mark)
+                        && store[list.range((entry & PACKED_WORD_MASK) as usize)] == *letters
+                    {
+                        same += 1;
+                        if same >= HOMONYMS {
+                            break;
+                        }
+                    }
+                    slot = (slot + 1) & table_mask;
+                }
+            } else {
+                while self.marks[slot] != 0 {
+                    if self.marks[slot] == mark
+                        && store[list.range(self.table[slot] as usize)] == *letters
+                    {
+                        same += 1;
+                        if same >= HOMONYMS {
+                            break;
+                        }
+                    }
+                    slot = (slot + 1) & table_mask;
+                }
+                if same < HOMONYMS {
+                    (self.table[slot], self.marks[slot]) = (word as u32, mark);
+                    self.max_homonyms = self.max_homonyms.max(same + 1);
+                }
+            }
         }
     }
 }
@@ -369,7 +499,7 @@ impl LetterGroup {
 }
 
 impl Similar {
-    fn build<T: Copy + Into<u16> + Eq + Sync>(
+    fn build<T: RawLetter>(
         &mut self,
         list: &WordList,
         store: &[T],
@@ -386,7 +516,8 @@ impl Similar {
                 let started = std::thread::Builder::new()
                     .spawn_scoped(scope, &mut fill)
                     .is_ok();
-                let profile = self.fill(list, store, casing, flags, set_props, |_, _| {});
+                let profile =
+                    self.fill::<T, false>(list, store, casing, flags, set_props, |_, _| {});
                 (started, profile)
             });
             if !started {
@@ -394,7 +525,7 @@ impl Similar {
             }
             profile
         } else {
-            self.fill(list, store, casing, flags, set_props, |word, hash| {
+            self.fill::<T, true>(list, store, casing, flags, set_props, |word, hash| {
                 lookup.insert(list, store, word, hash)
             })
         };
@@ -402,7 +533,7 @@ impl Similar {
         profile
     }
 
-    fn fill<T: Copy + Into<u16>>(
+    fn fill<T: RawLetter, const HASH: bool>(
         &mut self,
         list: &WordList,
         store: &[T],
@@ -421,32 +552,44 @@ impl Similar {
             compound_word_has_prefix: false,
             compound_word_has_suffix: false,
         };
-        for word in 0..list.ends.len() - 1 {
-            let letters = &store[list.range(word)];
+        let mut used_letters = 0u32;
+        let mut start = 0usize;
+        for (word, &end_u32) in list.ends[1..].iter().enumerate() {
+            let end = end_u32 as usize;
+            let letters = &store[start..end];
+            start = end;
             let mut hash = Hash::default();
             let Some(&first) = letters.first() else {
-                insert(word, hash);
+                if HASH {
+                    insert(word, hash);
+                }
                 continue;
             };
             let set = list.flags[word + 1];
             if let Some(&props) = set_props.get(set as usize) {
-                profile.record(first.into(), props);
+                profile.record(first.to_u16(), props);
             }
             if (set as usize) < flags.set_count() && flags.is_hidden(set) {
-                for &raw in letters {
-                    hash.add(raw.into());
+                if HASH {
+                    for &raw in letters {
+                        hash.add(raw.to_u16());
+                    }
+                    insert(word, hash);
                 }
-                insert(word, hash);
                 continue;
             }
-            hash.add(first.into());
-            let first_low = casing.lower(first.into());
+            if HASH {
+                hash.add(first.to_u16());
+            }
+            let first_low = first.lower(casing);
             let mut lmask = 1u64 << (first_low & 63);
             let mut bmask = 0u64;
             let mut before = first_low;
             for &raw in &letters[1..] {
-                hash.add(raw.into());
-                let low = casing.lower(raw.into());
+                if HASH {
+                    hash.add(raw.to_u16());
+                }
+                let low = raw.lower(casing);
                 lmask |= 1u64 << (low & 63);
                 bmask |= bigram_bit(before, low);
                 before = low;
@@ -454,7 +597,9 @@ impl Similar {
             let bucket = letters.len() * SUB_BUCKETS + usize::from(first_low & 31);
             let at = cursor[bucket] as usize;
             cursor[bucket] = (at + 1) as u32;
-            self.letters_hi[at] = (lmask >> 32) as u32;
+            let hi = (lmask >> 32) as u32;
+            self.letters_hi[at] = hi;
+            used_letters |= hi;
             let lo = lmask as u32;
             if lo != 0 {
                 if self.letters_lo.is_empty() {
@@ -464,10 +609,12 @@ impl Similar {
             }
             self.bigrams[at] = bmask;
             self.words[at] = word as u32;
-            insert(word, hash);
+            if HASH {
+                insert(word, hash);
+            }
         }
         if self.letters_lo.is_empty() && self.words.len() >= 32_768 {
-            self.used_letters = self.letters_hi.iter().fold(0, |all, mask| all | mask);
+            self.used_letters = used_letters;
             self.groups = self
                 .letters_hi
                 .chunks(LetterGroup::WIDTH)

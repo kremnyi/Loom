@@ -309,6 +309,7 @@ impl<'a> Reading<'a> {
         self.rules.prefixes = AffixTree::new(starts, false, &continued, &self.sets);
         self.rules.suffixes = AffixTree::new(ends, true, &continued, &self.sets);
         self.rules.replacements.index();
+        self.rules.related.index();
         Some(())
     }
 

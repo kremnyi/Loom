@@ -345,7 +345,6 @@ impl AffixTree {
         }
         let max_tc = twice_const.into_iter().max().unwrap_or(0);
         let max_tl = twice_lead.into_iter().max().unwrap_or(0);
-        let mut path_cost = vec![0usize; nodes];
         for node in 0..nodes {
             let mut own = 0usize;
             for group in self.groups_at(node as u32) {
@@ -359,15 +358,14 @@ impl AffixTree {
                         .saturating_add(following.saturating_mul(max_tl));
                 }
             }
-            self.node_effort[node] = own;
             let parent = if node == 0 {
                 0
             } else {
-                path_cost[self.parents[node] as usize]
+                self.node_effort[self.parents[node] as usize]
             };
-            path_cost[node] = parent.saturating_add(own);
+            self.node_effort[node] = parent.saturating_add(own);
         }
-        path_cost.into_iter().max().unwrap_or(0)
+        self.node_effort.iter().copied().max().unwrap_or(0)
     }
 
     #[inline]
@@ -376,15 +374,13 @@ impl AffixTree {
             return 0;
         }
         let mut node = 0u32;
-        let mut total = self.node_effort[0];
         for &letter in word.iter().rev() {
             let Some(next) = self.node(node, letter) else {
                 break;
             };
             node = next;
-            total = total.saturating_add(self.node_effort[node as usize]);
         }
-        total
+        self.node_effort[node as usize]
     }
 
     #[inline]
@@ -401,18 +397,21 @@ impl AffixTree {
         let mut length = 0usize;
         let mut total = 0usize;
         loop {
-            for group in self.groups_at(node) {
-                let members = self.members(group).len();
+            let groups = self.groups_at(node);
+            if !groups.is_empty() {
                 let rest = &word[length..];
                 let sfx = if rest.len() > suffixes.max_depth {
                     suffixes.suffix_effort_of(rest)
                 } else {
                     max_suffix_effort
                 };
-                total = total
-                    .saturating_add(17)
-                    .saturating_add(members)
-                    .saturating_add(sfx.saturating_mul(members.max(1)));
+                for group in groups {
+                    let members = self.members(group).len();
+                    total = total
+                        .saturating_add(17)
+                        .saturating_add(members)
+                        .saturating_add(sfx.saturating_mul(members.max(1)));
+                }
             }
             let Some(&letter) = word.get(length) else {
                 break;
@@ -513,16 +512,23 @@ impl AffixTree {
         }
     }
 
-    pub(crate) fn append(&self, index: u32, word: &[u16], result: &mut Vec<u16>) -> bool {
-        let (strip, add) = (self.stripped(index), self.added(index));
+    #[inline(always)]
+    pub(crate) fn match_append<'a>(&self, index: u32, word: &'a [u16]) -> Option<&'a [u16]> {
+        let strip = self.stripped(index);
         let rest = if self.at_end {
             word.strip_suffix(strip)
         } else {
             word.strip_prefix(strip)
         };
-        let Some(rest) = rest.filter(|rest| self.holds(index, rest)) else {
+        rest.filter(|rest| self.holds(index, rest))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn append(&self, index: u32, word: &[u16], result: &mut Vec<u16>) -> bool {
+        let Some(rest) = self.match_append(index, word) else {
             return false;
         };
+        let add = self.added(index);
         result.clear();
         let (first, second) = if self.at_end {
             (rest, add)

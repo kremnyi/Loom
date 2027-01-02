@@ -24,21 +24,24 @@ impl<F: FnMut(Reading) -> bool> Search<'_, F> {
         &mut self,
         word: &[u16],
         hash: Hash,
+        allow_plain: bool,
         allow_suffix: bool,
         allow_prefix: bool,
     ) -> bool {
         if !self.spend(1 + word.len() / 8) {
             return false;
         }
-        let mut steps = 0;
-        while let Some(plain) = self.dictionary.words.next(hash, &mut steps, word, &[]) {
-            if (self.take)(Reading {
-                word: plain,
-                prefix: None,
-                suffix: None,
-                inner: None,
-            }) {
-                return true;
+        if allow_plain {
+            let mut steps = 0;
+            while let Some(plain) = self.dictionary.words.next(hash, &mut steps, word, &[]) {
+                if (self.take)(Reading {
+                    word: plain,
+                    prefix: None,
+                    suffix: None,
+                    inner: None,
+                }) {
+                    return true;
+                }
             }
         }
         if allow_suffix {
@@ -221,6 +224,9 @@ impl<F: FnMut(Reading) -> bool> Search<'_, F> {
                 return false;
             }
             let set = dictionary.words.flags(stem);
+            if set == 0 && prefixes.is_empty() {
+                continue;
+            }
             for &member in members {
                 if self.fits_affix(rest, stem, set, None, member, prefixes) {
                     return true;
@@ -379,6 +385,7 @@ impl<F: FnMut(Reading) -> bool> Search<'_, F> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct SearchMode {
+    pub(crate) plain: bool,
     pub(crate) suffix: bool,
     pub(crate) prefix: bool,
     pub(crate) prefixed_suffix: bool,
@@ -401,7 +408,7 @@ impl Dictionary {
             allow_prefixed_suffix: mode.prefixed_suffix,
             take,
         }
-        .run(word, hash, mode.suffix, mode.prefix)
+        .run(word, hash, mode.plain, mode.suffix, mode.prefix)
     }
 
     #[inline(always)]

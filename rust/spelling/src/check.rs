@@ -175,7 +175,7 @@ impl Reader<'_> {
         if !self.spend(4 + word.len()) {
             return self.splits(word, 0) || self.is_tired();
         }
-        match self.look(word, hash, false).0 {
+        match self.look_affixed(word, hash).0 {
             Answer::Known => true,
             Answer::Forbidden => false,
             Answer::Unknown => self.joins(word, false) || self.splits(word, 0) || self.is_tired(),

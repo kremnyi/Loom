@@ -104,16 +104,28 @@ impl<U: Excluded> Search<'_, U> {
         self.best.len() == self.limit && self.best.last().is_some_and(|&(_, cost)| cost == 0)
     }
 
+    #[inline(always)]
+    fn current_most(&self) -> i32 {
+        let max_reach = (self.reach * 5) as i32;
+        if self.best.len() == self.limit {
+            let last = self.best.last().map_or(0, |&(_, cost)| cost);
+            max_reach.min((last - 1) / 2)
+        } else {
+            max_reach
+        }
+    }
+
     fn run(&mut self) -> Vec<Vec<u16>> {
         let rules = &self.dictionary.rules;
         let words = &self.dictionary.words;
         let flags = &self.dictionary.flags;
-        let trees = [&rules.suffixes, &rules.prefixes];
+        let trees = [(&rules.suffixes, true), (&rules.prefixes, false)];
         let mut work = EFFORT;
         let mut root_word = Vec::new();
         let mut form = Vec::new();
         let has_affixes =
             !rules.suffixes.affixes.is_empty() || !rules.prefixes.affixes.is_empty();
+        let wanted_len = self.wanted.len();
         'roots: for root in roots(self.dictionary, self.wanted) {
             words.copy_letters(root, &mut root_word);
             self.offer(&root_word);
@@ -124,21 +136,38 @@ impl<U: Excluded> Search<'_, U> {
                 continue;
             }
             for &flag in flags.flags(words.flags(root)) {
-                for tree in trees {
+                for (tree, is_suffix) in trees {
                     for &index in tree.of_flag(flag) {
                         work -= 1;
                         if work <= 0 {
                             break 'roots;
                         }
                         let strip = tree.stripped(index).len();
-                        let add = tree.added(index).len();
-                        if root_word.len() < strip
-                            || !self.fits(root_word.len() - strip + add)
-                            || !tree.append(index, &root_word, &mut form)
-                        {
+                        let add = tree.added(index);
+                        if root_word.len() < strip {
                             continue;
                         }
-                        self.offer(&form);
+                        let form_len = root_word.len() - strip + add.len();
+                        if !self.fits(form_len) {
+                            continue;
+                        }
+                        let Some(rest) = tree.match_append(index, &root_word) else {
+                            continue;
+                        };
+                        let most = self.current_most();
+                        if (form_len.abs_diff(wanted_len) * 4) as i32 > most {
+                            self.left -= 1;
+                        } else {
+                            form.clear();
+                            if is_suffix {
+                                form.extend_from_slice(rest);
+                                form.extend_from_slice(add);
+                            } else {
+                                form.extend_from_slice(add);
+                                form.extend_from_slice(rest);
+                            }
+                            self.offer(&form);
+                        }
                         if self.left <= 0 || self.saturated() {
                             break 'roots;
                         }

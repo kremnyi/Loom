@@ -4,7 +4,7 @@ use crate::{
     dictionary::Dictionary,
     hash::{FACTOR, Hash},
     letters::Shape,
-    reader::{Answer, Reader},
+    reader::{Answer, Reader, SmallList},
     similarity,
 };
 
@@ -209,24 +209,31 @@ impl<'a, 'b> Suggester<'a, 'b> {
         if word.is_empty() {
             return Vec::new();
         }
-        let parts: Vec<&[u16]> = if is_part {
-            vec![word.as_slice()]
+        let single = [word.as_slice()];
+        let parts_vec: Vec<&[u16]>;
+        let parts: &[&[u16]] = if is_part || !word.contains(&0x2D) {
+            &single
         } else {
-            word.split(|&letter| letter == 0x2D).collect()
+            parts_vec = word.split(|&letter| letter == 0x2D).collect();
+            &parts_vec
         };
         if parts.len() > 1 {
             let mut wrong = 0usize;
-            for &part in &parts {
+            for &part in parts {
                 if !part.is_empty() && !self.works(|reader| reader.accepts(part)) {
                     wrong += 1;
                 }
             }
             if wrong > 1 {
-                return self.pieces(&parts, limit);
+                return self.pieces(parts, limit);
             }
         }
         let shape = dict.rules.letters.shape(&word);
-        let low = dict.rules.letters.lowered(&word);
+        let low: Cow<'_, [u16]> = if shape == Shape::Lower {
+            Cow::Borrowed(word.as_slice())
+        } else {
+            Cow::Owned(dict.rules.letters.lowered(&word))
+        };
         let (first_form, second_form): (&[u16], Option<&[u16]>) = match shape {
             Shape::Lower => (&word, None),
             Shape::Upper | Shape::Title => (&low, Some(&word)),
@@ -268,10 +275,10 @@ impl<'a, 'b> Suggester<'a, 'b> {
             }
         }
         if result.is_empty() {
-            return self.pieces(&parts, limit);
+            return self.pieces(parts, limit);
         }
         if parts.len() > 1 && !result.iter().any(|found| found.contains(&0x2D)) {
-            let mut corrected = self.pieces(&parts, limit);
+            let mut corrected = self.pieces(parts, limit);
             corrected.retain(|found| found != source && self.works(|reader| reader.accepts(found)));
             corrected.append(&mut result);
             corrected.truncate(limit);
@@ -517,8 +524,12 @@ impl<'a, 'b> Suggester<'a, 'b> {
 
         let mut scratch = Vec::new();
         if rules.replacements.len() != 0 {
-            let matches = rules.replacements.matches(word, |steps| self.charge(steps));
-            for (entry, start) in matches {
+            let mut matches = SmallList::<(u32, usize), 32>::new();
+            rules
+                .replacements
+                .matches_into(word, &mut matches, |steps| self.charge(steps));
+            for &(index, start) in matches.as_slice() {
+                let entry = rules.replacements.entry(index);
                 scratch.clear();
                 scratch.extend_from_slice(&word[..start]);
                 scratch.extend_from_slice(&entry.to);
@@ -551,8 +562,9 @@ impl<'a, 'b> Suggester<'a, 'b> {
         if rules.related.len() != 0 {
             scratch.clear();
             scratch.extend_from_slice(word);
+            let mut fitting = Vec::new();
             let mut turns = MOST_TURNS;
-            self.relate(&mut scratch, 0..count, 0, 0, joins, &mut turns);
+            self.relate(&mut scratch, &mut fitting, 0..count, 0, 0, joins, &mut turns);
         }
 
         for at in 0..count.saturating_sub(1) {
@@ -803,6 +815,7 @@ impl<'a, 'b> Suggester<'a, 'b> {
     fn relate(
         &mut self,
         buf: &mut Vec<u16>,
+        fitting: &mut Vec<(u32, u32)>,
         range: Range<usize>,
         from: usize,
         depth: usize,
@@ -815,22 +828,39 @@ impl<'a, 'b> Suggester<'a, 'b> {
         }
         let len = range.len();
         let dict = self.reader.dictionary;
+        let fit_base = fitting.len();
         for at in from..len {
-            for (length, other) in dict.rules.related.others(&buf[range.start + at..range.end]) {
-                if *turns <= 0 || self.left <= 0 {
-                    return;
+            fitting.truncate(fit_base);
+            dict.rules
+                .related
+                .push_matching(&buf[range.start + at..range.end], fitting);
+            let fit_end = fitting.len();
+            for index in fit_base..fit_end {
+                let (group_idx, member_idx) = fitting[index];
+                let group = dict.rules.related.group(group_idx);
+                let letters = &group[member_idx as usize];
+                let length = letters.len();
+                for other in group {
+                    if other == letters {
+                        continue;
+                    }
+                    if *turns <= 0 || self.left <= 0 {
+                        fitting.truncate(fit_base);
+                        return;
+                    }
+                    let base = buf.len();
+                    buf.extend_from_within(range.start..range.start + at);
+                    buf.extend_from_slice(other);
+                    buf.extend_from_within(range.start + at + length..range.end);
+                    let made = base..buf.len();
+                    let hash = Hash::of(&buf[made.clone()]);
+                    self.offer(&buf[made.clone()], hash, joins);
+                    self.relate(buf, fitting, made, at + other.len(), depth + 1, joins, turns);
+                    buf.truncate(base);
                 }
-                let base = buf.len();
-                buf.extend_from_within(range.start..range.start + at);
-                buf.extend_from_slice(other);
-                buf.extend_from_within(range.start + at + length..range.end);
-                let made = base..buf.len();
-                let hash = Hash::of(&buf[made.clone()]);
-                self.offer(&buf[made.clone()], hash, joins);
-                self.relate(buf, made, at + other.len(), depth + 1, joins, turns);
-                buf.truncate(base);
             }
         }
+        fitting.truncate(fit_base);
     }
 }
 

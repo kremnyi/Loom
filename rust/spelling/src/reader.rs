@@ -105,6 +105,20 @@ impl<'a> Reader<'a> {
         hash: Hash,
         capitals: bool,
     ) -> (Answer, Option<Reading>) {
+        self.look_mode(word, hash, capitals, true)
+    }
+
+    pub(crate) fn look_affixed(&mut self, word: &[u16], hash: Hash) -> (Answer, Option<Reading>) {
+        self.look_mode(word, hash, false, false)
+    }
+
+    fn look_mode(
+        &mut self,
+        word: &[u16],
+        hash: Hash,
+        capitals: bool,
+        allow_plain: bool,
+    ) -> (Answer, Option<Reading>) {
         let dictionary = self.dictionary;
         let mut found = None;
         let mut is_forbidden = false;
@@ -117,6 +131,7 @@ impl<'a> Reader<'a> {
             hash,
             &mut self.left,
             SearchMode {
+                plain: allow_plain,
                 suffix: allow_suffix,
                 prefix: true,
                 prefixed_suffix: true,
