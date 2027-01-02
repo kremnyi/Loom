@@ -75,15 +75,15 @@ Source paths below are relative to the repository root.
 | Fixed clock, camera rig, sprites, platformer, pixel art, tilemaps, A* and navmesh | Rust page | `rust/game`, `rust/scene-2d`, `rust/scene-3d` |
 | Tiled JSON import (used by the compiler) | Rust compiler | `rust/tiled-import` |
 | Runtime libraries | `LoomCore` | `Sources/LoomCore/Library.swift` |
-| Asset syntax, physics and scene code generation, file imports | `LoomCompiler` | `Sources/LoomCompiler/GameCodegen.swift`, `Codegen.swift`, `Codegen3D.swift`, `Modules.swift` |
+| Asset syntax, physics and scene code generation, file imports | Rust compiler | `rust/compiler/src/codegen/game.rs`, `rust/compiler/src/codegen/scene3d.rs`, `rust/compiler/src/codegen/modifiers/physics.rs`, `rust/compiler/src/codegen/modules.rs` |
 | 2D game runtime and rigid-body solver | Rust page | `rust/runtime/src/display/scene/physics.rs`, `rust/physics-2d`, `rust/scene-2d` |
 | 3D game runtime and rigid-body solver | Rust page | `rust/render/src/scene_pictures/world.rs`, `rust/scene-3d`, `rust/physics` |
 | Game core gallery | Demo documents | [Loom-demo](https://github.com/TelegramMessenger/Loom-demo) |
-| Tests | `LoomGameTests`, `loom-render`, `Loom2DTests` | `Tests/LoomGameTests`, `rust/render/tests/scene_2d/host.rs`, `rust/render/tests/scene_games.rs`, `Tests/Loom2DTests/GameCoreTests.swift` |
+| Tests | `LoomGameTests`, `loom-render`, `Loom2DTests` | `Tests/LoomGameTests`, `rust/render/tests/scene_2d/host.rs`, `rust/render/tests/scene_games.rs`, `Tests/Loom2DTests/GameTests.swift`, `rust/game/tests` |
 
 ## Game loop
 
-`LoomFixedClock` counts time in 1/240 subticks of a step and snaps frame times that are a whole number of subticks, so a document stepped at 60 Hz and at 120 Hz takes exactly the same physics steps with the same inputs: positions are bit-identical (`testIdenticalResultsAt60And120Hz` in both 2D and 3D). Rendering interpolates between the last two steps with `alpha`.
+`FixedClock` of `rust/game` counts time in 1/240 subticks of a step and snaps frame times that are a whole number of subticks, so a document stepped at 60 Hz and at 120 Hz takes exactly the same physics steps with the same inputs (`steps_are_the_same_at_every_display_rate` in `rust/game/tests/clock.rs` checks the step counts). Rendering interpolates between the last two steps with `alpha`.
 
 ```swift
 import p2d
@@ -124,7 +124,7 @@ Physics(layers: ["player", "enemy", "ground", "coin"]) {
 - `smoothing:` is the time constant in seconds (0 snaps). `deadZone:` is a box around the centre the target moves in freely. `lookAhead:` leads the camera by velocity × seconds. `bounds:` (default the `world:` size) keeps the view inside the level; a level smaller than the view centres. `.fixed(at: [x, y])` holds a point.
 - Set `camera:` to `nil` to restore the container's original drawing and input coordinates.
 - `p2d.cameraShake(amount)` adds trauma 0…1 that decays at `shakeDecay` per second; the offset is smooth noise seeded by `Physics(seed:)`, so a replay shakes the same way. `p2d.camera()` returns the visible rectangle.
-- The rig (`LoomCameraRig`) steps on fixed physics steps and is interpolated like bodies; results don't depend on the frame rate.
+- The rig (`CameraRig`) steps on fixed physics steps and is interpolated like bodies; results don't depend on the frame rate.
 
 3D: `Scene3D(camera: .follow("hero", offset: [0, 6, 8], smoothing: 0.15, deadZone: [1, 0, 1], lookAhead: 0.3, bounds: [[-20, 0, -20], [20, 0, 20]], shake: 0.25))` uses the same rig on the look-at target; `g3d.cameraShake(amount)` shakes any camera (a fixed one too). Without `deadZone:`, `lookAhead:`, `bounds:` and `shake:` the 3D follow camera simply eases towards its target with `smoothing:`.
 
@@ -289,7 +289,7 @@ The Loom Demo page Loom3D → Flight puts these together. Tests: `rust/render/te
 ## Performance characteristics
 
 - Game logic in `.loom` is interpreted, so per-entity math costs two to three orders of magnitude more than the same Swift; keep it to what the frame needs (a few hundred entities at 120 Hz). Small vector functions are inlined and their list literals folded away, element and field writes (`ents[i].x = …`, `append`, `remove`) edit the list in place in O(1), and `app` documents get 4M expression steps per evaluation.
-- Hot paths don't allocate: the clock, camera rig, sprite animator and platformer step are value types updated in place; `castBox` uses the world's query scratch; `GridPathfinder` of `rust/game` reuses its buffers; sprite and tile rendering only touch layers whose frame or chunk changed.
+- Hot paths don't allocate: the clock, camera rig, sprite animator and platformer step are value types updated in place; `cast_box` uses the world's query scratch; `GridPathfinder` of `rust/game` reuses its buffers; sprite and tile rendering only touch layers whose frame or chunk changed.
 - Sprite animation and facing look up platformer controllers by body ID. The body index supports lookups while the ordered controller array drives the simulation.
 - Tile colliders and bitmaps are built per 16 × 16 chunk, so `p2d.setTile` rebuilds one chunk. Chunks on the same tilemap reuse the tileset collision lookup.
 - While building the navmesh, Loom groups polygons connected by portals. Routes between disconnected groups return before A* search.
@@ -298,7 +298,7 @@ The Loom Demo page Loom3D → Flight puts these together. Tests: `rust/render/te
 
 ## Security
 
-- Untrusted plugin content is `.loom` source only. `pixels`, `tilemap`, `spritesheet` and Tiled JSON are parsed and validated by the compiler (for plugins, the host's sandboxed compiler) and become constants; the runtime re-validates every value it reads (`LoomGameValues`) and clamps sizes, counts and numbers, so a malformed constant can't crash or exhaust memory.
+- Untrusted plugin content is `.loom` source only. `pixels`, `tilemap`, `spritesheet` and Tiled JSON are parsed and validated by the compiler (for plugins, the host's sandboxed compiler) and become constants; the runtime re-validates every value it reads and clamps sizes, counts and numbers, so a malformed constant can't crash or exhaust memory.
 - Image atlases referenced by name go through the document's normal image loader and its trust limits.
 - Budgets per trust level: fixed ticks per second, cached tile chunk bitmaps, A* expansion count, 32 navmesh agents, and the body and step limits of [Loom2D](loom2d.md#limits) and [Loom3D physics](loom3d-physics.md#trust-budgets-and-watchdog).
 
